@@ -3321,7 +3321,7 @@
   },
   "extension.js": {
     "size": 5017,
-    "md5": "d9f2bcb9615709916641a024699aa14c"
+    "md5": "4fdd63cede1e43a27ed3dd8cda81a25e"
   },
   "image/character/bts_ch_agelaiya.png": {
     "size": 166670,
@@ -5469,7 +5469,7 @@
   },
   "info.json": {
     "size": 154,
-    "md5": "9af13b11a84a3e6baa421174c412bbac"
+    "md5": "ce001076fc9a719311bbda8a7b5feb3f"
   },
   "LICENSE": {
     "size": 35147,
@@ -5876,8 +5876,8 @@
     "md5": "003f54c3e96c8a33b9588f1681a815a2"
   },
   "source/content.js": {
-    "size": 5639,
-    "md5": "d7496c28764f000e8e50785628b3ee7c"
+    "size": 5762,
+    "md5": "15341187e4bbe145b3f31bd6a198ab0c"
   },
   "source/generated/buffRegistry.js": {
     "size": 12326,
@@ -6144,8 +6144,8 @@
     "md5": "85de9a71b6652bd7f11975e7ba5ee7ea"
   },
   "style/html/update.html": {
-    "size": 4118,
-    "md5": "e82a565e9c026b5c5b0bb5d800ac847b"
+    "size": 4262,
+    "md5": "7d7bfd29a7cf4384e91dbccbbf05d5ca"
   },
   "style/nncfg/android_wide11.0.nncfg": {
     "size": 2336,

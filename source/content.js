@@ -89,7 +89,8 @@ export const updateContent = [
         type: "text", addText: true, data: `<div style="text-align: left;font-size: 16px;">
 ① 优化了打包逻辑，将较小存储占用的版本作为崩铁杀默认版本<br>
 ② 优化了技能AI及技能描述和结算提示，简化了部分技能的操作<br>
-③ 调整了部分角色的强度<br>
+③ 调整了针对太阳神底层差异导致的机制适配，现在的底层函数更偏向于无名杀原生功能<br>
+④ 调整了部分角色的强度<br>
 <hr>
 <li>由于太阳神已经支持了手机版，无名杀版本以后的开发方向将转为联机及单机的其他模式</li>
 </div>`
