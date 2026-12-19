@@ -1,5 +1,5 @@
 // 彦卿（源 animal.lua L6288-6349）—— 护盾暴击、冻结追击与三尺。
-// 技能：快雨（必杀技·暴击伤害，有护盾则额外致命）、呼剑（护盾暴击致命+杀追击转冻结+免疫他人黑杀）、三尺（出牌结束弃杀+护盾）。
+// 技能：快雨（终结技·暴击伤害，有护盾则额外致命）、呼剑（护盾暴击致命+杀追击转冻结+免疫他人黑杀）、三尺（出牌结束弃杀+护盾）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '冰·巡猎·云骑骁卫'; // 属性·命途
@@ -16,11 +16,12 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·快雨（源 st_kuaiyu = SkillCard + ZeroCardViewAsSkill，L6289-6312）──
+    // ── 终结技·快雨（源 st_kuaiyu = SkillCard + ZeroCardViewAsSkill，L6289-6312）──
     // 出牌阶段，失4怒气，对一名其他角色造成1点暴击伤害；若你拥有护盾，此伤害额外视为致命伤害。
     bts_sk_kuaiyu: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        bts_nature_player: { angry: 4 },
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L6310）：怒气≥4
@@ -48,12 +49,7 @@ export const skill = {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_kuaiyu'))
                     return -1;
                 if (
-                    !game.hasPlayer(
-                        (t) =>
-                            t.isAlive() &&
-                            t !== player &&
-                            get.attitude(player, t) < 0,
-                    )
+                    !lib.bts.aiHelpers.hasEnemy(player)
                 )
                     return -1; // 无敌不发动
                 return lib.bts.api.getShield(player) ? 7 : 6;
@@ -178,8 +174,9 @@ export const skill = {
 
 export const translate = {
     bts_ch_yanqing: '彦卿',
-    bts_sk_kuaiyu: '快雨',
-    bts_sk_kuaiyu_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}，对一名其他角色造成1点${get.poptip('bts_glossary_bless_critical_faq')}伤害；`
+    bts_sk_kuaiyu: '快雨燕相逐',
+    bts_sk_kuaiyu_ab: '快雨',
+    bts_sk_kuaiyu_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}，对一名其他角色造成1点${get.poptip('bts_glossary_bless_critical_faq')}伤害；`
         + `若你拥有${get.poptip('bts_glossary_hudun_faq')}，此伤害额外视为${get.poptip('bts_glossary_bless_fatal_faq')}伤害。`,
     bts_sk_hujian: '呼剑',
     bts_sk_hujian_info: `锁定技，若你拥有${get.poptip('bts_glossary_hudun_faq')}，你不是其他角色使用黑色【杀】的合法目标；你使用【杀】造成的伤害视为${get.poptip('bts_glossary_bless_critical_faq')}${get.poptip('bts_glossary_bless_fatal_faq')}伤害，`
@@ -197,7 +194,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_kuaiyu_info: `${get.poptip('bts_glossary_bisha_faq')}；-4${get.poptip('bts_glossary_nuqi_faq')}对1名其他角色造成${get.poptip('bts_glossary_bless_critical_faq')}伤害，`
+    bts_sk_kuaiyu_info: `${get.poptip('bts_glossary_ultimate_faq')}；-4${get.poptip('bts_glossary_nuqi_faq')}对1名其他角色造成${get.poptip('bts_glossary_bless_critical_faq')}伤害，`
         + `有${get.poptip('bts_glossary_hudun_faq')}时额外${get.poptip('bts_glossary_bless_fatal_faq')}`,
     bts_sk_hujian_info: `锁；有${get.poptip('bts_glossary_hudun_faq')}时免疫他人黑杀，自己的杀为${get.poptip('bts_glossary_bless_critical_faq')}${get.poptip('bts_glossary_bless_fatal_faq')}并${get.poptip('bts_glossary_abnormal_freeze_faq')}追击`,
     bts_sk_sanchi_info: `出牌阶段结束时可-1杀+1${get.poptip('bts_glossary_hudun_faq')}`,

@@ -33,6 +33,7 @@ export function lichangPlayers(player) {
 
 /** 施加/解除离场（真离场：跳过其回合、不计距离座次、不能使用或打出牌、不能成为目标）。 */
 export function setLichang(target, out) {
+    // 内部子技能，不触发 changeSkills 事件
     if (out) target.addSkill('bts_diy_sk_zhuhuo_lichang');
     else target.removeSkill('bts_diy_sk_zhuhuo_lichang', true);
 }
@@ -44,6 +45,7 @@ export function setLichang(target, out) {
  * 0~2 点、【负世】蓄力归零时对所有非离场角色各 1 点（合计期望 ≈ 蓄力值 + 1，足以打死 4 体力友军）。
  * 故：友方＝离场保护（正分，越脆越急）；敌方＝把敌人保护起来（支柱/负世/支柱的雷【杀】全部落空，
  * 整段窗口的输出打不到他），取负分一律不选。
+ * 保留模块级函数（棘轮允许项）：依赖蓄力友伤与双方态度对称判定，属角色专属估值。
  */
 export function lichangWorth(player, target) {
     if (!target || target === player || !target.isAlive()) return -1;
@@ -56,17 +58,6 @@ export function lichangWorth(player, target) {
     let value = 2;
     if (lib.bts.aiHelpers.wouldKill(target, incoming)) value += 2; // 会被我方友伤打死：最该救
     return value + Math.min(3, target.maxHp - target.hp); // 越残血越优先（再挨一次就死的先救）
-}
-
-/**
- * 支柱·雷【杀】AI 口径（供 chooseTarget 的 ai 回调；模块级导出便于回归脚本直测）。
- * 只打敌方；命中估值直接取引擎对虚拟雷【杀】的评估（态度加权、目标体力/装备/手牌等因素引擎已计入，
- * 勿重复实现——《AI设计规范》§0.8；范式见 pinuokangni/archer.js 的 xinyanWorth）。
- */
-export function zhizhuShaWorth(player, target) {
-    if (!target || target === player || !target.isAlive()) return -1;
-    if (get.attitude(player, target) >= 0) return -1; // 不为友方出杀
-    return get.effect(target, { name: 'sha', nature: 'thunder', isCard: true }, player, player);
 }
 
 export const skill = {
@@ -113,12 +104,12 @@ export const skill = {
                 const gain = event.triggername === 'useCard' ? 2 : 1;
                 const room = 15 - player.countMark('bts_diy_mk_huozhong');
                 if (room > 0)
-                    player.addMark('bts_diy_mk_huozhong', Math.min(gain, room));
+                    lib.bts.api.addMark(player, 'bts_diy_mk_huozhong', Math.min(gain, room));
                 return;
             }
-            player.removeMark('bts_diy_mk_huozhong', 12);
-            // 失去逐火：第二参 true 绕过 fixed 保护，技能集合与触发器一并摘除
-            player.removeSkill('bts_diy_sk_zhuhuo', true);
+            lib.bts.api.removeMark(player, 'bts_diy_mk_huozhong', 12);
+            // 失去逐火：可见角色技能，走 changeSkills 事件并一并摘除技能集合与触发器
+            await player.removeSkills('bts_diy_sk_zhuhuo');
             lib.bts.api.addShield(player, 3);
             // 蓄力值走本体机制（上限见 bts_diy_sk_fushi.chargeSkill = 8）
             player.addCharge(8);
@@ -188,7 +179,8 @@ export const skill = {
                 await target.damage(player, 1);
             }
             for (const target of lichangPlayers(player)) setLichang(target, false);
-            player.addSkill('bts_diy_sk_zhuhuo');
+            if (!player.hasSkill('bts_diy_sk_zhuhuo'))
+                await player.addSkills('bts_diy_sk_zhuhuo');
             // 定夺：只移去自身护盾（前后文均为自身状态复原）
             lib.bts.api.removeShield(player, lib.bts.api.getShield(player));
         },
@@ -225,9 +217,15 @@ export const skill = {
                     '支柱：视为使用一张无距离限制的雷【杀】，选择目标',
                     [1, 1],
                     (card, source, target) => target !== source && !target.isOut(),
-                    // AI 口径见 zhizhuShaWorth：只打敌方；无敌方则不给分
+                    // AI 口径：只打敌方；无敌方则不给分（aiHelpers.enemyCardEffect 非敌方返回 -1）
+                    // 命中估值取引擎对虚拟雷【杀】的评估（态度加权、目标体力/装备/手牌由引擎计入）
                     //（最高分≤0 → 不选，放弃本次；本分支 filter 已保证场上有可指定的其他角色）
-                    (target) => zhizhuShaWorth(player, target),
+                    (target) =>
+                        lib.bts.aiHelpers.enemyCardEffect(player, target, {
+                            name: 'sha',
+                            nature: 'thunder',
+                            isCard: true,
+                        }),
                 )
                 .forResult();
             if (!result.bool) return;

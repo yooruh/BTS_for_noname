@@ -61,7 +61,7 @@ export const info = {
                 for (const p of game.filterPlayer(
                     (p) => p.isAlive() && lib.bts.api.funnyPlayer(p),
                 )) {
-                    p.addMark('bts_mk_huanju_shengge-clear', 1);
+                    lib.bts.api.addMark(p, 'bts_mk_huanju_shengge-clear', 1);
                 }
             },
             ai: {

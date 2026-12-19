@@ -47,7 +47,7 @@ class UIManager {
     }
 
     async showMainMenu(resumeInfo, hasToken) {
-        const buttons = ['📋 更新菜单', '🔑 Token管理', '💾 版本回退', '取消'];
+        const buttons = ['📋 更新菜单', '📦 可选内容', '🔑 Token管理', '💾 版本回退', '取消'];
 
         const envText = this.env === 'node'
             ? '🖥️ 当前环境: Node.js（使用本体下载能力）\n'
@@ -73,6 +73,7 @@ class UIManager {
         const choice = buttons[index];
         if (choice === '取消' || !choice) return null;
         if (choice.includes('更新菜单')) return 'update-menu';
+        if (choice.includes('可选内容')) return 'optional';
         if (choice.includes('Token')) return 'token';
         if (choice.includes('版本回退')) return 'rollback';
         return null;
@@ -219,11 +220,17 @@ class UIManager {
         const selectedPlatform = await this.selectPlatform();
         if (!selectedPlatform) return null;
 
+        // 整包覆盖只在 PC 环境提供：载荷 250 MB+，移动端整包解压与内存不可行（D4.3）
+        const allowPackage = ['node', 'electron-renderer', 'browser'].includes(this.env);
         let modeMessage =
             '自动选择：代码整包校验后更新；媒体按 MD5 比对，未改动的媒体跳过下载（省流量）\n' +
             '仅代码：只更新代码文件，媒体文件完全不动\n' +
-            '完整覆写：代码 + 全部媒体无条件覆盖（适合首次安装/修复损坏）';
-        let modeButtons = ['自动选择', '仅代码', '完整覆写'];
+            (allowPackage
+                ? '整包覆盖：下载完整安装包（约 250 MB，含全部媒体）整体替换，适合修复损坏/媒体缺失；下载源为 GitHub Release'
+                : '完整覆写：代码 + 全部媒体无条件覆盖（适合首次安装/修复损坏）');
+        let modeButtons = allowPackage
+            ? ['自动选择', '仅代码', '整包覆盖']
+            : ['自动选择', '仅代码', '完整覆写'];
 
         if (hasFailed) {
             modeMessage = '⚠️ 发现上次有失败的下载\n\n仅重试失败：只下载上次失败的文件\n' + modeMessage;
@@ -240,7 +247,9 @@ class UIManager {
             mode = 'retry_failed';
         } else {
             const offset = hasFailed ? 1 : 0;
-            mode = modeIndex === offset ? 'auto' : modeIndex === offset + 1 ? 'code' : 'full';
+            mode = modeIndex === offset ? 'auto'
+                : modeIndex === offset + 1 ? 'code'
+                    : allowPackage ? 'package' : 'full';
         }
 
         return { platform: selectedPlatform, mode };
@@ -526,9 +535,6 @@ class UIManager {
             setError: (msg) => controller.setError(msg),
             complete: (msg, delay) => controller.complete(msg, delay),
             close,
-            showRetry: (onRetry) => {
-                controller.setError('部分文件下载失败', true, onRetry);
-            },
             // 供其他代码发送信号：在底部追加“是否重启”等提示，不干扰下载显示
             showPromptRow: (text, buttonLabel, onClick) => controller.showPromptRow(text, buttonLabel, onClick),
             getLastActivityAt: () => controller.getLastActivityAt()
@@ -581,18 +587,32 @@ class UIManager {
             // 代码包失败不提供「忽略失败并应用」：applyUpdate() 硬性要求 zip 状态 success，
             // 且 markAllFailedAsSkipped() 排除 kind==='zip'，忽略也必然报错。
             const zipFailed = failedFiles.some(f => f.kind === 'zip');
+            // 整包覆盖修复入口（D4.5）：PC 环境且版本带 package 元数据时才出现；
+            // 代码包失败时它是唯一可用的修复路径（整包走 Release 资产，不经 code.zip 通道）。
+            const canPackage = !!result.packageAvailable;
             let buttons;
+            let actions;
             if (zipFailed) {
                 message += `\n\n⚠️ 代码包（code.zip）下载失败，无法跳过。\n` +
-                    `代码包是本次更新的必需部分，请点击“立即重试失败项”重新下载后再应用。`;
-                buttons = ['🔄 立即重试失败项', '💾 保存进度稍后处理'];
+                    (canPackage
+                        ? `代码包是本次更新的必需部分，请点击“立即重试失败项”重新下载；若仍失败，可改用“整包覆盖修复”下载完整安装包整体替换。`
+                        : `代码包是本次更新的必需部分，请点击“立即重试失败项”重新下载后再应用。`);
+                buttons = canPackage
+                    ? ['🔄 立即重试失败项', '📦 整包覆盖修复', '💾 保存进度稍后处理']
+                    : ['🔄 立即重试失败项', '💾 保存进度稍后处理'];
+                actions = canPackage ? ['retry', 'package', 'later'] : ['retry', 'later'];
+            } else if (canPackage) {
+                message += `\n\n💡 失败项较多或反复失败时，可改用“整包覆盖修复”：` +
+                    `下载完整安装包（约 250 MB）整体替换，保留配置与存档。`;
+                buttons = ['🔄 立即重试失败项', '⏭️ 忽略失败并应用', '📦 整包覆盖修复', '💾 保存进度稍后处理'];
+                actions = ['retry', 'ignore', 'package', 'later'];
             } else {
                 buttons = ['🔄 立即重试失败项', '⏭️ 忽略失败并应用', '💾 保存进度稍后处理'];
+                actions = ['retry', 'ignore', 'later'];
             }
 
             const choice = await this.dialog.choice(title, message, buttons);
-            // 按钮数量可变，按位置映射：0=重试；中间=忽略（仅三按钮时存在）；最后=稍后处理
-            const actions = zipFailed ? ['retry', 'later'] : ['retry', 'ignore', 'later'];
+            // 按钮数量按环境可变，按位置对应 actions 表
             return actions[choice] || 'later';
         } else {
             const shouldRestart = await this.dialog.confirm(
@@ -673,7 +693,8 @@ class UIManager {
         const modeText = mode === 'auto' ? '自动选择（代码整包 + 媒体按需）'
             : mode === 'code' ? '仅代码（媒体不动）'
                 : mode === 'retry_failed' ? '失败重试'
-                    : '完整覆写（全部覆盖）';
+                    : mode === 'package' ? '整包覆盖（完整安装包，含全部媒体）'
+                        : '完整覆写（全部覆盖）';
         const platformText = platform === 'gitee' ? 'Gitee（国内）' : 'GitHub（国际）';
         const envText = envType === 'node'
             ? 'Node.js 本体下载'

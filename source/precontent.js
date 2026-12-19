@@ -3,7 +3,6 @@
 import { lib, game } from '../../../noname.js';
 import { bts } from './rules/utils.js';
 import {
-    ruleService,
     registerAssets,
     registerKingdoms,
     registerNatures,
@@ -24,7 +23,6 @@ export const lib_bts = {
     // 局面读取/量纲换算/威胁排序；纯函数无副作用，content 前即可用。
     aiHelpers,
     api: bts,
-    rules: ruleService,
     runtime: {
         effLock: {},
         assetsRegistered: false,
@@ -32,11 +30,6 @@ export const lib_bts = {
     // 技能级 BGM 切换栈：[[前曲 Ref, 后曲 Ref], ...]；switch/restore/reset 由 rules/index.js
     // 的 installBgmControl 填充；每局开局由全局技能清空。
     bgm: { stack: [] },
-    dispose() {
-        ruleService.clear();
-        this.characterPacks = {};
-        this.bgm.stack.length = 0;
-    },
 };
 
 // 武将名字前缀样式（引擎 get.slimName→get.prefixSpan 读 lib.namePrefix；范式：叁岛 precontent 的

@@ -4,10 +4,10 @@
 // 消费方：character/bts/index.js、character/diy/index.js（各包用自家 glossary 构建规则）。
 // test(id, src, info)：src 为技能 id + 各函数/字符串字段的源码文本；info 为技能对象。
 const STATIC_RULES = [
-    // 必杀技统一以 bts_bisha 标签判定（勿按 id 前缀；同 zaixian/军功等范式）。
+    // 终结技统一以 bts_ultimate 标签判定（勿按 id 前缀；同 zaixian/军功等范式）。
     {
-        id: 'bts_glossary_bisha_faq',
-        test: (id, src, info) => info?.bts_bisha === true,
+        id: 'bts_glossary_ultimate_faq',
+        test: (id, src, info) => info?.bts_ultimate === true,
     },
     {
         id: 'bts_glossary_nuqi_faq',

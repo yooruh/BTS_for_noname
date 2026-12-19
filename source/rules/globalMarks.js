@@ -60,7 +60,7 @@ export const marks = {
 };
 
 export const translate = {
-    'bts_mk_skill-clear': '必杀技已用',
+    'bts_mk_skill-clear': '终结技已用',
     'bts_mk_yueguan-clear': '月冠已用',
     bts_mk_angry: '怒气',
     bts_mk_extra_max: '怒气豁免',

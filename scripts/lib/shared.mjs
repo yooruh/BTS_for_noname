@@ -93,24 +93,7 @@ export function bodyVariantLabel(variant) {
     return item.label;
 }
 
-/** 从产物文件名反查变体（供 installer 自动识别更新包）；识别不到返回 null */
-export function bodyVariantFromName(name) {
-    const hit = Object.entries(BODY_VARIANTS).find(([, item]) => String(name).includes(`_${item.label}`));
-    return hit ? hit[0] : null;
-}
 
-/**
- * 本体包文件名（含扩展名）。
- * 命名约定：`{崩铁杀版本}_{拓展包|基础包|更新包}[_不含崩铁杀].zip`——版本由调用方传入，
- * 取自 release/releases.json 的当前发布版本（如 `26.11.1.0`），便于按版本区分产物。
- * —— 「包含崩铁杀」不写后缀（视为默认形态）；仅「不含崩铁杀」时追加 `_不含崩铁杀`
- *    （更新包天然只含崩铁杀，不含崩铁杀时由调用方直接报错）。
- * @param {{ version: string, variant: 'full'|'slim'|'update', withBts: boolean }} o
- */
-export function bodyZipName({ version, variant, withBts }) {
-    const suffix = bodyVariantLabel(variant);
-    return `${stripV(version)}_${suffix}${withBts ? '' : '_不含崩铁杀'}.zip`;
-}
 
 export const log = {
     info(message) {

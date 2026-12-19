@@ -6,7 +6,6 @@ import { dieAudioUrl, skillAudioUrl } from '../utils/audioPaths.js';
 
 const EXTENSION_NAME = '崩铁杀';
 const PACK_TYPES = ['character', 'card'];
-const REGISTRATION_POLICIES = ['immediate', 'deferred'];
 
 /**
  * 已完成配置检查与资源补全、可供后续阶段消费的包条目。
@@ -18,20 +17,75 @@ const REGISTRATION_POLICIES = ['immediate', 'deferred'];
  * @property {string} displayName 包管理菜单显示名。
  * @property {Record<string, string>} resourceNames 角色完整 ID 到资源主名的映射；卡牌包为空对象。
  * @property {boolean} [defaultEnabled=true] 首次加载时是否自动加入用户的已启用包列表。
- * @property {'immediate'|'deferred'} [registration='immediate'] 包准备完成后的注册策略。
- * `immediate` 会在 precontent 阶段交给 `game.import`；`deferred` 仅准备数据，由 content 阶段显式注册。
  */
 
 function normalizePackMeta(packMeta) {
-    const registration = packMeta.registration || 'immediate';
-    if (!REGISTRATION_POLICIES.includes(registration)) {
-        throw new Error(`registration 无效：${registration}`);
+    if (packMeta.registration && packMeta.registration !== 'immediate') {
+        throw new Error(
+            `不支持的包注册方式：${packMeta.registration}（统一走引擎 game.import）`,
+        );
     }
     return {
         resourceNames: {},
         ...packMeta,
-        registration,
     };
+}
+
+let directoryManifestPromise = null;
+
+/** 读取随包 Directory.json 作为运行期磁盘清单（不可用时降级为空，不阻塞启动）。 */
+function loadDirectoryManifest() {
+    if (directoryManifestPromise) return directoryManifestPromise;
+    const loader = lib.init?.promises?.json;
+    if (typeof loader !== 'function') {
+        directoryManifestPromise = Promise.resolve(null);
+        return directoryManifestPromise;
+    }
+    directoryManifestPromise = Promise.resolve()
+        .then(() => loader.call(lib.init.promises, `${extensionPath}/Directory.json`))
+        .catch((error) => {
+            console.warn('[崩铁杀] 未读取到 Directory.json，跳过包清单一致性校验', error);
+            return null;
+        });
+    return directoryManifestPromise;
+}
+
+/** 校验包入口清单与随包 Directory.json 一致（缺文件/多余包目录直接报错）。 */
+async function verifyPackManifest(modulePaths, type) {
+    const directory = await loadDirectoryManifest();
+    if (!directory || typeof directory !== 'object') return;
+    const typeDir =
+        type === 'character'
+            ? 'source/character/'
+            : 'source/card/';
+    const expectedFiles = modulePaths.map(
+        (modulePath) => `${typeDir}${modulePath}.js`,
+    );
+    const missing = expectedFiles.filter((file) => !(file in directory));
+    if (missing.length) {
+        throw new Error(
+            `包清单与随包文件不一致，缺少：${missing.join('、')}（运行 rebuild.mjs --write 更新）`,
+        );
+    }
+    const expectedDirs = new Set(
+        modulePaths.map((modulePath) => modulePath.split('/')[0]),
+    );
+    const dirPattern = new RegExp(
+        `^${typeDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^/]+)/index\\.js$`,
+    );
+    const extraDirs = new Set();
+    for (const file of Object.keys(directory)) {
+        const match = dirPattern.exec(file);
+        if (!match) continue;
+        const dir = match[1];
+        if (dir.startsWith('_') || dir.startsWith('.')) continue;
+        if (!expectedDirs.has(dir)) extraDirs.add(dir);
+    }
+    if (extraDirs.size) {
+        throw new Error(
+            `存在未登记的包目录：${[...extraDirs].join('、')}（运行 rebuild.mjs --write 更新清单）`,
+        );
+    }
 }
 
 function shouldLoad(meta) {
@@ -107,6 +161,7 @@ function enablePack(type, info, meta) {
  */
 export async function loadPackRegistry(modulePaths, type = 'character') {
     if (!PACK_TYPES.includes(type)) throw new Error(`不支持的包类型：${type}`);
+    await verifyPackManifest(modulePaths, type);
 
     const registry = {};
     const discoveredNames = new Set();
@@ -141,68 +196,9 @@ export async function loadPackRegistry(modulePaths, type = 'character') {
             fillCharacterResources(info, meta.resourceNames);
 
         enablePack(type, info, entry);
-        if (entry.registration === 'immediate') {
-            game.import(type, () => info);
-        }
+        // 统一走引擎标准导入流程（precontent 阶段 game.import 存入 lib.imported，由引擎
+        // init/loading 统一注册角色/卡牌/技能/翻译与模式门控），不手写装载语义。
+        game.import(type, () => info);
     }
     return registry;
-}
-
-/**
- * 在 content 阶段注册已经由 loadPackRegistry 准备好的延迟角色包。
- *
- * @param {Object} info 角色包定义。
- * @param {string} displayName 角色包菜单显示名。
- */
-export function registerCharacterPack(info, displayName) {
-    for (const [sectionName, section] of Object.entries(info)) {
-        switch (sectionName) {
-            case 'name':
-            case 'mode':
-            case 'forbid':
-            case 'connect':
-                break;
-            case 'character':
-                for (const [characterId, character] of Object.entries(
-                    section,
-                )) {
-                    for (const skill of character.skills || [])
-                        lib.skilllist.add(skill);
-                    lib.character[characterId] ??= character;
-                }
-                break;
-            case 'skill':
-                for (const [skillId, skill] of Object.entries(section)) {
-                    lib.skill[skillId] ??= skill;
-                }
-                break;
-            default:
-                if (
-                    !section ||
-                    typeof section !== 'object' ||
-                    !lib[sectionName]
-                )
-                    break;
-                if (Array.isArray(section) && Array.isArray(lib[sectionName])) {
-                    lib[sectionName].addArray(section);
-                    break;
-                }
-                if (Array.isArray(section)) break;
-                for (const key of Reflect.ownKeys(section)) {
-                    if (lib[sectionName][key] != null) continue;
-                    const descriptor = Object.getOwnPropertyDescriptor(
-                        section,
-                        key,
-                    );
-                    if (descriptor)
-                        Object.defineProperty(
-                            lib[sectionName],
-                            key,
-                            descriptor,
-                        );
-                }
-        }
-    }
-    lib.characterPack[info.name] = info.character;
-    lib.translate[`${info.name}_character_config`] = displayName;
 }

@@ -1,5 +1,5 @@
 // 青雀（源 animal.lua L5642-5721）—— 暗刻、琼玉与捞月。
-// 技能：暗刻（必杀技·摸4）、琼玉（准备阶段摸1+混乱）、捞月（弃杀摸2 / 四同花视为杀并清混乱）。
+// 技能：暗刻（终结技·摸4）、琼玉（准备阶段摸1+混乱）、捞月（弃杀摸2 / 四同花视为杀并清混乱）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '量子·智识·太卜司卜者'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·暗刻（源 st_anke = SkillCard + ZeroCardViewAsSkill，L5643-5660）──
+    // ── 终结技·暗刻（源 st_anke = SkillCard + ZeroCardViewAsSkill，L5643-5660）──
     // 出牌阶段，失3怒气并摸四张牌。
     bts_sk_anke: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L5658）：怒气≥3
@@ -178,8 +178,9 @@ export const translate = {
     'bts_ch_qingque_skin1': '皮肤1',
     'bts_ch_qingque_skin2': '皮肤2',
     bts_ch_qingque: '青雀',
-    bts_sk_anke: '暗刻',
-    bts_sk_anke_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并摸四张牌。`,
+    bts_sk_anke: '四幺暗刻？和！',
+    bts_sk_anke_ab: '暗刻',
+    bts_sk_anke_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并摸四张牌。`,
     bts_sk_qiongyu: '琼玉',
     bts_sk_qiongyu_info: `锁定技，准备阶段开始时，你摸一张牌并附加1层${get.poptip('bts_glossary_abnormal_confuse_faq')}。`,
     bts_sk_laoyue: '捞月',
@@ -201,7 +202,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_anke_info: `${get.poptip('bts_glossary_bisha_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}+4牌`,
+    bts_sk_anke_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}+4牌`,
     bts_sk_qiongyu_info: `锁；准备阶段+1牌并+1${get.poptip('bts_glossary_abnormal_confuse_faq')}`,
     bts_sk_laoyue_info: `出牌阶段，可-1杀+2牌；或将四张同花色手牌视为用杀，移除1层你的${get.poptip('bts_glossary_abnormal_confuse_faq')}并结束出牌阶段`,
 };

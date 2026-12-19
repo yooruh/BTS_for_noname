@@ -1,5 +1,5 @@
 // 不死途（源 animal.lua L9488-9571）—— 光伤、麻痹与婪酣追击。
-// 技能：飨宴（必杀技·光伤+虚拟【杀】）、鞭哨（无属性伤害转虚数）、宿怨（光/麻痹受伤后追击）。
+// 技能：飨宴（终结技·光伤+虚拟【杀】）、鞭哨（无属性伤害转虚数）、宿怨（光/麻痹受伤后追击）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xunhaiyouxia';
 export const title = '雷·巡猎·折足之狼'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·飨宴（源 st_xiangyan = SkillCard + ZeroCardViewAsSkill，L9489-9510）──
+    // ── 终结技·飨宴（源 st_xiangyan = SkillCard + ZeroCardViewAsSkill，L9489-9510）──
     // 出牌阶段，失5怒气，对一名其他角色造成1点虚数伤害，视为对其使用【杀】，然后弃置全部婪酣。
     bts_sk_xiangyan: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L9508）：怒气≥5 才可发动
@@ -50,7 +50,7 @@ export const skill = {
                 target,
             );
             // 源 L9498：弃置全部婪酣（loseAllMarks "@lanhan"）
-            player.removeMark('bts_mk_lanhan', player.countMark('bts_mk_lanhan'));
+            lib.bts.api.removeMark(player, 'bts_mk_lanhan', player.countMark('bts_mk_lanhan'));
         },
         // 追击（源 max_xiangyan Death L9511-9524；曾漏实现，已补）：其他角色因此技能死亡时
         // 可视为使用【杀】。
@@ -211,7 +211,7 @@ export const skill = {
             );
         },
         async content(event, trigger, player) {
-            player.addMark('bts_mk_lanhan', 1); // 源 L9561：p:gainMark("@lanhan")
+            lib.bts.api.addMark(player, 'bts_mk_lanhan', 1); // 源 L9561：p:gainMark("@lanhan")
             lib.bts.api.addAngry(player); // 源 L9562：AddAngry(p)
             // 源 L9563：ViewAsCardOnly(p, damage.to, "_st_suyuan") —— 视为对受伤者使用【杀】
             await player.useCard(
@@ -232,8 +232,9 @@ export const marks = {
 
 export const translate = {
     bts_ch_busitu: '不死途',
-    bts_sk_xiangyan: '飨宴',
-    bts_sk_xiangyan_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，对一名其他角色造成1点${get.poptip('bts_glossary_nature_light_dmg_faq')}伤害，`
+    bts_sk_xiangyan: '飨宴，自始无终',
+    bts_sk_xiangyan_ab: '飨宴',
+    bts_sk_xiangyan_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，对一名其他角色造成1点${get.poptip('bts_glossary_nature_light_dmg_faq')}伤害，`
         + `视为对其使用【杀】，然后弃置全部${get.poptip('bts_glossary_lanhan_faq')}标记。当其他角色因此技能而死亡时，你可以视为使用【杀】。`,
     bts_sk_bianshao: '鞭哨',
     bts_sk_bianshao_info: `当你对其他角色造成无属性伤害时，你可以令此伤害视为${get.poptip('bts_glossary_nature_light_dmg_faq')}伤害；若其不为${get.poptip('bts_glossary_nature_light_faq')}角色且不处于${get.poptip('bts_glossary_mabi_faq')}，`
@@ -254,7 +255,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xiangyan_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，对1名其他角色造成1点虚数属性伤害、视为对其用杀，然后-全部${get.poptip('bts_glossary_lanhan_faq')}；其他角色因此死亡时，可视为用杀`,
+    bts_sk_xiangyan_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，对1名其他角色造成1点虚数属性伤害、视为对其用杀，然后-全部${get.poptip('bts_glossary_lanhan_faq')}；其他角色因此死亡时，可视为用杀`,
     bts_sk_bianshao_info: '造成无属性伤害时，可令此伤害视为虚数属性伤害；若目标不是虚数属性角色且不处于麻痹状态，你须-1杀',
     bts_sk_suyuan_info: `锁；虚数属性或处于${get.poptip('bts_glossary_mabi_faq')}状态的其他角色受到不为你造成的伤害后，若你的${get.poptip('bts_glossary_lanhan_faq')}少于3枚，`
         + `你+1枚${get.poptip('bts_glossary_lanhan_faq')}、+1${get.poptip('bts_glossary_nuqi_faq')}并视为对其用杀`,

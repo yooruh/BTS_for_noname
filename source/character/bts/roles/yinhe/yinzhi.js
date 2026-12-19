@@ -9,7 +9,7 @@ export const canDiscardCards = (player, target) =>
 
 export const sort = 'yinhe';
 export const title = '物理·智识·纯美骑士团的骑士'; // 属性·命途
-export const intro = `${B('银枝')}用${get.poptip('bts_glossary_nuqi_faq')}二选一（缴械或通常伤害）并以${get.poptip('bts_sk_jinmei')}攒${get.poptip('bts_glossary_bless_shengge_faq')}，【杀】回怒气、锦囊牌弃牌。`;
+export const intro = `${B('银枝')}用${get.poptip('bts_glossary_nuqi_faq')}二选一（缴械或${get.poptip('bts_glossary_dmg_normal_faq')}）并以${get.poptip('bts_sk_jinmei')}攒${get.poptip('bts_glossary_bless_shengge_faq')}，【杀】回怒气、锦囊牌弃牌。`;
 export const character = {
     bts_ch_yinzhi: {
         sex: 'male',
@@ -20,8 +20,8 @@ export const character = {
 };
 export const skill = {
     bts_sk_jinmei: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 2);
@@ -139,8 +139,9 @@ export const skill = {
 };
 export const translate = {
     bts_ch_yinzhi: '银枝',
-    bts_sk_jinmei: '尽美',
-    bts_sk_jinmei_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去2点${get.poptip('bts_glossary_nuqi_faq')}并弃置至少一名其他角色一张牌；或失去4点${get.poptip('bts_glossary_nuqi_faq')}，对这些角色各造成1点通常伤害。`,
+    bts_sk_jinmei: '驻于花庭，赐与尽美',
+    bts_sk_jinmei_ab: '尽美',
+    bts_sk_jinmei_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去2点${get.poptip('bts_glossary_nuqi_faq')}并弃置至少一名其他角色一张牌；或失去4点${get.poptip('bts_glossary_nuqi_faq')}，对这些角色各造成1点${get.poptip('bts_glossary_dmg_normal_faq')}。`,
     bts_sk_gongzheng: '公正',
     bts_sk_gongzheng_info: `锁定技，当你使用锦囊牌结算后，你弃置每名角色一张手牌。`,
     bts_sk_chonggao: '崇高',
@@ -158,7 +159,7 @@ export const translate = {
     bts_bless_shengge_info: `来源：${get.poptip('bts_sk_jinmei')}赋予；达到≥10层时移除10层回${get.poptip('bts_glossary_nuqi_faq')}；回合结束自然减少1层`,
 };
 export const simpleTranslate = {
-    bts_sk_jinmei_info: `${get.poptip('bts_glossary_bisha_faq')}；-2${get.poptip('bts_glossary_nuqi_faq')}-目标1牌，或-4${get.poptip('bts_glossary_nuqi_faq')}对目标造成通常伤害`,
+    bts_sk_jinmei_info: `${get.poptip('bts_glossary_ultimate_faq')}；-2${get.poptip('bts_glossary_nuqi_faq')}-目标1牌，或-4${get.poptip('bts_glossary_nuqi_faq')}对目标造成${get.poptip('bts_glossary_dmg_normal_faq')}`,
     bts_sk_gongzheng_info: `锁；当你使用锦囊牌结算后，你-每名角色1手牌`,
     bts_sk_chonggao_info: `锁；当你使用杀指定目标后，+1${get.poptip('bts_glossary_nuqi_faq')}`,
 };
@@ -168,9 +169,9 @@ export const buffSkills = {
     bts_bless_shengge: {
         markKind: 'bless',
         glossaryId: 'bts_glossary_bless_shengge_faq',
-        // 达到至少10层时（源描述；源代码作被移除时——同族 7 处系统性笔误，定夺按描述方向实现：
-        // 监听 bts_mark_add，计数含本次增量；减少不再触发）。
-        trigger: { global: 'bts_mark_add' },
+        // 达到至少10层时（源描述；源代码作被移除时——同族 7 处系统性笔误，按描述方向实现（D-007）：
+        // 监听 addMark，计数含本次增量；减少不再触发）。
+        trigger: { global: 'addMark' },
         forced: true,
         silent: true,
         filter(event, player) {

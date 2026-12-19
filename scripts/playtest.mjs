@@ -4,8 +4,9 @@
  * 崩铁杀 连续游玩控制台（调试服务器 + 页面注入 + 无人值守）
  *
  * 用法（AI/自动化一律「子命令 + 参数」直用；`npm run playtest` = 人类交互菜单；直接 node 无参 = 打本速览）：
- *   auto [ms] [--char <id|none>] [--test] [--no-open] [--no-auto] [--keep]  无人值守刷局（后台 + 开页）
- *   open [url] [--test] [--char <id|none>] [--no-auto] [--keep]            打开调试页（未跑则先拉起）
+ *   auto [ms] [--char <id|none>] [--test] [--turbo] [--no-open] [--no-auto] [--keep]  无人值守刷局（后台 + 开页）
+ *   open [url] [--test] [--turbo] [--char <id|none>] [--no-auto] [--keep]            打开调试页（未跑则先拉起）
+ *   scenario <名称> [--no-open] [--no-turbo] [--timeout <ms>] [--keep]       运行场景剧本（构造→触发→断言）
  *   status [--json] | stop | events [--tail N] [--type t] [--json]         状态 / 停止 / 看事件
  *   set <k=v | ls.k=v | @id=v> ...                                         写配置（@id = 调试键，见 keys）
  *   keys [id] [--json] | char [<id>|none]                                  调试键登记表 / 每局直刷角色
@@ -341,6 +342,7 @@ function buildPageUrl({
     char = '',
     noAuto = false,
     restore = '',
+    turbo = false,
     sets = [],
     queries = [],
 } = {}) {
@@ -354,6 +356,7 @@ function buildPageUrl({
     if (char) u.searchParams.set('__bts_char', char);
     if (noAuto) u.searchParams.set('__bts_noauto', '1');
     if (restore) u.searchParams.set('__bts_restore', restore);
+    if (turbo) u.searchParams.set('__bts_turbo', '1');
     for (const s of sets) u.searchParams.append('__bts_set', normalizeSetArg(s));
     for (const q of queries) {
         const i = q.indexOf('=');
@@ -423,7 +426,7 @@ function parseArgs(argv) {
                 continue;
             }
             if (
-                ['char', 'restore', 'file', 'tail', 'type', 'from', 'owner', 'life'].includes(name)
+                ['char', 'restore', 'file', 'tail', 'type', 'from', 'owner', 'life', 'timeout'].includes(name)
             ) {
                 const t = take(name, inline);
                 if (t.error) return { error: t.error };
@@ -1196,8 +1199,9 @@ const CLI_GROUPS = [
         label: '服务器',
         desc: '启动 / 打开调试页 / 状态 / 停止',
         items: [
-            ['auto [ms] [--char <id|none>] [--test] [--no-open] [--no-auto] [--keep]', '无人值守刷局（后台 + 自动开页；ms=崩溃自动跳过毫秒，缺省 15000）', '无人值守启动（后台 + 开页）'],
-            ['open [url] [--test] [--char <id|none>] [--no-auto] [--keep]', '打开调试页（未运行则先以无人值守拉起）', '打开调试页'],
+            ['auto [ms] [--char <id|none>] [--test] [--turbo] [--no-open] [--no-auto] [--keep]', '无人值守刷局（后台 + 自动开页；ms=崩溃自动跳过毫秒，缺省 15000）', '无人值守启动（后台 + 开页）'],
+            ['open [url] [--test] [--turbo] [--char <id|none>] [--no-auto] [--keep]', '打开调试页（未运行则先以无人值守拉起）', '打开调试页'],
+            ['scenario <名称> [--no-open] [--no-turbo] [--timeout <ms>] [--keep]', '运行场景剧本（构造状态→触发→断言；默认自动开页并等待结果）', '运行场景剧本（scenario）'],
             ['status [--json]', '运行状态 / 统计（含调试键现值）；--json 机器可读', '查看状态 / 统计'],
             ['stop', '停止服务器（释放各版本端口）', '停止服务器'],
             ['fg', '前台启动（关闭自动游玩、日志直出；Ctrl+C 停止）', '前台启动（调试用）'],
@@ -1335,6 +1339,13 @@ async function runMenuAction(usage) {
     }
     if (cmd === "auto") {
         await startDetached({ allowRestart: true });
+        return false;
+    }
+    if (cmd === "scenario") {
+        const name = (await prompt("场景剧本名（scenarios 下，不带 .json）: ")).trim();
+        if (!isCancel(name) && name) {
+            await cmdScenario({ flags: new Set(), values: {}, sets: [], queries: [], positional: [name] });
+        }
         return false;
     }
     if (cmd === "fg") {
@@ -1599,6 +1610,7 @@ async function cmdOpen(opts) {
         char: await resolveCharArg(opts.values.char || ''),
         noAuto: opts.flags.has('no-auto'),
         restore: opts.values.restore || '',
+        turbo: opts.flags.has('turbo'),
         sets: opts.sets,
         queries: opts.queries,
     });
@@ -2184,6 +2196,125 @@ async function cmdChar(arg = '', opts = { flags: new Set(), values: {} }) {
     log.warn('20 秒内未收到页面确认（页面未加载 playtest 客户端？）——请刷新调试页；只有 playtest 页面会拉取该队列。');
 }
 
+/** HTTP POST JSON（场景剧本队列/结果等简单请求；失败返回 null） */
+function postJson(url, body, timeout = 5000) {
+    return new Promise((done) => {
+        const raw = JSON.stringify(body);
+        const req = http.request(
+            url,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(raw) },
+            },
+            (res) => {
+                let b = '';
+                res.setEncoding('utf8');
+                res.on('data', (c) => (b += c));
+                res.on('end', () => {
+                    try {
+                        done(JSON.parse(b));
+                    } catch {
+                        done(null);
+                    }
+                });
+            },
+        );
+        req.setTimeout(timeout, () => {
+            req.destroy();
+            done(null);
+        });
+        req.on('error', () => done(null));
+        req.write(raw);
+        req.end();
+    });
+}
+
+/**
+ * scenario 子命令：运行 _others/debug/scenarios/<名称>.json 场景剧本。
+ * 流程：POST /__bts/scenario 入队 → 打开测试台页（char 由剧本自动点将）→ 轮询结果。
+ */
+async function cmdScenario(opts) {
+    const name = opts.positional[0];
+    if (!name) {
+        log.error('用法：playtest scenario <名称> [--no-open] [--no-turbo] [--timeout <ms>] [--keep]');
+        process.exitCode = 1;
+        return;
+    }
+    const scenarioDir = join(debugDir, 'scenarios');
+    const candidates = [
+        join(scenarioDir, name.endsWith('.json') ? name : `${name}.json`),
+        join(scenarioDir, name),
+        resolve(process.cwd(), name),
+    ];
+    const file = candidates.find((p) => existsSync(p));
+    if (!file) {
+        log.error(`找不到场景剧本「${name}」：查找 ${scenarioDir} 或直接传入文件路径。`);
+        process.exitCode = 1;
+        return;
+    }
+    let scenario;
+    try {
+        scenario = JSON.parse(readFileSync(file, 'utf-8'));
+    } catch (e) {
+        log.error(`场景剧本解析失败：${file} — ${(e && e.message) || e}`);
+        process.exitCode = 1;
+        return;
+    }
+    if (!scenario || typeof scenario !== 'object' || !Array.isArray(scenario.steps)) {
+        log.error(`场景剧本缺 steps 数组：${file}`);
+        process.exitCode = 1;
+        return;
+    }
+    if (!(await isRunning())) {
+        await startDetached({ autoskipMs: DEFAULT_AUTOSKIP_MS, off: false, openUrl: '', quiet: true });
+    }
+    ensureEngineSeed();
+    const id = `sc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const turbo = !opts.flags.has('no-turbo');
+    const posted = await postJson(URL_BASE + '__bts/scenario', { id, scenario, turbo });
+    if (!posted || !posted.success) {
+        log.error(`场景剧本入队失败：${(posted && posted.errorMsg) || '服务器未响应'}`);
+        process.exitCode = 1;
+        return;
+    }
+    if (!opts.flags.has('no-open')) {
+        // 只带测试台参数（短 URL，规避集成浏览器截断）；char 由页面场景执行器自动点将。
+        const url = buildPageUrl({ test: true, turbo });
+        await openBrowser(url, { keep: opts.flags.has('keep') });
+    } else {
+        log.info(`场景剧本已入队（--no-open）：${scenario.name || name}（id=${id}），等待页面运行…`);
+    }
+    const timeoutMs = Number(opts.values.timeout) || Number(scenario.timeoutMs) || 180000;
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < timeoutMs) {
+        const reply = await getJson(URL_BASE + '__bts/scenario/result', 2000);
+        const result = reply && reply.success ? reply.data : null;
+        if (result && result.id === id) {
+            const label = scenario.name || name;
+            if (result.ok) {
+                log.ok(`场景通过：${label}（${result.elapsedMs || 0}ms，${(result.steps || []).length} 步）`);
+                for (const a of result.asserts || []) {
+                    console.log(`  ✓ ${a.name}${a.value === undefined ? '' : ' = ' + JSON.stringify(a.value)}`);
+                }
+            } else {
+                log.error(
+                    `场景失败：${label}（${result.elapsedMs || 0}ms）` +
+                        (result.error ? ` — ${String(result.error).split('\n')[0]}` : ''),
+                );
+                for (const s of result.steps || []) {
+                    if (s.ok) console.log(`  ✓ ${s.name}`);
+                    else console.log(`  ✗ ${s.name}${s.error ? ' — ' + String(s.error).split('\n')[0] : ''}`);
+                }
+                process.exitCode = 1;
+            }
+            return;
+        }
+        await sleep(500);
+    }
+    log.error(`场景超时（${timeoutMs}ms）：${name}（id=${id}；可 check 页面 __BTS_SCENARIO.lastResult）`);
+    process.exitCode = 1;
+}
+
 async function main() {
     // npm 菜单入口是 `node scripts/playtest.mjs --interactive`；再追加子命令时
     // （如 `npm run playtest -- auto`）应执行该子命令，而不是忽略它进菜单。
@@ -2227,15 +2358,18 @@ async function main() {
                 : buildPageUrl({
                       test: opts.flags.has('test'),
                       char,
+                      turbo: opts.flags.has('turbo'),
                       sets: opts.sets,
                       queries: opts.queries,
                   });
             await startDetached({ autoskipMs: ms, off: opts.flags.has('no-auto'), openUrl, keep: opts.flags.has('keep') });
         } else if (cmd === 'fg' || cmd === 'start') {
             await startForeground({ allowRestart: false });
-        } else if (cmd === 'open') {
+        } else         if (cmd === 'open') {
             const opened = await cmdOpen(opts);
             if (!opened) process.exitCode = 1;
+        } else if (cmd === 'scenario') {
+            await cmdScenario(opts);
         } else if (cmd === 'set') {
             await cmdSet(opts.sets.length ? opts.sets : opts.positional);
         } else if (cmd === 'keys') {

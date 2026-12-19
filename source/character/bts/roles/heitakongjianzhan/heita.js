@@ -1,8 +1,8 @@
-// 黑塔（源 animal.lua L2881-3073）—— 魔法必杀技同体力伤害、效率锁定霜杀、一锤拼点反击。
+// 黑塔（源 animal.lua L2881-3073）—— 魔法终结技同体力伤害、效率锁定霜杀、一锤拼点反击。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'heitakongjianzhan';
 export const title = '冰·智识·天才人偶'; // 属性·命途
 export const intro =
-    `${B('黑塔')}是压制输出：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_xiaomofa'))}对同体力目标造成通常伤害，${B(get.poptip('bts_sk_xiaolv'))}锁定追击残血目标，${B(get.poptip('bts_sk_yichui'))}造成伤害后拼点反打。` +
+    `${B('黑塔')}是压制输出：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_xiaomofa'))}对同体力目标造成${get.poptip('bts_glossary_dmg_normal_faq')}，${B(get.poptip('bts_sk_xiaolv'))}锁定追击残血目标，${B(get.poptip('bts_sk_yichui'))}造成伤害后拼点反打。` +
     `<li>${get.poptip('bts_sk_xiaolv')}对同一角色每局限一次`;
 
 export const character = {
@@ -15,10 +15,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·魔法（源 st_xiaomofa = ZeroCardViewAsSkill，L2882-2905）──
+    // ── 终结技·魔法（源 st_xiaomofa = ZeroCardViewAsSkill，L2882-2905）──
     bts_sk_xiaomofa: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        bts_nature_player: { angry: 3 },
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 3);
@@ -52,7 +53,7 @@ export const skill = {
                     if (get.attitude(player, t) >= 0) continue;
                     let d = 1;
                     if (isGod) {
-                        d += 1; // 星启：必杀技伤害+1（rules/globalrules.js L54-55）
+                        d += 1; // 星启：终结技伤害+1（rules/globalrules.js L54-55）
                         const nat = lib.bts.api.getNature(null, t);
                         if (nat && nat !== 'frost') d += 1; // 霜与异属性相克+1（同文件 L56-64）
                     }
@@ -107,7 +108,7 @@ export const skill = {
             ); // 你对其造成过伤害
         },
         async content(event, trigger, player) {
-            trigger.player.addMark('bts_sk_xiaolv', 1);
+            lib.bts.api.addMark(trigger.player, 'bts_sk_xiaolv', 1);
             const use = player.useCard(
                 { name: 'sha', isCard: true, storage: { _btsNature: 'frost' } },
                 trigger.player,
@@ -244,9 +245,10 @@ export const translate = {
     'bts_ch_heita_skin2': '皮肤2',
     'bts_ch_heita_skin3': '皮肤3',
     bts_ch_heita: '黑塔',
-    bts_sk_xiaomofa: '魔法',
-    bts_sk_xiaomofa_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名体力值相同的其他角色，`
-        + `对这些角色各造成1点通常伤害，若你为${get.poptip('bts_glossary_xingqi_faq')}，视为${get.poptip('bts_glossary_nature_frost_dmg_faq')}伤害。`,
+    bts_sk_xiaomofa: '是魔法，我加了魔法',
+    bts_sk_xiaomofa_ab: '钻石',
+    bts_sk_xiaomofa_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名体力值相同的其他角色，`
+        + `对这些角色各造成1点${get.poptip('bts_glossary_dmg_normal_faq')}，若你为${get.poptip('bts_glossary_xingqi_faq')}，视为${get.poptip('bts_glossary_nature_frost_dmg_faq')}伤害。`,
     bts_sk_xiaolv: '效率',
     bts_sk_xiaolv_info: '锁定技，当其他角色受到伤害后，若你对其造成过伤害且其体力值小于已损失的体力值，你视为对其使用霜【杀】。每名角色限一次。',
     bts_sk_yichui: '一锤',
@@ -262,7 +264,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xiaomofa_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}对至少1名同体力其他角色各造成1点通常伤害（${get.poptip('bts_glossary_xingqi_faq')}${get.poptip('bts_glossary_nature_frost_faq')}）`,
+    bts_sk_xiaomofa_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}对至少1名同体力其他角色各造成1点${get.poptip('bts_glossary_dmg_normal_faq')}（${get.poptip('bts_glossary_xingqi_faq')}${get.poptip('bts_glossary_nature_frost_faq')}）`,
     bts_sk_xiaolv_info: '锁；其他角色受伤后，若你伤过他且其体力<已损失体力，视为对其用霜杀（每角色限一次）',
     bts_sk_yichui_info: '造成伤害后，可-1杀，与任意名体力>已损失且有手牌的其他角色拼点（拼点牌为1张非装备牌）；每次没赢的角色受1点伤害并+2牌',
 };

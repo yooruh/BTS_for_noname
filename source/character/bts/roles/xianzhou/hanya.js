@@ -1,5 +1,5 @@
 // 寒鸦（源 animal.lua L5924-5995）—— 补牌支援与系缚。
-// 技能：遵行（必杀技·令目标补牌至与你相同）、系缚（准备阶段将一张【杀】交给其他角色）、罚恶（发动遵行/系缚后摸牌）。
+// 技能：遵行（终结技·令目标补牌至与你相同）、系缚（准备阶段将一张【杀】交给其他角色）、罚恶（发动遵行/系缚后摸牌）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '物理·同谐·十王司判官'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·遵行（源 st_zunxing = SkillCard + ZeroCardViewAsSkill，L5925-5947）──
+    // ── 终结技·遵行（源 st_zunxing = SkillCard + ZeroCardViewAsSkill，L5925-5947）──
     // 出牌阶段，失3怒气并选择一名其他角色，其将手牌补至与你相同。
     bts_sk_zunxing: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L5945）：怒气≥3
@@ -111,12 +111,12 @@ export const skill = {
     },
 
     // ── 锁定技·罚恶（源 st_fae = TriggerSkill Compulsory EventPhaseStart，V2.5 L7056-7066）──
-    // V2.2 及以前：发动必杀技或系缚后摸一张（监听 CardUsed）。V2.5 重做为：
+    // V2.2 及以前：发动终结技或系缚后摸一张（监听 CardUsed）。V2.5 重做为：
     // 出牌阶段开始时，将手牌数补至上限（源译文 `:st_fae` 与此一致）。
     // 注：源代码未写相位判定（EventPhaseStart 会在每个阶段触发 6 次）；按「描述先于实现」口径，
     // 取译文的「出牌阶段开始」。
     bts_sk_fae: {
-        // 源为锁定触发技（Skill_Compulsory），非必杀技本体 → 勿标 bts_bisha（S-B/寒鸦/缇宝忙碌先例）
+        // 源为锁定触发技（Skill_Compulsory），非终结技本体 → 勿标 bts_ultimate（S-B/寒鸦/缇宝忙碌先例）
         trigger: { player: 'phaseUseBegin' },
         forced: true,
         filter(event, player) {
@@ -134,8 +134,9 @@ export const translate = {
     'bts_ch_hanya_skin1': '皮肤1',
     'bts_ch_hanya_skin2': '皮肤2',
     bts_ch_hanya: '寒鸦',
-    bts_sk_zunxing: '遵行',
-    bts_sk_zunxing_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，其将手牌补至与你相同。`,
+    bts_sk_zunxing: '十王敕令，遍土遵行',
+    bts_sk_zunxing_ab: '遵行',
+    bts_sk_zunxing_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，其将手牌补至与你相同。`,
     bts_sk_xifu: '系缚',
     bts_sk_xifu_info: '准备阶段开始时，你可以将一张【杀】交给一名其他角色。',
     bts_sk_fae: '罚恶',
@@ -152,7 +153,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zunxing_info: `${get.poptip('bts_glossary_bisha_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色补牌至与你手牌相同`,
+    bts_sk_zunxing_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色补牌至与你手牌相同`,
     bts_sk_xifu_info: '准备阶段可将1杀交给1名其他角色',
     bts_sk_fae_info: `锁；出牌阶段开始时，将手牌补至上限`,
 };

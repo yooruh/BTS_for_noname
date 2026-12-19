@@ -1,8 +1,8 @@
-// 佩拉（源 animal.lua L3649-3721）—— 压制必杀技诅咒、采集锁定回怒、秘策弃杀移除祝福护盾。
+// 佩拉（源 animal.lua L3649-3721）—— 压制终结技诅咒、采集锁定回怒、秘策弃杀移除祝福护盾。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '冰·虚无·完全剖析'; // 属性·命途
 export const intro =
-    `${B('佩拉')}是干扰控制：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_yazhi'))}附加诅咒，${B(get.poptip('bts_sk_caiji'))}对异常/诅咒目标回怒，${B(get.poptip('bts_sk_mice'))}弃【杀】移除目标的${get.poptip('bts_glossary_bless_faq')}${get.poptip('bts_glossary_hudun_faq')}。` +
+    `${B('佩拉')}是干扰控制：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_yazhi'))}附加诅咒，${B(get.poptip('bts_sk_caiji'))}对异常/诅咒目标回怒，${B(get.poptip('bts_sk_mice'))}弃【杀】移除目标的${get.poptip('bts_glossary_bless_faq')}${get.poptip('bts_glossary_hudun_faq')}。` +
     `<li>对异常或诅咒目标用杀能回复${get.poptip('bts_glossary_nuqi_faq')}`;
 
 export const character = {
@@ -15,11 +15,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·压制（源 st_yazhi = SkillCard + ZeroCardViewAsSkill，L3502-3523）──
+    // ── 终结技·压制（源 st_yazhi = SkillCard + ZeroCardViewAsSkill，L3502-3523）──
     // 出牌阶段，失3怒气并选择至少一名其他角色，这些角色各附加1层诅咒。
     bts_sk_yazhi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L3521）：怒气≥3
@@ -205,8 +205,9 @@ export const skill = {
 
 export const translate = {
     bts_ch_peila: '佩拉',
-    bts_sk_yazhi: '压制',
-    bts_sk_yazhi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，这些角色各附加1层诅咒。`,
+    bts_sk_yazhi: '领域压制',
+    bts_sk_yazhi_ab: '压制',
+    bts_sk_yazhi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，这些角色各附加1层诅咒。`,
     bts_sk_caiji: '采集',
     bts_sk_caiji_info: `锁定技，当你使用【杀】指定处于异常或拥有诅咒的目标后，你回复1点${get.poptip('bts_glossary_nuqi_faq')}。`,
     bts_sk_mice: '秘策',
@@ -223,7 +224,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_yazhi_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1诅咒`,
+    bts_sk_yazhi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1诅咒`,
     bts_sk_caiji_info: `锁；用杀指定异常/诅咒目标后，+1${get.poptip('bts_glossary_nuqi_faq')}`,
     bts_sk_mice_info: `其他角色回合结束后若其有${get.poptip('bts_glossary_bless_faq')}/${get.poptip('bts_glossary_hudun_faq')}，可-1杀移除1层`,
 };

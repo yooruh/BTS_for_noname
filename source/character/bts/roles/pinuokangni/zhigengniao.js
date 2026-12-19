@@ -1,5 +1,5 @@
 // 知更鸟（源 animal.lua L4983-5052）—— 额外回合支援。
-// 技能：迭奏（必杀技·翻面+额外回合）、咏叹（成为他人牌目标后可弃杀摸2）、合颂（翻面时额外回合来源伤害致命化+回怒）。
+// 技能：迭奏（终结技·翻面+额外回合）、咏叹（成为他人牌目标后可弃杀摸2）、合颂（翻面时额外回合来源伤害致命化+回怒）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'pinuokangni';
 export const title = '物理·同谐·谐乐之音'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·迭奏（源 st_diezou = SkillCard + ZeroCardViewAsSkill，L4984-5008）──
+    // ── 终结技·迭奏（源 st_diezou = SkillCard + ZeroCardViewAsSkill，L4984-5008）──
     // 出牌阶段，失5怒气并翻面、结束出牌阶段，令任意名其他角色各执行一个额外回合。
     bts_sk_diezou: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L5006）：怒气≥5
@@ -46,9 +46,10 @@ export const skill = {
                 lib.bts.api.extraTurn(target, 'bts_extra_turn');
                 // 源 L4994：setPlayerMark(player, "max_diezou"..目标.."-start", 1) ——
                 // 目标于你下回合开始前手牌上限+1（gamerule_hand L1778）；
-                // 你为星启时目标额定摸牌数+1（gamerule_draw L1461）。无名杀以挂临时 buff
-                // bts_sk_diezou_buff 近似（已修正：原实现漏整块效果，仅额外回合）。
+                // 你为星启时目标额定摸牌数+1（gamerule_draw L1461）。引擎差异（有意简化）：
+                // 以临时子技 bts_sk_diezou_buff 模拟（已修正：原实现漏整块效果，仅额外回合）。
                 target.storage.bts_diezou_owner = player.playerid;
+                // 内部子技能，不触发 changeSkills 事件
                 await target.addSkill('bts_sk_diezou_buff');
             }
         },
@@ -74,11 +75,12 @@ export const skill = {
                         ),
                     )) {
                         delete p.storage.bts_diezou_owner;
+                        // 内部子技能，不触发 changeSkills 事件
                         p.removeSkill('bts_sk_diezou_buff');
                     }
                 },
             },
-            // ── 子技·迭奏 BGM（释放必杀技时切换知更鸟专属曲；下个准备阶段/死亡自动还原）──
+            // ── 子技·迭奏 BGM（释放终结技时切换知更鸟专属曲；下个准备阶段/死亡自动还原）──
             // 用技能级 BGM 机制（lib.bts.bgm）双参数形式注册自动还原（expire 与技能 trigger
             // 同构；实现参照 addTempSkill/tempBanSkill）。知更鸟会被迭奏翻面——翻面跳过、
             // 被引擎取消的回合不发 phaseZhunbeiBegin，监听自然顺延到下一次真实准备阶段；
@@ -87,7 +89,7 @@ export const skill = {
                 trigger: { player: 'useSkillAfter' },
                 forced: true,
                 filter(event, player) {
-                    return lib.skill[event.skill]?.bts_bisha === true;
+                    return lib.skill[event.skill]?.bts_ultimate === true;
                 },
                 async content(event, trigger, player) {
                     // 从 33.7s（副歌）起播——起点是本次切换的参数，随目标携带
@@ -194,7 +196,7 @@ export const skill = {
             await player.discard(event.cards);
             // 源 L5017-5026：摸两张牌，且可遗计式分配给任意角色（askForYiji，-1 = 任意数量、
             // 目标 = 全部存活角色，含自己）。
-            // 已修正：原注释"有意简化"为直接摸2张（丢弃交牌能力）；按用户定夺恢复交牌，
+            // 历史裁定：按源恢复交牌（曾有意简化为直接摸2张，已修正）。
             // 参照无名杀本体遗计（character/standard/skill.js yiji）的
             // chooseCardButton（选要分配的牌）+ chooseTarget（选获得角色）分发范式。
             const cards = get.cards(2);
@@ -277,8 +279,9 @@ export const skill = {
 
 export const translate = {
     bts_ch_zhigengniao: '知更鸟',
-    bts_sk_diezou: '迭奏',
-    bts_sk_diezou_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并翻面、结束出牌阶段，`
+    bts_sk_diezou: '千音迭奏，群星赋格',
+    bts_sk_diezou_ab: '迭奏',
+    bts_sk_diezou_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并翻面、结束出牌阶段，`
         + `令至少一名其他角色各执行一个额外回合，这些角色于你下回合开始前手牌上限+1（若你为${get.poptip('bts_glossary_xingqi_faq')}，其额定摸牌数+1）。`,
     bts_sk_yongtan: '咏叹',
     bts_sk_yongtan_info: '当你成为其他角色使用牌的目标后，你可以弃置一张【杀】，摸两张牌，并将这些牌交给任意角色。',
@@ -295,7 +298,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_diezou_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}翻面并结束出牌阶段，令至少1名其他角色各执行一个额外回合；`
+    bts_sk_diezou_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}翻面并结束出牌阶段，令至少1名其他角色各执行一个额外回合；`
         + `其于你下回合开始前手牌上限+1（若你为${get.poptip('bts_glossary_xingqi_faq')}，其额定摸牌数+1）`,
     bts_sk_yongtan_info: '当你成为其他角色使用牌的目标后，可-1杀+2牌，并将这些牌交给任意角色',
     bts_sk_hesong_info: `锁；翻面时，额外回合角色造成的伤害改为${get.poptip('bts_glossary_bless_fatal_faq')}伤害，你+1${get.poptip('bts_glossary_nuqi_faq')}`,

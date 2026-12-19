@@ -1,5 +1,5 @@
 // 大丽花（源 animal.lua L5735-5825）—— 败谢与共舞。
-// 技能：沉溺（必杀技·败谢异常）、拨弄（共舞持牌最多者伤害令目标空城后炎杀补刀）、舔舐（结束阶段弃杀赠共舞祝福）。
+// 技能：沉溺（终结技·败谢异常）、拨弄（共舞持牌最多者伤害令目标空城后炎杀补刀）、舔舐（结束阶段弃杀赠共舞祝福）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'yinhe';
 export const title = '火·虚无·流梦礁的舞者'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·沉溺（源 max_chenni = SkillCard + ZeroCardViewAsSkill，L5736-5765）──
+    // ── 终结技·沉溺（源 max_chenni = SkillCard + ZeroCardViewAsSkill，L5736-5765）──
     // 出牌阶段，失5怒气，令任意名其他角色各附加1层败谢异常。
     bts_sk_chenni: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L5754-5756）：怒气≥5
@@ -96,7 +96,7 @@ export const skill = {
         },
         async content(event, trigger, player) {
             // 源 L5484：addPlayerMark(player=来源, "@st_bonong-start") —— 本回合限一次（trigger=damageEnd 事件）
-            trigger.source.addMark('bts_mk_dalihua-start', 1);
+            lib.bts.api.addMark(trigger.source, 'bts_mk_dalihua-start', 1);
             // 源 L5483：ViewAsCardOnly(p, player=来源, "_st_bonong_fire") —— 对来源使用炎【杀】
             await player.useCard(
                 { name: 'sha', isCard: true, storage: { _btsNature: 'flame' } },
@@ -160,8 +160,9 @@ export const marks = {
 export const translate = {
     'bts_mk_dalihua-start': '播弄已用',
     bts_ch_dalihua: '大丽花',
-    bts_sk_chenni: '沉溺', // 源 max_chenni（L13929）；避免与星期日·赞颂撞名
-    bts_sk_chenni_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，令至少一名其他角色各附加1层${get.poptip('bts_glossary_abnormal_baixie_faq')}`,
+    bts_sk_chenni: '沉溺…飞灰邀入墓床', // 源 max_chenni（L13929）；避免与星期日·赞颂撞名
+    bts_sk_chenni_ab: '沉溺',
+    bts_sk_chenni_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，令至少一名其他角色各附加1层${get.poptip('bts_glossary_abnormal_baixie_faq')}`,
     bts_sk_bonong: '拨弄',
     bts_sk_bonong_info: `锁定技，拥有${get.poptip('bts_glossary_bless_gongwu_faq')}的其他角色造成伤害令目标空城后，你可以对其使用炎【杀】`,
     bts_sk_tianshi: '舔舐',
@@ -181,7 +182,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_chenni_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色+1${get.poptip('bts_glossary_abnormal_baixie_faq')}`,
+    bts_sk_chenni_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色+1${get.poptip('bts_glossary_abnormal_baixie_faq')}`,
     bts_sk_bonong_info: `锁；${get.poptip('bts_glossary_bless_gongwu_faq')}角色伤害令目标失去最后一张手牌后可对其炎杀`,
     bts_sk_tianshi_info: `结束阶段可-1杀令自己和1名其他角色各+1${get.poptip('bts_glossary_bless_gongwu_faq')}`,
 };

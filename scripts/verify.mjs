@@ -268,6 +268,8 @@ function staticStage() {
         ['marks', '标记键全覆盖', ['--marks']],
         ['pitfalls', '历史坑位审计', ['--pitfalls', '--strict']],
         ['privacy', '公开仓库隐私', ['--privacy']],
+        ['ratchet', '重复/跨角色约定棘轮', ['--ratchet']],
+        ['skill-events', '技能增减接口分类（A19）', ['--skill-events']],
     ];
     for (const [, label, args] of checks) {
         records.push(runNode(checkScript, args, ROOT, `check ${args[0]}（${label}）`));
@@ -284,6 +286,13 @@ function staticStage() {
         records.push(runNode(keysScript, ['--json'], WORKSPACE, 'check-keys（调试键规范）'));
     } else {
         records.push(recordSkip('check-keys（调试键规范）', '脚本不存在'));
+    }
+
+    const engineContract = join(ROOT, 'scripts', 'engine-contract.mjs');
+    if (existsSync(engineContract)) {
+        records.push(runNode(engineContract, [], ROOT, 'engine-contract（引擎契约探针）'));
+    } else {
+        records.push(recordSkip('engine-contract（引擎契约探针）', '脚本不存在'));
     }
 
     const docsAudit = join(ROOT, 'scripts', 'docs-audit.mjs');

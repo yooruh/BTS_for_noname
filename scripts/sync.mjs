@@ -21,11 +21,11 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs';
-import { join, resolve, dirname, relative } from 'node:path';
+import { join, resolve, dirname, relative, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { log } from './lib/shared.mjs';
 import { menu, closeInteractive, wantsInteractive } from './lib/interactive.mjs';
-import { devRoot, installed } from './lib/dev-config.mjs';
+import { devRoot, installed, pack as packConfig } from './lib/dev-config.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SELF_PATH = fileURLToPath(import.meta.url);
@@ -127,7 +127,56 @@ function syncToTargets(srcRoot, dests, dryRun) {
 }
 
 /**
- * install：dev → 已安装目录
+ * 演出动画素材注入：`anim/` 不进 Directory.json（不进 Git、不参与在线更新），
+ * 只在拓展包档位分发。本机开发时把它注入每个安装目录的 `anim/`，才能直接看到终结技动画。
+ * 源目录取 `dev-config.local.json` 的 `pack.animDir`，默认仓库外 `_others/anim-build`。
+ * 只复制不删除；export 不回收该目录。
+ */
+function syncAnimToTargets(dests, dryRun) {
+    const srcDir = resolve(packConfig.animDir || resolve(devRoot, '..', '_others', 'anim-build'));
+    if (!existsSync(srcDir)) {
+        log.info(`未找到动画素材目录（${srcDir}），跳过 anim/ 注入`);
+        return;
+    }
+    const files = walkTree(srcDir, srcDir).filter((rel) => {
+        const ext = extname(rel).toLowerCase();
+        return ext === '.mp4' || ext === '.webp' || ext === '.png' || rel === 'manifest.json';
+    });
+    if (files.length === 0) {
+        log.info('动画素材目录为空，跳过 anim/ 注入');
+        return;
+    }
+    const verb = dryRun ? '将更新' : '已更新';
+    for (const dest of dests) {
+        if (!existsSync(dest)) continue;
+        let changed = 0;
+        let same = 0;
+        let bytes = 0;
+        for (const rel of files) {
+            const src = join(srcDir, rel);
+            const target = join(dest, 'anim', rel);
+            const buf = readFileSync(src);
+            if (existsSync(target) && readFileSync(target).equals(buf)) {
+                same++;
+                continue;
+            }
+            if (!dryRun) {
+                mkdirSync(dirname(target), { recursive: true });
+                writeFileSync(target, buf);
+            }
+            changed++;
+            bytes += buf.length;
+        }
+        log.ok(
+            `  anim — ${verb} ${changed} 个文件` +
+                `${same ? `（${same} 个未变化）` : ''}` +
+                `${changed ? `，${(bytes / 1024 / 1024).toFixed(1)} MB` : ''}`,
+        );
+    }
+}
+
+/**
+ * install：dev → 已安装目录（清单文件 + 演出动画素材）
  * @returns {Array<{dest:string, results:object[]}>}
  */
 export function syncInstall({ dryRun = false } = {}) {
@@ -137,7 +186,9 @@ export function syncInstall({ dryRun = false } = {}) {
         );
         return [];
     }
-    return syncToTargets(devRoot, installed, dryRun);
+    const result = syncToTargets(devRoot, installed, dryRun);
+    syncAnimToTargets(installed, dryRun);
+    return result;
 }
 
 /**

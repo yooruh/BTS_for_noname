@@ -1,5 +1,5 @@
 // 丹恒·腾荒（源 animal.lua L9320-9441）—— 护盾与连续【杀】。
-// 技能：辟世（必杀技·护盾+连续虚拟杀）、八荒（扣血弃杀加护盾）、生德（角色获护盾后移除异常）。
+// 技能：辟世（终结技·护盾+连续虚拟杀）、八荒（扣血弃杀加护盾）、生德（角色获护盾后移除异常）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'huangjinyi';
 export const title = '物理·存护·腾飞的荒龙'; // 属性·命途
@@ -16,12 +16,12 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·辟世（源 st_pishi = SkillCard + ZeroCardViewAsSkill，L8962-9027）──
+    // ── 终结技·辟世（源 st_pishi = SkillCard + ZeroCardViewAsSkill，L8962-9027）──
     // 出牌阶段，失5怒气，令一名角色获得1点护盾（星启2点），然后连续2×n次视为使用【杀】；
     // 若你为星启，所有拥有护盾的角色各附加1层贯通祝福。
     bts_sk_pishi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         // audit-choosetarget: skip  —— 连续虚拟【杀】的每个目标在 content 循环内另选（依赖先加的护盾/本轮），无法上提；每次 chooseTarget 下限1不可取消
         enable: 'phaseUse',
         filter(event, player) {
@@ -37,7 +37,7 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_pishi');
             const target = event.targets[0];
             lib.bts.api.loseAngry(player, 5); // 源 L8973：LoseAngry(player, 5)
-            // 源 L8974-8982：n=1（星启时 n=2；爱诗『大地』诗额外+1，源 L8978）
+            // 源 L8974-8982：n=1（星启时 n=2；爱诗『大地』诗额外+1，源 L8978；D-026）
             const shield =
                 (lib.bts.api.god(player) ? 2 : 1) +
                 (player.hasSkill('bts_sk_aishi') ? 1 : 0);
@@ -76,14 +76,14 @@ export const skill = {
                 );
             }
             // 源 L8997-9003：星启时对所有拥有护盾的角色 AddBless(@bless_through)
-            // 平衡改动（定夺）：出牌阶段叠1层会被当回合结束阶段自然衰减抹掉 → 改2层（源为1）。
+            // 平衡改动（D-031）：出牌阶段叠1层会被当回合结束阶段自然衰减抹掉 → 改2层（源为1）。
             if (lib.bts.api.god(player))
                 for (const target of lib.bts.api.seatOrder(
                     game.filterPlayer((target) => lib.bts.api.getShield(target)),
                 ))
                     await lib.bts.api.addBless(target, 'through', 2, player);
         },
-        // 源 L9383-9390：max_pishi_slash 设 setSkillName("max_pishi") —— 每刀 reason 含必杀技名，
+        // 源 L9383-9390：max_pishi_slash 设 setSkillName("max_pishi") —— 每刀 reason 含终结技名，
         // 源 ConfirmDamage L1117/L1124 据此给星启必杀+1 与增幅祝福+1。无名杀 damage() 不自动设
         // reason，须于 damageBegin1 显式设（飞霄 bts_sk_zaohuang 范式）。
         group: ['bts_sk_pishi_damage'],
@@ -175,10 +175,10 @@ export const skill = {
     bts_sk_shengde: {
         // 源 st_shengde（animal.lua L9068-9083）：MarkChanged；源代码作 mark.gain>0（附加）、
         // 翻译写「失去护盾后」——同族 7 处 gain 方向与描述相反的系统性笔误，
-        // 定夺按描述方向实现：护盾被移除时（bts_mark_remove）触发。
+        // 按描述方向实现（D-007）：护盾被移除时（removeMark）触发。
         // 范围按源描述「一名角色」取 global（源缺 can_trigger 属引擎层限制，作者原意以
         // 描述＋函数体〔findPlayers loop + mark.who〕为准；原 self 限制随本次定夺解除）。
-        trigger: { global: 'bts_mark_remove' },
+        trigger: { global: 'removeMark' },
         filter(event, player) {
             // 源 L9076：mark 名为 @shield、被移除、该角色拥有异常
             return (
@@ -264,8 +264,9 @@ export const translate = {
     'bts_ch_danheng_tenghuang_skin7': '皮肤7',
     'bts_ch_danheng_tenghuang_skin8': '皮肤8',
     bts_ch_danheng_tenghuang: '丹恒·腾荒',
-    bts_sk_pishi: '辟世',
-    bts_sk_pishi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择一名角色，令其获得1点${get.poptip('bts_glossary_hudun_faq')}，`
+    bts_sk_pishi: '亢龙无悔，移山辟世',
+    bts_sk_pishi_ab: '辟世',
+    bts_sk_pishi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择一名角色，令其获得1点${get.poptip('bts_glossary_hudun_faq')}，`
         + `然后你可连续两次视为使用【杀】；若你为${get.poptip('bts_glossary_xingqi_faq')}，上述${get.poptip('bts_glossary_hudun_faq')}和【杀】次数翻倍，`
         + `所有拥有${get.poptip('bts_glossary_hudun_faq')}的角色各附加2层${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}；`
         + `若你拥有${get.poptip('bts_sk_aishi')}，${get.poptip('bts_glossary_hudun_faq')}额外+1。`,
@@ -284,7 +285,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_pishi_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}加${get.poptip('bts_glossary_hudun_faq')}并连续虚拟杀，`
+    bts_sk_pishi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}加${get.poptip('bts_glossary_hudun_faq')}并连续虚拟杀，`
         + `${get.poptip('bts_glossary_xingqi_faq')}翻倍且有盾者各+2${get.poptip('bts_glossary_guantong_faq')}`,
     bts_sk_bahuang_info: `-体力后可-1杀令1名角色+1${get.poptip('bts_glossary_hudun_faq')}`,
     bts_sk_shengde_info: `角色-${get.poptip('bts_glossary_hudun_faq')}后可移除其一种异常`,

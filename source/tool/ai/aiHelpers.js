@@ -23,6 +23,44 @@ export const aiHelpers = {
     hasEnemy(player) {
         return game.players.some((t) => t.isAlive() && t !== player && get.attitude(player, t) < 0);
     },
+    // 通用目标价值口径（各角色 xxxWorth 共用；保留 alive/excludeSelf 开关以覆盖不同原口径）
+    isEnemyTarget(player, target) {
+        return Boolean(
+            target &&
+                target !== player &&
+                target.isAlive() &&
+                get.attitude(player, target) < 0,
+        );
+    },
+    isAllyTarget(player, target, { alive = true, excludeSelf = true } = {}) {
+        if (!target) return false;
+        if (excludeSelf && target === player) return false;
+        if (alive && !target.isAlive()) return false;
+        return get.attitude(player, target) > 0;
+    },
+    // 对敌方使用指定牌的引擎估值；非敌方返回 fallback（默认 -1 表示不选）
+    enemyCardEffect(player, target, card, fallback = -1) {
+        if (!this.isEnemyTarget(player, target)) return fallback;
+        return get.effect(target, card, player, player);
+    },
+    // 仅敌方目标且引擎估值 > 0（xinyan 等自动确认/选目标口径）
+    isEnemyCardEffectPositive(player, target, card) {
+        return this.enemyCardEffect(player, target, card, 0) > 0;
+    },
+    // 目标集净收益：可用目标中至少一名敌方且不含友方（全部目标一并结算的技能口径）
+    enemyExclusiveTargets(player, targets, canTarget) {
+        const valid = (targets || []).filter(
+            (target) =>
+                target &&
+                target.isAlive() &&
+                (!canTarget || canTarget(target)),
+        );
+        if (!valid.length) return false;
+        return (
+            valid.some((target) => get.attitude(player, target) < 0) &&
+            !valid.some((target) => get.attitude(player, target) > 0)
+        );
+    },
 
     /* ── 量纲换算（§2 量表统一入口：改量表只改这里） ── */
     damageValue(n) {

@@ -1,6 +1,7 @@
 // 貊泽（源 animal.lua L6087-6211）—— 锋影、折翅与暗袭。
-// 技能：锋影（必杀技·弃/获牌+杀）、折翅（黑杀+3红杀-1次数）、掠袭（指定猎物+暗之祝福，猎物受杀伤后追击）。
+// 技能：锋影（终结技·弃/获牌+杀）、折翅（黑杀+3红杀-1次数）、掠袭（指定猎物+暗之祝福，猎物受杀伤后追击）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
+import { grantYueguanEnhance, revokeYueguanEnhance } from '../../../../rules/yueguan.js';
 export const sort = 'xianzhou';
 export const title = '雷·巡猎·巡海游侠'; // 属性·命途
 export const intro =
@@ -16,11 +17,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·锋影（源 st_fengying = SkillCard + ZeroCardViewAsSkill，L6088-6117）──
+    // ── 终结技·锋影（源 st_fengying = SkillCard + ZeroCardViewAsSkill，L6088-6117）──
     // 出牌阶段，失3怒气，弃置一名其他角色一张牌（星启时获得之），然后视为对其使用【杀】。
     bts_sk_fengying: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L6115）：怒气≥3
@@ -105,6 +106,7 @@ export const skill = {
     // 将此伤害角色标记为猎物；此回合结束时进入潜行（不可被指定为目标），直到暗之祝福
     // 全部移除、你或猎物死亡、或全场仅剩2人；猎物受到其他角色【杀】伤害后，你移除1层暗之祝福并追击【杀】。
     bts_sk_lvexi: {
+        bts_nature_player: true,
         // 源 L6521（Damage，lua player=伤害来源）：造成伤害后、无暗之祝福时发动。
         // 无名杀伤害事件的 player=受伤者，故用 source 定位来源；damageEnd 在濒死链之后发射
         //（gameEvent trigger "End"），被此伤害打死的目标此时 isAlive() 已为 false——
@@ -145,18 +147,17 @@ export const skill = {
             await player.discard(event.cards); // 源 V2.5 新增的弃【杀】代价
             const prey = trigger.player; // 源 L7247：damage.to 为猎物
             // 源 L6524：acquireSkill("#st_yueguan-clear") —— 发动钺贯强化（锦囊当风杀）。
-            // 复用飞霄 bts_sk_yueguan_buff（enable 依赖 bts_mk_yueguan-clear 标记），状态结束移除。
-            player.addMark('bts_mk_yueguan-clear', 1);
-            await player.addSkill('bts_sk_yueguan_buff');
+            // 月冠强化标记与子技挂载由共用契约模块统一管理（与飞霄·钺贯同源），状态结束移除。
+            await grantYueguanEnhance(player);
             // 源 L6525：AddBless(player, "@bless_dark", 4)
             await lib.bts.api.addBless(player, 'dark', 4, player);
-            player.addMark('bts_mk_moze_dark_assault', 1); // 源 L6526：addPlayerMark(player, st_lvexi)
+            lib.bts.api.addMark(player, 'bts_mk_moze_dark_assault', 1); // 源 L6526：addPlayerMark(player, st_lvexi)
             player.storage.bts_moze_prey = prey.playerid;
-            // 「猎物」标记挂在猎物本人（源 L6527；定夺：改为猎物本体显示，贴近源版）。
+            // 「猎物」标记挂在猎物本人（源 L6527；裁定 D-006：猎物本体显示，贴近源版）。
             // 动态 per-猎物 键为内部簿记：log=false 关闭日志与 get.info 校验（否则未注册键
             // 触发「孩子，你的技能…」告警）。
-            prey.addMark('bts_mk_liewu', 1); // 固定键：猎物本体显示「猎物」徽章
-            prey.addMark(`bts_mk_liewu_${player.playerid}`, 1, false); // 内部簿记（每貊泽一份）
+            lib.bts.api.addMark(prey, 'bts_mk_liewu', 1); // 固定键：猎物本体显示「猎物」徽章
+            lib.bts.api.addMark(prey, `bts_mk_liewu_${player.playerid}`, 1, false); // 内部簿记（每貊泽一份）
         },
         group: [
             'bts_sk_lvexi_assault',
@@ -165,20 +166,10 @@ export const skill = {
             'bts_sk_lvexi_clear',
         ],
         // 源 L6515-6518（EventPhaseStart NotActive）：潜行——置 alive=false，不可被指定为目标。
-        // 卡牌路径走本 mod（引擎 canUse/chooseToUse 默认过滤器读 targetEnabled）；技能自定义
-        // filterTarget 与自动 useCard 两条路径由 rules/index.js installUntargetableGuard 的
-        //「选目标候选守卫 + useCard 首步守卫」兜住（三处判据统一为 lib.bts.api.untargetable；
-        // 单层 targetEnabled 会被黑塔·魔法/效率、Archer·螺旋 等绕过）。
-        mod: {
-            targetEnabled(card, player, target) {
-                if (player !== target && lib.bts.api.untargetable(target))
-                    return false;
-            },
-        },
-        // 角色技能特化方法（叁岛 util 范式）：endLvexiState 见文件下方。
-        // 同步 content 会被 StepCompiler 重编译（仅引擎全局在作用域），模块内函数必须经
-        // lib.skill['bts_sk_lvexi'].util.<fn> 访问（同白厄 bts_sk_fanshi.util）。
-        util: { endLvexiState },
+        // 判据由潜行标记技能的 `bts_untargetable` 顶层标签声明，规则层全局技能
+        // bts_gamerule_target 统一处理 mod.targetEnabled 与选目标/useCard 过滤。
+        // 清理函数 endLvexiState 为同文件模块函数（见文件下方导出）；异步 content 直接闭包调用，
+        // 不再经 lib.skill[...].util 间接挂载。
         subSkill: {
             assault: {
                 // 源 L6542-6560：猎物受到其他角色【杀】伤害后，移除1层暗之祝福并追击【杀】
@@ -205,25 +196,25 @@ export const skill = {
                             'bts_sk_lvexi',
                         );
                     // 源 L6550-6557：暗之祝福耗尽、或全场仅剩2人 → 结束掠袭
-                    //（定夺：恢复源版退出条件，源为 room:getAllPlayers(true):length()==2，
+                    //（裁定 D-006：恢复源版退出条件，源为 room:getAllPlayers(true):length()==2，
                     // 按项目惯例取存活角色数 ≤2；blessZero 为主路径，此处双保险且幂等）。
                     if (
                         !lib.bts.api.getBless(player, 'dark') ||
                         lib.bts.api.alivePlayerCount() <= 2
                     )
-                        lib.skill['bts_sk_lvexi'].util.endLvexiState(player);
+                        endLvexiState(player);
                 },
             },
             stealth: {
                 // 源 L6515-6518（EventPhaseStart NotActive）：此回合结束时进入潜行——
-                // alive=false（无名杀以三层封锁近似：targetEnabled mod + 选目标候选守卫 + useCard 首步守卫）。
+                // alive=false（无名杀以 bts_untargetable 标签 + bts_gamerule_target 统一过滤实现）。
                 // 时机：源相位表末项只对「标记持有者自己的回合结束」命中，与 player:'phaseEnd'
                 // 等价——勿改为 global。
                 trigger: { player: 'phaseEnd' },
                 forced: true,
                 filter(event, player) {
                     // 仅掠袭进行中、尚未潜行、且全场不止2人时进入（源 NotActive 分支无
-                    // 人数判据；「全场仅剩2人即结束」政策覆盖潜行进入，避免残局僵持——定夺）。
+                    // 人数判据；「全场仅剩2人即结束」政策覆盖潜行进入，避免残局僵持——裁定 D-006）。
                     return (
                         player.countMark('bts_mk_moze_dark_assault') > 0 &&
                         !player.countMark('bts_mk_moze_stealth') &&
@@ -231,15 +222,15 @@ export const skill = {
                     );
                 },
                 async content(event, trigger, player) {
-                    player.addMark('bts_mk_moze_stealth', 1);
+                    lib.bts.api.addMark(player, 'bts_mk_moze_stealth', 1);
                     game.log(player, '潜行（不可被指定为目标）');
                 },
             },
             blessZero: {
-                // 暗之祝福归零（自然衰减/追击耗尽/外部移除）即结束掠袭。监听 bts_mark_remove
+                // 暗之祝福归零（自然衰减/追击耗尽/外部移除）即结束掠袭。监听 removeMark
                 //（自然衰减与追击耗尽均经 removeBless→removeMark）；该事件在归零时先于暗祝福
                 // 标记技能卸载派发，本子技（属角色技能）恒挂载可收到。
-                trigger: { global: 'bts_mark_remove' },
+                trigger: { global: 'removeMark' },
                 forced: true,
                 silent: true,
                 filter(event, player) {
@@ -251,11 +242,11 @@ export const skill = {
                     );
                 },
                 async content(event, trigger, player) {
-                    lib.skill['bts_sk_lvexi'].util.endLvexiState(player);
+                    endLvexiState(player);
                 },
             },
             clear: {
-                // 源 L6561-6571（Death）：你或猎物死亡 → 结束掠袭；定夺恢复源版「全场仅剩2人
+                // 源 L6561-6571（Death）：你或猎物死亡 → 结束掠袭；裁定 D-006 恢复源版「全场仅剩2人
                 // 时退出」（任一阵亡使存活数 ≤2 同样结束；潜行随 endLvexiState 解除）。
                 trigger: { player: 'dieAfter', global: 'dieAfter' },
                 forced: true,
@@ -271,7 +262,7 @@ export const skill = {
                     );
                 },
                 async content(event, trigger, player) {
-                    lib.skill['bts_sk_lvexi'].util.endLvexiState(player);
+                    endLvexiState(player);
                 },
             },
         },
@@ -283,8 +274,7 @@ export const skill = {
 };
 
 // 结束掠袭的公共清理（源耗尽/死亡/归零路径共用）：解除潜行与钺贯强化、移除状态标记
-// 与猎物标记。幂等，可重复调用（事件先后交错无害）；经 bts_sk_lvexi.util 挂载
-//（content 只能经 lib.skill['bts_sk_lvexi'].util 访问）。
+// 与猎物标记。幂等，可重复调用（事件先后交错无害）；模块导出供同文件异步 content 直接调用。
 export function endLvexiState(player) {
     // 猎物查找必须含阵亡者：本函数最常经「猎物死亡」（dieAfter）触发，此时死亡角色已移出
     // game.players（进 game.dead），普通 filterPlayer 找不到 → 猎物标记残留（findPlayer2 兜住）。
@@ -293,14 +283,17 @@ export function endLvexiState(player) {
         true,
     );
     if (prey) {
-        prey.removeMark(
+        lib.bts.api.removeMark(
+            prey,
             `bts_mk_liewu_${player.playerid}`,
             prey.countMark(`bts_mk_liewu_${player.playerid}`),
+            undefined,
+            false,
             false, // 内部簿记键：静默移除（与 addMark 的 log=false 成对）
         );
-        prey.removeMark('bts_mk_liewu', prey.countMark('bts_mk_liewu')); // 猎物本体显示标记
+        lib.bts.api.removeMark(prey, 'bts_mk_liewu', prey.countMark('bts_mk_liewu')); // 猎物本体显示标记
     }
-    player.removeMark(
+    lib.bts.api.removeMark(player, 
         'bts_mk_moze_dark_assault',
         player.countMark('bts_mk_moze_dark_assault'),
     );
@@ -310,13 +303,8 @@ export function endLvexiState(player) {
 
 // 解除潜行与钺贯强化（源结束路径共用）
 export function endLvexi(player) {
-    player.removeMark('bts_mk_moze_stealth', player.countMark('bts_mk_moze_stealth'));
-    player.removeMark(
-        'bts_mk_yueguan-clear',
-        player.countMark('bts_mk_yueguan-clear'),
-    );
-    player.removeSkill('bts_sk_yueguan_buff');
-    player.removeSkill('bts_sk_yueguan_buff_hit');
+    lib.bts.api.removeMark(player, 'bts_mk_moze_stealth', player.countMark('bts_mk_moze_stealth'));
+    revokeYueguanEnhance(player);
 }
 
 export const marks = {
@@ -328,6 +316,7 @@ export const marks = {
     bts_mk_moze_stealth: {
         markKind: 'mark',
         markType: 'text', // 源版无对应图标素材（@moze_stealth 为移植新增状态），文字角标
+        bts_untargetable: true, // 规则层按标签判定不可被指定为目标（A18）
     },
     bts_mk_liewu: {
         // 猎物本体显示标记：掠袭锁定猎物期间=1（动态 bts_mk_liewu_<pid> 为内部簿记不注册）
@@ -340,8 +329,9 @@ export const translate = {
     'bts_ch_moze_skin1': '皮肤1',
     'bts_ch_moze_skin2': '皮肤2',
     bts_ch_moze: '貊泽',
-    bts_sk_fengying: '锋影',
-    bts_sk_fengying_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}，弃置一名其他角色一张牌（${get.poptip('bts_glossary_xingqi_faq')}时获得之），然后视为对其使用【杀】。`,
+    bts_sk_fengying: '锋入幽渺，影出凌厉',
+    bts_sk_fengying_ab: '锋影',
+    bts_sk_fengying_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}，弃置一名其他角色一张牌（${get.poptip('bts_glossary_xingqi_faq')}时获得之），然后视为对其使用【杀】。`,
     bts_sk_zhechi: '折翅',
     bts_sk_zhechi_info: '锁定技，你使用黑色【杀】的次数上限+3，使用红色【杀】的次数上限-1。',
     bts_sk_lvexi: '掠袭',
@@ -369,7 +359,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_fengying_info: `${get.poptip('bts_glossary_bisha_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}，-目标1牌（${get.poptip('bts_glossary_xingqi_faq')}时你+之）并视为对其用杀`,
+    bts_sk_fengying_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}，-目标1牌（${get.poptip('bts_glossary_xingqi_faq')}时你+之）并视为对其用杀`,
     bts_sk_zhechi_info: '锁；黑杀次数+3，红杀次数-1',
     bts_sk_lvexi_info: `出牌阶段对其他角色造成伤害后，无${get.poptip('bts_glossary_bless_dark_faq')}可-1杀发动${get.poptip('bts_sk_yueguan')}（锦囊当风杀）+4层并标记猎物，`
         + `回合结束时潜行（不可被指定为目标）至${get.poptip('bts_glossary_bless_dark_faq')}清空或死亡或仅剩1人；猎物受到其他角色杀伤害后，你移除1层并视为对其用杀；目标已被打死则无法发动`,
@@ -391,7 +381,7 @@ export const buffSkills = {
             return (
                 event.source === player &&
                 event.num > 0 &&
-                // 源 L1151-1154：暗之祝福无 _common 排除，无属性技能杀照样转暗（定夺回退源版）。
+                // 源 L1151-1154：暗之祝福无 _common 排除，无属性技能杀照样转暗（有意按源版保留，与描述一致）。
                 !lib.bts.api.getNature(event)
             );
         },

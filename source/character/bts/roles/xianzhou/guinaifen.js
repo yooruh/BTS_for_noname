@@ -1,5 +1,5 @@
 // 桂乃芬（源 animal.lua L5860-5923）—— 烧伤爆破与诅咒。
-// 技能：看戏（必杀技·清空目标烧伤逐层无源伤害）、迎红（他人回合外失牌弃杀加烧伤）、养艺（烧伤伤害后目标+诅咒）。
+// 技能：看戏（终结技·清空目标烧伤逐层无源伤害）、迎红（他人回合外失牌弃杀加烧伤）、养艺（烧伤伤害后目标+诅咒）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '火·虚无·街头艺人'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·看戏（源 st_kanxi = SkillCard + ZeroCardViewAsSkill，L5861-5889）──
+    // ── 终结技·看戏（源 st_kanxi = SkillCard + ZeroCardViewAsSkill，L5861-5889）──
     // 出牌阶段，失3怒气并选择一名有烧伤的其他角色，移除其所有烧伤并逐层造成1点无来源伤害。
     bts_sk_kanxi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L5887）：怒气≥3
@@ -170,8 +170,9 @@ export const translate = {
     'bts_ch_guinaifen_skin2': '皮肤2',
     'bts_ch_guinaifen_skin3': '皮肤3',
     bts_ch_guinaifen: '桂乃芬',
-    bts_sk_kanxi: '看戏',
-    bts_sk_kanxi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择一名有${get.poptip('bts_glossary_abnormal_burn_faq')}的其他角色，`
+    bts_sk_kanxi: '给您来段看家戏',
+    bts_sk_kanxi_ab: '看戏',
+    bts_sk_kanxi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择一名有${get.poptip('bts_glossary_abnormal_burn_faq')}的其他角色，`
         + `移除其所有${get.poptip('bts_glossary_abnormal_burn_faq')}并逐层造成1点无来源伤害。`,
     bts_sk_yinghong: '迎红',
     bts_sk_yinghong_info: `其他角色于其回合外失去牌后，你可以弃置一张【杀】，令其附加1层${get.poptip('bts_glossary_abnormal_burn_faq')}。`,
@@ -188,7 +189,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_kanxi_info: `${get.poptip('bts_glossary_bisha_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}清空目标${get.poptip('bts_glossary_abnormal_burn_faq')}并逐层造成无源伤害`,
+    bts_sk_kanxi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}清空目标${get.poptip('bts_glossary_abnormal_burn_faq')}并逐层造成无源伤害`,
     bts_sk_yinghong_info: `他人回合外失牌后可-1杀令其+1${get.poptip('bts_glossary_abnormal_burn_faq')}`,
     bts_sk_yangyi_info: `锁；角色受${get.poptip('bts_glossary_abnormal_burn_faq')}伤害后+1诅咒`,
 };

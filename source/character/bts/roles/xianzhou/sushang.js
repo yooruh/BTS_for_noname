@@ -1,5 +1,5 @@
 // 素裳（源 animal.lua L5530-5641）—— 烛夜额外回合、若水与山倾。
-// 技能：烛夜（必杀技·伤害+额外回合）、若水（他人空城/杀指定空城目标后摸牌）、山倾（出牌结束弃杀判定目标弃异类牌或受伤）。
+// 技能：烛夜（终结技·伤害+额外回合）、若水（他人空城/杀指定空城目标后摸牌）、山倾（出牌结束弃杀判定目标弃异类牌或受伤）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '物理·巡猎·云骑骁卫'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·烛夜（源 st_zhuye = SkillCard + ZeroCardViewAsSkill，L5531-5556）──
+    // ── 终结技·烛夜（源 st_zhuye = SkillCard + ZeroCardViewAsSkill，L5531-5556）──
     // 出牌阶段，失3怒气，对攻击范围内一名其他角色造成1点伤害，然后执行一个额外回合。
     bts_sk_zhuye: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L5554）：怒气≥3
@@ -36,13 +36,13 @@ export const skill = {
             const target = event.targets[0];
             lib.bts.api.loseAngry(player, 3); // 源 L5542：LoseAngry(player, 3)
             const damage = target.damage(player, 1, 'nocard'); // 源 L5543：room:damage（DamageStruct(max_zhuye)）
-            damage.reason = 'bts_sk_zhuye'; // 供星启必杀+1（isBishaReason）识别
+            damage.reason = 'bts_sk_zhuye'; // 供星启必杀+1（isUltimateReason）识别
             await damage;
             // 源 L5544：addPlayerMark("extra_turn") —— 额外回合
             lib.bts.api.extraTurn(player, 'bts_extra_turn');
-            // 源 L1032：使用必杀技 → max_skill-clear 标记 → 山倾改三次判定。
+            // 源 L1032：使用终结技 → max_skill-clear 标记 → 山倾改三次判定。
             // -clear 后缀标记于回合结束（phaseAfter）清理（globalrules.js L136-153）→ 实为本回合级
-            player.addMark('bts_mk_skill-clear', 1);
+            lib.bts.api.addMark(player, 'bts_mk_skill-clear', 1);
         },
         ai: {
             // AI 口径：怒气≥3（filter 同门）且有攻击范围内敌方才发；收益=1点伤害+整个额外回合
@@ -179,12 +179,13 @@ export const skill = {
 
 export const translate = {
     bts_ch_sushang: '素裳',
-    bts_sk_zhuye: '烛夜',
-    bts_sk_zhuye_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}，对攻击范围内一名其他角色造成1点伤害，然后执行一个额外回合。`,
+    bts_sk_zhuye: '太虚形蕴 • 烛夜',
+    bts_sk_zhuye_ab: '烛夜',
+    bts_sk_zhuye_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}，对攻击范围内一名其他角色造成1点伤害，然后执行一个额外回合。`,
     bts_sk_ruoshui: '若水',
     bts_sk_ruoshui_info: '锁定技，当攻击范围内的角色失去最后一张手牌后，或当你使用【杀】指定一个无手牌的目标后，你摸一张牌。',
     bts_sk_shanqing: '山倾',
-    bts_sk_shanqing_info: `出牌阶段结束时，你可以弃置一张【杀】并选择攻击范围内一名其他角色，判定后其弃置一张类别不同的牌，否则受到1点伤害（若你本回合发动过${get.poptip('bts_glossary_bisha_faq')}，则改为判定三次）。`,
+    bts_sk_shanqing_info: `出牌阶段结束时，你可以弃置一张【杀】并选择攻击范围内一名其他角色，判定后其弃置一张类别不同的牌，否则受到1点伤害（若你本回合发动过${get.poptip('bts_glossary_ultimate_faq')}，则改为判定三次）。`,
 
     '$bts_sk_zhuye1': "吃我一招，太虚形蕴！",
     '$bts_sk_zhuye2': "凤凰，显形！",
@@ -196,9 +197,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zhuye_info: `${get.poptip('bts_glossary_bisha_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}对范围内角色造成1点伤害并执行额外回合`,
+    bts_sk_zhuye_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}对范围内角色造成1点伤害并执行额外回合`,
     bts_sk_ruoshui_info: '锁；攻击范围内的角色失去最后一张手牌后，或你使用杀指定无手牌的目标后，你+1牌',
-    bts_sk_shanqing_info: `出牌阶段结束时可-1杀判定，目标弃异类牌或受1点伤害（本回合发过${get.poptip('bts_glossary_bisha_faq')}则判定×3）`,
+    bts_sk_shanqing_info: `出牌阶段结束时可-1杀判定，目标弃异类牌或受1点伤害（本回合发过${get.poptip('bts_glossary_ultimate_faq')}则判定×3）`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

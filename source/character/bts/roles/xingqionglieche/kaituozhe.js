@@ -1,5 +1,5 @@
 // 开拓者·穹（源 animal.lua L1540-1675）—— 变形/星启体系示例
-// 星尘必杀技进入星启并对任意名角色造成伤害，斗志积攒护盾，安息以杀换伤。
+// 星尘终结技进入星启并对任意名角色造成伤害，斗志积攒护盾，安息以杀换伤。
 import {
     lib,
     game,
@@ -18,7 +18,7 @@ import {
 export const sort = 'xingqionglieche';
 export const title = '物理·毁灭·穹'; // 属性·命途
 export const intro =
-    `${B('开拓者')}是星核宿主：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_xingchen'))}花${get.poptip('bts_glossary_nuqi_faq')}进入${B(get.poptip('bts_glossary_xingqi_faq'))}并对任意名角色造成伤害，` +
+    `${B('开拓者')}是星核宿主：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_xingchen'))}花${get.poptip('bts_glossary_nuqi_faq')}进入${B(get.poptip('bts_glossary_xingqi_faq'))}并对任意名角色造成伤害，` +
     `${B(get.poptip('bts_sk_douzhi'))}在自己回合清空别人手牌就攒${get.poptip('bts_glossary_hudun_faq')}，${B(get.poptip('bts_sk_anxi'))}以杀换伤。` +
     `<li>${get.poptip('bts_glossary_xingqi_faq')}后${get.poptip('bts_sk_dongtian')}/${get.poptip('bts_sk_xingchen')}类${get.poptip('bts_glossary_xingqi_faq')}技收益更高，注意${get.poptip('bts_glossary_nuqi_faq')}管理`;
 
@@ -89,11 +89,13 @@ export const skill = {
     //     },
     // },
 
-    // ── 必杀技·星尘（源 st_xingchen，L1541-1654）──
-    // 当前设计（定夺）：源「单攻/群攻」二选一合并为一次「对任意名角色各1点伤害」。
+    // ── 终结技·星尘（源 st_xingchen，L1541-1654）──
+    // 当前设计（历史裁定，记录见迁移工作记录 2026-11-25）：源「单攻/群攻」二选一合并为
+    // 一次「对任意名角色各1点伤害」。
     bts_sk_xingchen: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
+        group: ['bts_sk_xingchen_aishi'],
         enable: 'phaseUse',
         filter(event, player) {
             // enabled_at_play：怒气≥4
@@ -109,7 +111,7 @@ export const skill = {
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_xingchen');
             lib.bts.api.loseAngry(player, 4); // 源 L1642
-            // 平衡改动（定夺）：出牌阶段叠1层会被当回合结束阶段自然衰减抹掉 → 改2层（源为1）。
+            // 平衡改动（D-031）：出牌阶段叠1层会被当回合结束阶段自然衰减抹掉 → 改2层（源为1）。
             lib.bts.api.addBless(player, 'god', 2, player); // 星启祝福（源 L1643）
             // 只选择一名角色时伤害+1（定夺）；其余情况各1点。
             const num = event.targets.length === 1 ? 2 : 1;
@@ -126,6 +128,13 @@ export const skill = {
             if (killed) {
                 lib.bts.api.addAngry(player, 1);
                 game.log(player, '因击杀回复了1点怒气');
+            }
+            // 爱诗『开拓』：拥有爱诗的开拓者回复1点怒气，并登记下一次使用【决斗】后的昔涟复制（D-026）
+            if (player.hasSkill('bts_sk_aishi')) {
+                lib.bts.api.addAngry(player, 1);
+                if (!player.countMark('bts_mk_xingchen_aishi'))
+                    lib.bts.api.addMark(player, 'bts_mk_xingchen_aishi', 1);
+                game.log(player, '因爱诗回复了1点怒气');
             }
         },
         ai: {
@@ -154,6 +163,39 @@ export const skill = {
                 target: (player, target) =>
                     -lib.bts.aiHelpers.damageValue(1) -
                     lib.bts.aiHelpers.killBonus(target, 1),
+            },
+        },
+        subSkill: {
+            // 爱诗『开拓』：开拓者下一次【决斗】结算完毕后，由场上的昔涟视为对相同角色使用【决斗】
+            aishi: {
+                charlotte: true,
+                trigger: { player: 'useCardAfter' },
+                forced: true,
+                filter(event, player) {
+                    return (
+                        player.countMark('bts_mk_xingchen_aishi') > 0 &&
+                        event.card?.name === 'juedou'
+                    );
+                },
+                async content(event, trigger, player) {
+                    lib.bts.api.removeMark(player, 'bts_mk_xingchen_aishi', 1);
+                    const target = (trigger.targets || [])[0];
+                    if (
+                        !target ||
+                        !target.isAlive() ||
+                        (typeof target.isIn === 'function' && !target.isIn())
+                    )
+                        return;
+                    const xilian = game.filterPlayer(
+                        (p) =>
+                            p.isAlive() &&
+                            p !== target &&
+                            p.hasSkill('bts_sk_shiyue') &&
+                            (typeof p.isIn !== 'function' || p.isIn()),
+                    )[0];
+                    if (!xilian) return;
+                    await xilian.useCard({ name: 'juedou', isCard: true }, target);
+                },
             },
         },
     },
@@ -233,8 +275,13 @@ export const skill = {
     },
 };
 
+export const marks = {
+    bts_mk_xingchen_aishi: { markKind: 'record' },
+};
+
 export const translate = {
     // 可选皮肤显示名（皮肤N；scripts/migrate.mjs --skins 维护，图经 image/skin 目录扫描发现）。
+    bts_mk_xingchen_aishi: '爱诗·决斗待发',
     'bts_ch_kaituozhe_skin1': '皮肤1',
     'bts_ch_kaituozhe_skin10': '皮肤10',
     'bts_ch_kaituozhe_skin14': '皮肤14',
@@ -250,8 +297,9 @@ export const translate = {
     // bts_sk_huanxing: '焕星', // 停用（见技能对象注释）
     // bts_sk_huanxing_info:
     //     '出牌阶段限一次，你可以在开拓者·穹与开拓者·星之间切换形态。',
-    bts_sk_xingchen: '星尘',
-    bts_sk_xingchen_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}，附加2层${get.poptip('bts_glossary_bless_god_faq')}，`
+    bts_sk_xingchen: '星尘王牌',
+    bts_sk_xingchen_ab: '星尘',
+    bts_sk_xingchen_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}，附加2层${get.poptip('bts_glossary_bless_god_faq')}，`
         + `然后你可以对任意名角色造成1点伤害（若你只选择了一名角色，此伤害+1），若有角色因此死亡，你回复1点${get.poptip('bts_glossary_nuqi_faq')}。`,
     bts_sk_douzhi: '斗志',
     bts_sk_douzhi_info: `锁定技，当一名角色于你的回合内失去所有手牌后，你附加1层${get.poptip('bts_glossary_hudun_faq')}。`,
@@ -271,7 +319,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xingchen_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_bless_god_faq')}，`
+    bts_sk_xingchen_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_bless_god_faq')}，`
         + `可对任意人造成1点伤害（只选1人伤害+1），若有人因此死亡，+1${get.poptip('bts_glossary_nuqi_faq')}`,
     bts_sk_douzhi_info: `锁；你的回合内，有人失去所有手牌后，你+1层${get.poptip('bts_glossary_hudun_faq')}`,
     bts_sk_anxi_info: `出牌阶段限一次，-1杀对1名角色造成1点伤害；若你为${get.poptip('bts_glossary_xingqi_faq')}，此伤害+1`,

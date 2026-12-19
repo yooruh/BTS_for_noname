@@ -1,8 +1,8 @@
-// 虎克（源 animal.lua L3674-3753）—— 飞火必杀技火伤、浇油暴击、玩火弃杀群体烧伤。
+// 虎克（源 animal.lua L3674-3753）—— 飞火终结技火伤、浇油暴击、玩火弃杀群体烧伤。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '火·毁灭·漆黑的虎克大人'; // 属性·命途
 export const intro =
-    `${B('虎克')}是火焰输出：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_feihuo'))}火伤积攒标记，${B(get.poptip('bts_sk_jiaoyou'))}对${get.poptip('bts_glossary_abnormal_burn_faq')}目标${get.poptip('bts_glossary_bless_critical_faq')}，${B(get.poptip('bts_sk_wanhuo'))}弃【杀】群体${get.poptip('bts_glossary_abnormal_burn_faq')}。` +
+    `${B('虎克')}是火焰输出：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_feihuo'))}火伤积攒标记，${B(get.poptip('bts_sk_jiaoyou'))}对${get.poptip('bts_glossary_abnormal_burn_faq')}目标${get.poptip('bts_glossary_bless_critical_faq')}，${B(get.poptip('bts_sk_wanhuo'))}弃【杀】群体${get.poptip('bts_glossary_abnormal_burn_faq')}。` +
     `<li>${get.poptip('bts_sk_feihuo')}标记越多，${get.poptip('bts_sk_wanhuo')}能${get.poptip('bts_glossary_abnormal_burn_faq')}的目标越多`;
 
 export const character = {
@@ -15,10 +15,10 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·飞火（源 st_feihuo = ZeroCardViewAsSkill，L3675-3698）──
+    // ── 终结技·飞火（源 st_feihuo = ZeroCardViewAsSkill，L3675-3698）──
     bts_sk_feihuo: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 3);
@@ -38,7 +38,7 @@ export const skill = {
             damage.reason = 'bts_sk_feihuo';
             lib.bts.api.setDamageNature(damage, 'flame');
             await damage;
-            player.addMark('bts_sk_feihuo', 1); // 源 addPlayerMark(@st_feihuo)
+            lib.bts.api.addMark(player, 'bts_sk_feihuo', 1); // 源 addPlayerMark(@st_feihuo)
         },
         ai: {
             // AI 口径：3怒=1点炎伤+1枚飞火标记（玩火燃料：每枚≈1名角色1层烧伤）；取攻击范围内
@@ -157,7 +157,7 @@ export const skill = {
         async content(event, t, player) {
             if (event.cards) await player.discard(event.cards); // cost 的弃牌移入结算
             const n = player.countMark('bts_sk_feihuo');
-            player.removeMark('bts_sk_feihuo', n);
+            lib.bts.api.removeMark(player, 'bts_sk_feihuo', n);
             for (const x of event.targets || []) // event=技能事件，cost 结果目标
                 lib.bts.api.addAbnormal(x, 'burn', 1, player);
         },
@@ -168,8 +168,9 @@ export const skill = {
 
 export const translate = {
     bts_ch_huke: '虎克',
-    bts_sk_feihuo: '飞火',
-    bts_sk_feihuo_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择攻击范围内的一名角色，`
+    bts_sk_feihuo: '轰！飞来焰火',
+    bts_sk_feihuo_ab: '飞火',
+    bts_sk_feihuo_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择攻击范围内的一名角色，`
         + `对其造成1点${get.poptip('bts_glossary_nature_flame_dmg_faq')}伤害，你获得1枚${get.poptip('bts_sk_feihuo')}标记。`,
     bts_sk_jiaoyou: '浇油',
     bts_sk_jiaoyou_info: `锁定技，当你使用【杀】对处于${get.poptip('bts_glossary_abnormal_burn_faq')}的角色造成伤害时，此伤害视为${get.poptip('bts_glossary_bless_critical_faq')}伤害。`,
@@ -186,7 +187,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_feihuo_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内1名角色造成1点炎伤，+1${get.poptip('bts_sk_feihuo')}`,
+    bts_sk_feihuo_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内1名角色造成1点炎伤，+1${get.poptip('bts_sk_feihuo')}`,
     bts_sk_jiaoyou_info: `锁；用杀对${get.poptip('bts_glossary_abnormal_burn_faq')}角色造成伤害时视为${get.poptip('bts_glossary_bless_critical_faq')}`,
     bts_sk_wanhuo_info: `准备阶段，-1杀令攻击范围内至多X名其他角色各+1${get.poptip('bts_glossary_abnormal_burn_faq')}（X=${get.poptip('bts_sk_feihuo')}标记数），移除全部${get.poptip('bts_sk_feihuo')}`,
 };

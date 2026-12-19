@@ -271,7 +271,7 @@ const ConfigFlow = (() => {
                 if (filePath.endsWith('.json')) {
                     const jsonContent = await game.promises.readFileAsText(filePath);
                     const configData = JSON.parse(jsonContent);
-                    await configService.applyConfigData(configData);
+                    await configService.applyConfigData(configData, { scope: 'extension' });
                 } else {
                     await configService.applyFromBackupFile(filePath);
                 }

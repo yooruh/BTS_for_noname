@@ -1,146 +1,115 @@
-import { lib, game } from '../../../../../noname.js';
+import { lib, game, _status } from '../../../../../noname.js';
 import { extensionFilesPath, extensionPath } from '../utils/paths.js';
 import { getFileList } from '../utils/fileSystem.js';
 
-/** 处理配置的加载、备份、恢复等操作；公开接口: getAvailableConfigFiles 等（见 return） */
-const ConfigService = (() => {
-    const _applyToIndexedDB = async (configData) => {
-        const { config = {}, data = {} } = configData;
-        Object.assign(lib.config, config);
+// 配置备份/恢复只读写本扩展登记的配置键（A18 原生优先）：
+// ① 写入统一走引擎 game.promises.saveConfig / game.saveConfig，不直接改 lib.config/DB/localStorage；
+// ② 用户备份与 JSON 文件恢复只接受扩展键（extension_崩铁杀_* 白名单），其他配置跳过；
+// ③ 随包推荐预设（style/nncfg/*.nncfg）是显式全局设置通道，仅 loadAndApplyConfig 使用，
+//    同样逐键走 saveConfig（base_mode_config_<mode> 解析为 saveConfig(base, value, mode)）。
+const EXTENSION_NAME = '崩铁杀';
+const EXTENSION_PREFIX = `extension_${EXTENSION_NAME}_`;
+const EXTENSION_KEY_SUFFIXES = new Set([
+    'version',
+    'enable',
+    'firstTime',
+    'changelog',
+    'characters_enable',
+    'cards_enable',
+    'bts_nodeintro_wide',
+    'bts_cardsInfo',
+    'bts_ultimateAnim',
+    'bts_showAngry',
+    'bts_bgm_control',
+    'bts_ai_character_mode',
+    'bts_god_condition',
+    'bts_uiTheme',
+    'bts_uiOpacity',
+]);
+const PACK_KEY_PATTERN = /(?:^|_)(?:character|card)_pack$/;
+const SAVE_TIMEOUT_MS = 5000;
 
-        const promises = [];
-        for (const [key, value] of Object.entries(config)) {
-            promises.push(_putDBAsync('config', key, value));
-        }
-        for (const [key, value] of Object.entries(data)) {
-            promises.push(_putDBAsync('data', key, value));
-        }
+function isExtensionConfigKey(key) {
+    if (typeof key !== 'string' || !key.startsWith(EXTENSION_PREFIX))
+        return false;
+    const suffix = key.slice(EXTENSION_PREFIX.length);
+    return EXTENSION_KEY_SUFFIXES.has(suffix) || PACK_KEY_PATTERN.test(suffix);
+}
 
-        await Promise.all(promises);
-    };
+function parseModeConfigKey(key) {
+    const match = /^(.+)_mode_config_(.+)$/.exec(key);
+    return match ? { base: match[1], mode: match[2] } : null;
+}
 
-    const _applyToLocalStorage = async (configData) => {
-        const { config = {} } = configData;
-        const vitalKeys = _getVitalKeys();
-        const vitalValues = _backupVitalValues(vitalKeys);
-        _clearOldConfigs();
-        _restoreVitalValues(vitalValues);
-        _writeNewConfigs(config);
-    };
+function withTimeout(promise, ms, message) {
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => {
+        if (timer) clearTimeout(timer);
+    });
+}
 
-    const _getVitalKeys = () => {
-        const candidates = [
-            'noname_inited',
-            `${lib.configprefix}key`,
-            `${lib.configprefix}version`,
-            `${lib.configprefix}mode`,
-            `${lib.configprefix}name`,
-            `${lib.configprefix}avatar`
-        ];
-        return candidates.filter(key => localStorage.getItem(key) !== null);
-    };
-
-    const _backupVitalValues = (vitalKeys) => {
-        const backup = {};
-        vitalKeys.forEach(key => {
-            const value = localStorage.getItem(key);
-            if (value !== null) backup[key] = value;
-        });
-        return backup;
-    };
-
-    const _clearOldConfigs = () => {
-        const prefix = lib.configprefix;
-        const toRemove = [];
-
-        for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (key && key.startsWith(prefix)) {
-                toRemove.push(key);
-            }
-        }
-
-        toRemove.forEach(key => localStorage.removeItem(key));
-    };
-
-    const _restoreVitalValues = (vitalValues) => {
-        Object.entries(vitalValues).forEach(([key, value]) => {
-            if (value !== null && value !== undefined) {
-                try {
-                    localStorage.setItem(key, value);
-                } catch (e) {
-                    console.warn(`恢复关键配置项 ${key} 失败:`, e);
-                }
-            }
-        });
-    };
-
-    const _writeNewConfigs = (config) => {
-        Object.entries(config).forEach(([key, value]) => {
+async function saveConfigKey(key, value, mode) {
+    if (_status?.reloading) throw new Error('游戏即将重启，无法写入配置');
+    const promises = game.promises;
+    let write;
+    if (promises && typeof promises.saveConfig === 'function') {
+        write =
+            mode === undefined
+                ? promises.saveConfig(key, value)
+                : promises.saveConfig(key, value, mode);
+    } else if (typeof game.saveConfig === 'function') {
+        write = new Promise((resolve, reject) => {
             try {
-                const prefixedKey = key.startsWith(lib.configprefix)
-                    ? key
-                    : `${lib.configprefix}${key}`;
-                localStorage.setItem(prefixedKey, value);
-            } catch (e) {
-                console.error(`写入配置 ${key} 失败:`, e);
-            }
-        });
-    };
-
-    /** IndexedDB 失败回调参数转可读文本（引擎 getDB/putDB 的失败回调可能收到原始事件或 Error）。 */
-    const _dbErrorText = (error) => {
-        if (!error) return '未知错误';
-        if (typeof error === 'string') return error;
-        if (error instanceof Error) return error.message;
-        if (typeof error.type === 'string') return `IndexedDB ${error.type}`;
-        return String(error);
-    };
-
-    const _putDBAsync = async (type, key, value) => {
-        return new Promise((resolve, reject) => {
-            game.putDB(type, key, value, (success) => {
-                if (success) {
-                    resolve();
+                if (mode === undefined) {
+                    game.saveConfig(key, value, false, resolve);
                 } else {
-                    reject(new Error(`保存 ${type}.${key} 失败`));
-                }
-            }, (error) => {
-                reject(new Error(`保存 ${type}.${key} 失败：${_dbErrorText(error)}`));
-            });
-        });
-    };
-
-    const _getCurrentConfigData = async () => {
-        return new Promise((resolve, reject) => {
-            try {
-                if (!lib.db) {
-                    const data = {};
-                    for (let i = 0; i < localStorage.length; i++) {
-                        const key = localStorage.key(i);
-                        if (key && key.startsWith(lib.configprefix)) {
-                            data[key] = localStorage.getItem(key);
-                        }
-                    }
-                    resolve({ config: data });
-                } else {
-                    game.getDB("config", null, (configData) => {
-                        game.getDB("data", null, (dataData) => {
-                            resolve({
-                                config: configData || {},
-                                data: dataData || {}
-                            });
-                        }, (error) => {
-                            reject(new Error(`获取当前配置失败（data 库）：${_dbErrorText(error)}`));
-                        });
-                    }, (error) => {
-                        reject(new Error(`获取当前配置失败（config 库）：${_dbErrorText(error)}`));
-                    });
+                    game.saveConfig(key, value, mode, resolve);
                 }
             } catch (error) {
-                reject(new Error(`获取当前配置失败：${error.message}`));
+                reject(error);
             }
         });
+    } else {
+        throw new Error('引擎未提供配置保存接口');
+    }
+    await withTimeout(
+        Promise.resolve(write),
+        SAVE_TIMEOUT_MS,
+        `保存配置 ${key} 超时`,
+    );
+}
+
+function extractConfigPayload(configData) {
+    if (!configData || typeof configData !== 'object' || Array.isArray(configData))
+        throw new Error('配置文件格式错误');
+    const { config } = configData;
+    // 旧备份 { config, data } 与新备份 { format, config } 都取 config；直接键值映射按原样处理。
+    if (config && typeof config === 'object' && !Array.isArray(config))
+        return config;
+    return configData;
+}
+
+/** 处理配置的加载、备份、恢复等操作；公开接口: getAvailableConfigFiles 等（见 return） */
+const ConfigService = (() => {
+    const _getCurrentConfigData = () => {
+        const config = {};
+        for (const key of Object.keys(lib.config || {})) {
+            if (!isExtensionConfigKey(key)) continue;
+            config[key] = lib.config[key];
+        }
+        return {
+            format: 2,
+            extension: EXTENSION_NAME,
+            version:
+                game.getExtensionConfig?.(EXTENSION_NAME, 'version') ??
+                lib.extensionPack?.[EXTENSION_NAME]?.version ??
+                null,
+            createdAt: new Date().toISOString(),
+            config,
+        };
     };
 
     return {
@@ -246,6 +215,15 @@ const ConfigService = (() => {
         },
 
         async loadAndApplyConfig(filename) {
+            if (
+                !filename ||
+                typeof filename !== 'string' ||
+                filename.includes('/') ||
+                filename.includes('\\') ||
+                filename.includes('..')
+            ) {
+                throw new Error('配置文件名称无效');
+            }
             const filePath = `${extensionPath}/style/nncfg/${filename}`;
 
             try {
@@ -265,11 +243,11 @@ const ConfigService = (() => {
             }
 
             try {
-                let configData = JSON.parse(decodedData);
+                const configData = JSON.parse(decodedData);
                 if (!configData || typeof configData !== 'object') {
                     throw new Error('配置文件格式错误');
                 }
-                await this.applyConfigData(configData);
+                return await this.applyConfigData(configData, { scope: 'preset' });
             } catch (parseError) {
                 throw new Error(`配置文件解析失败：${parseError.message}`);
             }
@@ -286,12 +264,11 @@ const ConfigService = (() => {
 
             const timestamp = new Date().toLocaleString('sv-SE').replace(' ', '_').replace(/:/g, '-');
             const backupName = `bts_backup_${timestamp}.nncfg`;
-            const configData = await _getCurrentConfigData();
+            const configData = _getCurrentConfigData();
             const content = lib.init.encode(JSON.stringify(configData, null, 2));
 
             try {
                 await game.promises.writeFile(content, backupDir, backupName);
-                console.log('备份成功:', backupName, '大小:', content.length, '字节');
                 return backupName;
             } catch (error) {
                 throw new Error(`保存备份文件失败：${error.message}`);
@@ -311,20 +288,47 @@ const ConfigService = (() => {
                 }
 
                 const configData = JSON.parse(decodedData);
-                await this.applyConfigData(configData);
+                return await this.applyConfigData(configData, { scope: 'extension' });
             } catch (error) {
                 throw new Error(`恢复备份失败：${error.message}`);
             }
         },
 
-        async applyConfigData(configData) {
-            console.log('开始应用配置数据:', configData);
-            if (lib.db) {
-                await _applyToIndexedDB(configData);
-            } else {
-                await _applyToLocalStorage(configData);
+        async applyConfigData(configData, options = {}) {
+            const scope = options.scope === 'preset' ? 'preset' : 'extension';
+            const payload = extractConfigPayload(configData);
+            const applied = [];
+            const skipped = [];
+            for (const [key, value] of Object.entries(payload)) {
+                if (typeof key !== 'string') continue;
+                if (value === undefined) {
+                    skipped.push(key);
+                    continue;
+                }
+                if (scope === 'extension') {
+                    if (!isExtensionConfigKey(key)) {
+                        skipped.push(key);
+                        continue;
+                    }
+                    await saveConfigKey(key, value);
+                    applied.push(key);
+                    continue;
+                }
+                // 随包预设：显式全局设置通道；模式配置拆成 saveConfig(base, value, mode)。
+                const modeKey = parseModeConfigKey(key);
+                if (modeKey) {
+                    await saveConfigKey(modeKey.base, value, modeKey.mode);
+                } else {
+                    await saveConfigKey(key, value);
+                }
+                applied.push(key);
             }
-            console.log('配置应用完成');
+            if (skipped.length) {
+                console.info(
+                    `[崩铁杀] 配置应用：应用 ${applied.length} 项，跳过 ${skipped.length} 项（非本扩展配置或无效值）`,
+                );
+            }
+            return { applied, skipped };
         }
     };
 })();

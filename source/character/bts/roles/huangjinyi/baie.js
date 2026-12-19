@@ -36,8 +36,7 @@ export const characterSubstitute = {
     bts_ch_baie: [['bts_ch_kaesilanna', []]],
 };
 
-// 燔世延后结算（发回合/夺牌/收尾/还原）经 bts_sk_fanshi.util 挂载（叁岛 util 范式）；
-// 跨文件以 lib.skill['bts_sk_fanshi'].util.<fn> 访问。
+// 燔世延后结算（发回合/夺牌/收尾/还原）为同文件模块函数，经下方显式模块对象 fanshiOps 供内部调用与回归直测。
 
 // 燔世·在场余众排队（源 L8441-8452）：自白厄按回合顺序（getNext）收集在场其他角色，
 // 跳过除名（离场）/非存活者，不含自己。
@@ -62,20 +61,8 @@ export function fanshiOthers(player) {
 // 燔世·链事件：排入当前回合父事件队列（与 insertPhase 同定位），与伪回合（extraPhase 同队列）
 // 保持 FIFO——伪回合先、推进步骤后；content 可 async。
 export function pushFanshiEvent(player, content, name = 'bts_fanshi_step') {
-    const current = _status.event?.getParent?.('phase');
-    let host = null;
-    if (current && current.parent && current.parent.next) {
-        host = current.parent;
-    } else if (_status.event?.parent && _status.event.parent.next) {
-        host = _status.event.parent;
-    }
-    if (!host) return null; // 无宿主队列（非预期调用）：留待 huanyuan 兜底，不落孤儿事件
-    const next = game.createEvent(name, false, host);
-    next.player = player;
-    next.forceDie = true;
-    next.includeOut = true;
-    next.setContent(content);
-    return next;
+    // 无宿主队列（非预期调用）返回 null，由 huanyuan 兜底，不落孤儿事件。
+    return lib.bts.api.queuePhaseEvent(player, name, content);
 }
 
 // 燔世·波次链推进（drive/drive_skip 入口）：① 排伪回合（源 ExtraPhase(Play)：仅出牌阶段、无摸牌）；
@@ -85,7 +72,7 @@ export function advanceFanshiChain(player) {
     if (player.getStorage('bts_mk_fanshi_active', 0) <= 0) return;
     lib.bts.api.extraPhase(player, 'phaseUse', null, 'bts_sk_fanshi');
     player.storage.bts_fanshi_chain = true;
-    pushFanshiEvent(player, async (event, trigger, owner) => {
+    fanshiOps.pushFanshiEvent(player, async (event, trigger, owner) => {
         delete owner.storage.bts_fanshi_chain; // 推进步骤已到：解除兜底避让
         if (owner.getStorage('bts_mk_fanshi_active', 0) <= 0) return;
         if (owner.getStorage('bts_mk_fanshi_ending', 0) > 0) {
@@ -93,7 +80,7 @@ export function advanceFanshiChain(player) {
             await maybeSettleFanshi(owner);
             return;
         }
-        if (!lib.skill['bts_sk_fanshi'].util.issueFanshiTurn(owner)) {
+        if (!fanshiOps.issueFanshiTurn(owner)) {
             // 名单已尽 → 收尾（夺牌→爱诗→还原）；门控同上。
             await maybeSettleFanshi(owner);
         }
@@ -103,7 +90,7 @@ export function advanceFanshiChain(player) {
 // 燔世·夺牌（源 L8454-8462）：波次结束时夺在场未除名者各一张 he 牌；由 settleFanshi 调用。
 export async function stealFanshi(player) {
     if (!player.isAlive()) return;
-    for (const p of fanshiOthers(player)) {
+    for (const p of fanshiOps.fanshiOthers(player)) {
         if (p.countCards('he') > 0) await player.gainPlayerCard(p, 'he');
     }
 }
@@ -126,7 +113,7 @@ export function maybeSettleFanshi(player) {
     if (player.storage.bts_fanshi_settling) return;
     if (player.storage.bts_shihun_waiting?.length) return; // 弑魂链未完成：等 tail 回调
     if (player.getStorage('bts_mk_fanshi_ending', 0) > 0 || !peekFanshiTarget(player)) {
-        return lib.skill['bts_sk_fanshi'].util.settleFanshi(player);
+        return fanshiOps.settleFanshi(player);
     }
 }
 
@@ -146,6 +133,7 @@ export function issueFanshiTurn(player) {
     if (!target) return false;
     lib.bts.api.extraTurn(target, 'bts_sk_fanshi');
     target.storage.bts_fanshi_pending = true; // 逻辑标记（名单驱动）：下一回合归属本轮波次
+    // 内部子技能，不触发 changeSkills 事件
     target.addSkill('bts_sk_fanshi_wave'); // 显示标记：持有“燔世·续”，回合结束由 drive 移除
     return true;
 }
@@ -154,8 +142,8 @@ export function issueFanshiTurn(player) {
 export function restartFanshiWave(player) {
     player.setStorage('bts_mk_fanshi_ending', 0, true);
     delete player.storage.bts_fanshi_settling;
-    player.storage.bts_fanshi_queue = fanshiOthers(player); // 重开一波：重新快照名单（一人一次）
-    return issueFanshiTurn(player);
+    player.storage.bts_fanshi_queue = fanshiOps.fanshiOthers(player); // 重开一波：重新快照名单（一人一次）
+    return fanshiOps.issueFanshiTurn(player);
 }
 
 // 收尾链（源 max_fanshiCard.on_use 尾段 L8786-8805）：①夺牌；②爱诗『负世』问询（曾濒死则不可
@@ -164,7 +152,7 @@ export async function settleFanshi(player) {
     if (!player.getStorage('bts_mk_fanshi_active', 0)) return;
     if (player.storage.bts_fanshi_settling) return; // 防重入（夺牌/问询含交互等待）
     player.storage.bts_fanshi_settling = true;
-    await stealFanshi(player);
+    await fanshiOps.stealFanshi(player);
     const died = player.getStorage('bts_mk_fanshi_ending', 0) > 0; // 流程内曾进入濒死
     if (player.hasSkill('bts_sk_aishi')) {
         let repeat = false;
@@ -181,9 +169,9 @@ export async function settleFanshi(player) {
             if (hands.length) await player.discard(hands);
             if (restartFanshiWave(player)) return;
         }
-        player.addMark('bts_mk_huozhong', 6); // 源 L8799：不弃置 / 曾濒死 → 退出并 +6
+        lib.bts.api.addMark(player, 'bts_mk_huozhong', 6); // 源 L8799：不弃置 / 曾濒死 → 退出并 +6
     }
-    await endFanshi(player);
+    await fanshiOps.endFanshi(player);
 }
 
 // 变身还原（源 on_use 尾段 L8807-8815、st_fanshi Death）：除名恢复 →（存活）变回白厄、扣回上限、
@@ -196,6 +184,7 @@ export async function endFanshi(player, { restoreHero = true } = {}) {
     //（只按 hasSkill 守卫跳过会漏掉离场角色，变不回）；随后校正离场态。
     for (const p of player.storage.bts_fanshi_excluded || []) {
         if (!p || typeof p.removeSkill !== 'function') continue;
+        // 内部子技能，不触发 changeSkills 事件
         p.removeSkill('bts_sk_fanshi_chuwai', true);
         if (typeof p.isOut === 'function' && p.isOut()) {
             game.broadcastAll((x) => x.classList.remove('out'), p);
@@ -208,6 +197,7 @@ export async function endFanshi(player, { restoreHero = true } = {}) {
         const ownsChuwai =
             p.hasSkill('bts_sk_fanshi_chuwai') || p.hasSkill('bts_sk_fanshi_chuwai', true);
         if (ownsChuwai) {
+            // 内部子技能，不触发 changeSkills 事件
             p.removeSkill('bts_sk_fanshi_chuwai', true);
             if (typeof p.isOut === 'function' && p.isOut()) {
                 game.broadcastAll((x) => x.classList.remove('out'), p);
@@ -215,6 +205,7 @@ export async function endFanshi(player, { restoreHero = true } = {}) {
             }
         }
         if (p.hasSkill('bts_sk_fanshi_wave') || p.hasSkill('bts_sk_fanshi_wave', true)) {
+            // 内部子技能，不触发 changeSkills 事件
             p.removeSkill('bts_sk_fanshi_wave');
         }
     }
@@ -246,31 +237,33 @@ export async function endFanshi(player, { restoreHero = true } = {}) {
     }
 }
 
+// 燔世延后结算操作表：显式模块导出（不再挂到 lib.skill.bts_sk_fanshi.util）；
+// 内部调用经此对象转发，冒烟/场景可替换其中方法做定点隔离。
+export const fanshiOps = {
+    fanshiOthers,
+    issueFanshiTurn,
+    advanceFanshiChain,
+    pushFanshiEvent,
+    stealFanshi,
+    settleFanshi,
+    endFanshi,
+};
+
 export const skill = {
-    // ── 必杀技·燔世（源 max_fanshiCard + st_fanshi，L8750-8991）──
+    // ── 终结技·燔世（源 max_fanshiCard + st_fanshi，L8750-8991）──
     // 即时 content：扣火种 → 变身 → 除名 → 上限/回满 → 快照名单并发首个波次回合。延后（名单驱动）：
     // drive/drive_skip 被吞 → advanceFanshiChain 补链（判据 bts_fanshi_pending，勿依赖 event.skill）；
     // settle 夺牌→爱诗→还原；huanyuan 兜底濒死/死亡/链停滞与神躯限制。源为单笔同步流程、不可嵌套回合，
     // 故拆「即时 + 外部挂起回合/阶段」（跨回合结算审计·白厄范式）；波次 = 未除名者依次各一个额外回合。
     bts_sk_fanshi: {
-        bts_bisha: true, // 终结技
-        bts_bisha_angry: false, // 资源型必杀（火种发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryBisha 门控）
+        bts_ultimate: true, // 终结技
+        bts_ultimate_angry: false, // 资源型必杀（火种发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryUltimate 门控）
         // 引擎约定：非 multitarget 技能的 content 按每名目标各跑一次（useSkill 对 targets[num] 建
         // 子事件）；燔世为一次性全局结算，须 multitarget:true；event.targets 仍为全量
         //（除名名单 = 全集 − 选择）。
         multitarget: true,
         // 发动线自绘：multitarget 默认 line2 链式（白厄→目标1→目标1→…）不符「对各留场者发动」，关闭引擎线。
         line: false,
-        // 特化方法（叁岛 util 范式）：见上方导出。
-        util: {
-            fanshiOthers,
-            issueFanshiTurn,
-            advanceFanshiChain,
-            pushFanshiEvent,
-            stealFanshi,
-            settleFanshi,
-            endFanshi,
-        },
         enable: 'phaseUse',
         filter(event, player) {
             // 火种≥12（星启且首次则6）
@@ -305,7 +298,7 @@ export const skill = {
                 }
                 return 12;
             })();
-            player.removeMark('bts_mk_huozhong', n);
+            lib.bts.api.removeMark(player, 'bts_mk_huozhong', n);
             if (!player.getStorage('bts_mk_fanshi_used', 0)) player.setStorage('bts_mk_fanshi_used', 1, true);
             lib.bts.api.changeHero(player, 'bts_ch_kaesilanna', { maxHp: player.maxHp });
 
@@ -318,11 +311,13 @@ export const skill = {
                     !event.targets.includes(target)
                 );
             });
+            // 内部子技能，不触发 changeSkills 事件
             for (const p of excluded) p.addSkill('bts_sk_fanshi_chuwai');
             player.setStorage('bts_fanshi_excluded', excluded);
 
-            // 源 L8438-8440：上限 += maxHp*(count-1) 再补满至新上限；recover 两写法均溢出/无效
-            //（hp*count 溢出、hp*(count-1) 除名1人时无变化），故以 maxHp-hp 补满（对齐描述）。
+            // 源 L8438-8440：上限 += maxHp*(count-1) 再补满至新上限（裁定 D-001：满血变身）；
+            // recover 两写法均溢出/无效（hp*count 溢出、hp*(count-1) 除名1人时无变化），
+            // 故以 maxHp-hp 补满（对齐描述）。
             const count = excluded.length;
             if (count > 0) {
                 const gain = player.maxHp >= 1 ? player.maxHp * (count - 1) : 0;
@@ -333,16 +328,16 @@ export const skill = {
             }
             await player.recover(player, player.maxHp - player.hp);
 
-            // 源 L8772-8783 原为「预算 8、按趟轮转」；定夺改为「未除名者依次各一个额外回合」（一人一次）。
+            // 源 L8772-8783 原为「预算 8、按趟轮转」；按现行裁定改为「未除名者依次各一个额外回合」（一人一次）。
             // 此处只启动（记 active、快照名单、发首个回合）；不可嵌套回合，其后由 drive/drive_skip 链推进。
             player.setStorage('bts_mk_fanshi_active', 1, true);
             player.setStorage('bts_mk_fanshi_ending', 0, true);
             delete player.storage.bts_fanshi_settling;
             delete player.storage.bts_fanshi_chain;
-            player.storage.bts_fanshi_queue = lib.skill['bts_sk_fanshi'].util.fanshiOthers(player);
-            if (!lib.skill['bts_sk_fanshi'].util.issueFanshiTurn(player)) {
+            player.storage.bts_fanshi_queue = fanshiOps.fanshiOthers(player);
+            if (!fanshiOps.issueFanshiTurn(player)) {
                 // 理论不可达（filter 已保证其他存活者≥1 且选出≥1 留场者）；兜底立即还原。
-                await lib.skill['bts_sk_fanshi'].util.endFanshi(player);
+                await fanshiOps.endFanshi(player);
             }
 
             // 恢复/变回不在此：收尾链由 settleFanshi / endFanshi 承担。
@@ -359,12 +354,7 @@ export const skill = {
                     !player.getStorage('bts_mk_fanshi_used', 0);
                 const need = firstGod ? 6 : 12;
                 if (player.countMark('bts_mk_huozhong') < need) return -1; // filter 同门（火种线）
-                const enemies = game.countPlayer(
-                    (t) =>
-                        t.isAlive() &&
-                        t !== player &&
-                        get.attitude(player, t) < 0,
-                );
+                const enemies = lib.bts.aiHelpers.enemiesOf(player).length;
                 if (!enemies) return -1; // 无敌方：留场名单无处可落，不发动
                 let value = 8; // 底：变身+除名上限池+波次额外出牌期+收尾夺牌一体结算
                 if (enemies >= 2) value += 1; // 波次多轮、追斩多目标
@@ -442,11 +432,12 @@ export const skill = {
                     // 自记账标记（后者防残留使普通回合被误判为波次回合）。
                     const skipped = trigger.player;
                     if (skipped && skipped !== player) {
+                        // 内部子技能，不触发 changeSkills 事件
                         if (typeof skipped.removeSkill === 'function') skipped.removeSkill('bts_sk_fanshi_wave');
                         if (skipped.storage) delete skipped.storage.bts_fanshi_pending;
                     }
                     // 与 drive 相同的补链（被吞回合视同已执行，不影响名单推进）。
-                    lib.skill['bts_sk_fanshi'].util.advanceFanshiChain(player);
+                    fanshiOps.advanceFanshiChain(player);
                 },
             },
 
@@ -477,10 +468,11 @@ export const skill = {
                     const ended = trigger.player;
                     if (ended?.storage) delete ended.storage.bts_fanshi_pending; // 清除自记账标记（本轮回合已消费）
                     if (ended && typeof ended.removeSkill === 'function') {
+                        // 内部子技能，不触发 changeSkills 事件
                         ended.removeSkill('bts_sk_fanshi_wave');
                     }
                     // 源 ExtraPhase(Play) + 续发/收尾：伪回合与推进步骤同队 FIFO（先伪回合、后步骤）。
-                    lib.skill['bts_sk_fanshi'].util.advanceFanshiChain(player);
+                    fanshiOps.advanceFanshiChain(player);
                 },
             },
 
@@ -532,15 +524,15 @@ export const skill = {
                     }
                     if (event.triggername === 'dieAfter') {
                         // 源 st_fanshi Death（L8888-8890）：仅恢复除名（不还原变身/不扣上限/不授阶段）
-                        await lib.skill['bts_sk_fanshi'].util.endFanshi(player, {
+                        await fanshiOps.endFanshi(player, {
                             restoreHero: false,
                         });
                         return;
                     }
                     // phaseEnd 兜底：链停滞（如携带波次回合者阵亡致队列静默、锚点事件未触达等）→ 收尾
-                    await lib.skill['bts_sk_fanshi'].util.settleFanshi(player);
+                    await fanshiOps.settleFanshi(player);
                 },
-                // 神躯限制（源描述 + 定夺）：变身期间只能用技能（视为/转化，如血棘/弑魂/天裁）或响应
+                // 神躯限制（源描述 + 现行行为）：变身期间只能用技能（视为/转化，如血棘/弑魂/天裁）或响应
                 // 他人的牌，不能主动用非转化实体牌。引擎在 mod 前已 get.autoViewAs 转 VCard（card 恒为
                 // vcard、无 card.isVirtual），统一按 get.is.convertedCard / virtualCard 判定。
                 mod: {
@@ -556,7 +548,7 @@ export const skill = {
 
     // ── 锁定技·身炬（源 st_shenju，L8322-8352）──
     // 其他角色令你回复体力/怒气、附加祝福或护盾、获得牌后，你受到伤害后，或你弃置【杀】后，
-    // 若火种<15 则 +1（怒气/祝福/护盾三源按定夺补：addAngry/addBless/addShield 广播
+    // 若火种<15 则 +1（怒气/祝福/护盾三源按当前实现补：addAngry/addBless/addShield 广播
     // bts_resource_add，本技能监听结算）。锁定技（forced）无询问 → 不配 ai；火种为燔世资源来源。
     bts_sk_shenju: {
         // 均以你为当事人（event.player === 你），故用 player: 触发；filter 第 3 参 triggername 为完整触发名。
@@ -591,7 +583,7 @@ export const skill = {
         },
         async content(event, trigger, player) {
             // 源 L8347：player:gainMark("@huozhong")
-            if (player.countMark('bts_mk_huozhong') < 15) player.addMark('bts_mk_huozhong', 1);
+            if (player.countMark('bts_mk_huozhong') < 15) lib.bts.api.addMark(player, 'bts_mk_huozhong', 1);
         },
     },
 
@@ -628,7 +620,7 @@ export const skill = {
             // cost 所选弃牌在技能事件 event.cards（标准约定）
             if (event.cards) await player.discard(event.cards);
             // 源 L8359：player:gainMark("@huozhong")
-            if (player.countMark('bts_mk_huozhong') < 15) player.addMark('bts_mk_huozhong', 1);
+            if (player.countMark('bts_mk_huozhong') < 15) lib.bts.api.addMark(player, 'bts_mk_huozhong', 1);
         },
         ai: {
             // 施动方：+1 火种（燔世资源循环）≈+1；发动决策在 cost 的 ai 分值（cost 型触发技）
@@ -639,7 +631,7 @@ export const skill = {
     // ── 变身技·血棘（源 fanshi_duel = ViewAsSkill n=2，L8394-8414）──
     // 出牌阶段，弃两张手牌视为使用【决斗】，然后结束出牌阶段。
     //（源 enabled_at_play 三技互斥：未用血棘〔永久〕&& 弑魂本回合未用 &&〔天裁本回合未用 || 强化〕；
-    //  以 useSkill 历史按回合近似源 hasUsed）
+    //  以 useSkill 历史按回合判定源 hasUsed（有意简化：同回合历史））
     bts_sk_xueji: {
         enable: 'phaseUse',
         usable: 1,
@@ -692,12 +684,7 @@ export const skill = {
             // 无敌方不发（源 animal.lua L8394-8414；变身期出牌阶段富余，结束阶段代价≈0）
             order(item, player) {
                 if (
-                    !game.hasPlayer(
-                        (t) =>
-                            t.isAlive() &&
-                            t !== player &&
-                            get.attitude(player, t) < 0,
-                    )
+                    !lib.bts.aiHelpers.hasEnemy(player)
                 )
                     return -1;
                 return 7;
@@ -721,7 +708,7 @@ export const skill = {
         filter(event, player) {
             // 源 enabled_at_play（L8957）：手牌≥其他角色数、未用血棘、弑魂本回合未用、且（天裁本回合
             // 未用 || 强化）。“其他角色数”= 未除名存活者（源 getAliveSiblings 排除 alive=false）。
-            const count = lib.skill['bts_sk_fanshi'].util.fanshiOthers(player).length;
+            const count = fanshiOps.fanshiOthers(player).length;
             const slashUsed = player
                 .getHistory('useSkill', (evt) => evt.skill === 'bts_sk_shihun')
                 .length > 0;
@@ -745,10 +732,10 @@ export const skill = {
             //（官方范式 _status.event.player）；弃牌数 = 其他角色数（未除名存活者，源 L8438）。
             const player = _status.event?.player;
             if (!player) return 1; // 兜底：非预期调用场景不至崩溃（合法流程由 filter 保证 count≥1）
-            return lib.skill['bts_sk_fanshi'].util.fanshiOthers(player).length;
+            return fanshiOps.fanshiOthers(player).length;
         },
         async content(event, trigger, player) {
-            const targets = lib.skill['bts_sk_fanshi'].util.fanshiOthers(player);
+            const targets = fanshiOps.fanshiOthers(player);
             await player.discard(event.cards);
             // 弑魂"已用"以 useSkill 历史按回合跟踪（源 hasUsed("#fanshi_slash")），不设永久标记
             lib.bts.api.endPlayPhase(player); // 源 L8928：Global_PlayPhaseTerminated
@@ -765,7 +752,7 @@ export const skill = {
             // 收益随 N 放大（群斩围攻者），手牌不足由 filter 拦（源 animal.lua L8924-8960）
             order(item, player) {
                 const targets =
-                    lib.skill['bts_sk_fanshi'].util.fanshiOthers(player);
+                    fanshiOps.fanshiOthers(player);
                 if (targets.length === 0) return -1; // filter 同门（名单为空：无追斩目标）
                 if (player.countCards('h') < targets.length) return -1; // filter 同门（弃牌数=名单数）
                 let value = 5; // 底：追斩群袭（先各自回合、后每人一张虚拟【杀】）
@@ -858,7 +845,7 @@ export const skill = {
                 !slashUsed &&
                 !drawUsed &&
                 player.countCards('h') < 7 &&
-                lib.skill['bts_sk_fanshi'].util.fanshiOthers(player).length > 0
+                fanshiOps.fanshiOthers(player).length > 0
             );
         },
         async content(event, trigger, player) {
@@ -867,7 +854,7 @@ export const skill = {
             await player.draw(player, amount);
             // 源 L8458-8462：x 次令随机其他角色附加烈阳
             for (let index = 0; index < amount; index++) {
-                const targets = lib.skill['bts_sk_fanshi'].util.fanshiOthers(player);
+                const targets = fanshiOps.fanshiOthers(player);
                 if (!targets.length) break;
                 const target =
                     targets[Math.floor(Math.random() * targets.length)];
@@ -901,7 +888,7 @@ export const skill = {
             // 骚扰）；星启摸满 4 张可不结束出牌阶段（保留连招窗口）显著加分（源 animal.lua L8450 起）
             order(item, player) {
                 if (
-                    lib.skill['bts_sk_fanshi'].util.fanshiOthers(player)
+                    fanshiOps.fanshiOthers(player)
                         .length === 0
                 )
                     return -1; // filter 同门（无其他角色：烈阳无处可附）
@@ -934,7 +921,7 @@ export const marks = {
         glossaryId: 'bts_glossary_huozhong_faq',
     },
     // 燔世行政标记家族（active/used/gain/counter/ending/duel-play/draw-play）：仅内部簿记与计数，
-    // 一律不写 log（定夺；active 显式 markLog:false 双保险——record 类由 shouldLogMark 静默）。
+    // 一律不写 log（裁定 D-002；active 显式 markLog:false 双保险——record 类由 shouldLogMark 静默）。
     // 读写经 setStorage/getStorage（-play 键仍由全局阶段清理 removeMark 清零）；def 保留供词条表。
     bts_mk_fanshi_active: {
         markKind: 'mark',
@@ -1005,8 +992,9 @@ export const translate = {
     'bts_ch_kaesilanna_skin1': '皮肤1',
     bts_ch_baie: '白厄',
     bts_ch_kaesilanna: '卡厄斯兰那',
-    bts_sk_fanshi: '燔世',
-    bts_sk_fanshi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，当你有12枚${get.poptip('bts_glossary_huozhong_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}且首次发动则为6枚）或你的体力上限不小于12时，`
+    bts_sk_fanshi: '永劫燔世，其将背负',
+    bts_sk_fanshi_ab: '燔世',
+    bts_sk_fanshi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，当你有12枚${get.poptip('bts_glossary_huozhong_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}且首次发动则为6枚）或你的体力上限不小于12时，`
         + `弃等量${get.poptip('bts_glossary_huozhong_faq')}，`
         + `变身为${get.poptip('bts_ch_kaesilanna')}。变身期间你不能正常使用牌，只能使用转化/虚拟牌或响应他人的牌。选择至少1名其他角色作为敌人保留在场，其余角色被除名（移出游戏），你的${get.poptip('bts_glossary_bless_maxhp_faq')}增至除名数的倍数，体力回复至上限；场上其余角色依次各执行一个额外回合，每当这些回合之一结束，你执行一个额外的出牌阶段（${get.poptip('bts_sk_shihun')}等技能授予的回合不触发）。变身期间进入濒死状态时，你回复至1点体力并中断波次。`
         + `波次结束后，你获得未除名者各一张牌，然后退出变身；退出时被除名者回归，你扣回此前增加的${get.poptip('bts_glossary_bless_maxhp_faq')}，体力取${get.poptip('bts_glossary_bless_maxhp_faq')}与你当前生命值的较小者，并获得一个额外的出牌阶段。`
@@ -1077,7 +1065,7 @@ export const simpleTranslate = {
 export const dynamicTranslate = {
     bts_sk_fanshi(player) {
         const xingqiStr = (lib.bts.api.god(player) && !player.getStorage('bts_mk_fanshi_used', 0)) ? `-6` : `-12`;
-        return `${get.poptip('bts_glossary_bisha_faq')}，${xingqiStr}枚${get.poptip('bts_glossary_huozhong_faq')}，变身为${get.poptip('bts_ch_kaesilanna')}，`
+        return `${get.poptip('bts_glossary_ultimate_faq')}，${xingqiStr}枚${get.poptip('bts_glossary_huozhong_faq')}，变身为${get.poptip('bts_ch_kaesilanna')}，`
             + `变身后只能用转化/虚拟牌，或响应他人的牌。选至少1名敌人留场，其余除名；血量与上限增至除名数的倍数。场上其余角色依次各执行一个额外回合，每个这类回合结束你执行额外出牌阶段（${get.poptip('bts_sk_shihun')}回合不触发）。濒死时回至1血并中断波次。`
             + `波次后夺未除名者各1牌，还原变身（体力取较小者），+1额外出牌阶段`
             + `<li>若你拥有${get.poptip('bts_sk_aishi')}，波次结束未濒死可弃所有手牌重复${get.poptip('bts_sk_fanshi')}，否则+6${get.poptip('bts_glossary_huozhong_faq')}`;

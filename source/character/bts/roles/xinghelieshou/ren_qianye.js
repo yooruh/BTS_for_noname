@@ -1,5 +1,5 @@
 // 千冶·刃（源 animal.lua L9572-9750）—— 薪肉切换、煞火与刃葬。
-// 技能：薪肉（必杀技·变身为千冶形态）、千冶（必杀技·群体通常伤害）、忿怒（暴击+致命+濒死还原）、
+// 技能：薪肉（终结技·变身为千冶形态）、千冶（终结技·群体通常伤害）、忿怒（暴击+致命+濒死还原）、
 //       尽偿（伤害附加煞火）、刃葬（吸收煞火群杀 / 附加地狱群决斗）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xinghelieshou';
@@ -17,11 +17,12 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·薪肉（源 st_xinrou = SkillCard + ZeroCardViewAsSkill，L9573-9594）──
+    // ── 终结技·薪肉（源 st_xinrou = SkillCard + ZeroCardViewAsSkill，L9573-9594）──
     // 出牌阶段，失5怒气和1点体力，移除薪肉并取得千冶/忿怒/尽偿/刃葬，所有其他角色各附加2层煞火。
     bts_sk_xinrou: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        bts_nature_player: { angry: 5 },
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L9592）：怒气≥5 且体力>0
@@ -31,12 +32,11 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_xinrou');
             lib.bts.api.loseAngry(player, 5); // 源 L9577：LoseAngry(player, 5)
             await player.loseHp(); // 源 L9578：room:loseHp(player)
-            // 源 L9579 handleAcquireDetachSkills：移除薪肉、取得千冶形态四技。
-            await player.removeSkill('bts_sk_xinrou');
-            await player.addSkill('bts_sk_qianye');
-            await player.addSkill('bts_sk_fennu');
-            await player.addSkill('bts_sk_jinchang');
-            await player.addSkill('bts_sk_renzang');
+            // 源 L9579 handleAcquireDetachSkills：移除薪肉、取得千冶形态四技（一次换载，走 changeSkills 事件）。
+            await player.changeSkills(
+                ['bts_sk_qianye', 'bts_sk_fennu', 'bts_sk_jinchang', 'bts_sk_renzang'],
+                ['bts_sk_xinrou'],
+            );
             // 源 L9580-9582：所有其他角色各附加2层煞火
             for (const target of lib.bts.api.seatOrder(
                 game.filterPlayer((target) => target !== player),
@@ -56,11 +56,11 @@ export const skill = {
         },
     },
 
-    // ── 必杀技·千冶（源 st_qianye = SkillCard + ZeroCardViewAsSkill，L9596-9617）──
+    // ── 终结技·千冶（源 st_qianye = SkillCard + ZeroCardViewAsSkill，L9596-9617）──
     // 出牌阶段，失5怒气，对任意名其他角色各造成1点通常伤害。
     bts_sk_qianye: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         charlotte: true,
         enable: 'phaseUse',
         filter(event, player) {
@@ -89,9 +89,7 @@ export const skill = {
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_qianye')) return -1;
                 if (!lib.bts.api.getAngry(player, 5)) return -1; // filter 同门
-                const enemies = game.countPlayer(
-                    (t) => t.isAlive() && t !== player && get.attitude(player, t) < 0,
-                );
+                const enemies = lib.bts.aiHelpers.enemiesOf(player).length;
                 if (!enemies) return -1; // 无敌方目标：纯耗怒
                 return Math.min(9, 5 + enemies); // 1敌=6、2敌=7…（每敌1点伤害）
             },
@@ -105,6 +103,7 @@ export const skill = {
     // ── 锁定技·忿怒（源 st_fennu = TriggerSkill Compulsory EnterDying/ConfirmDamage，L9620-9643）──
     // 你造成的伤害视为暴击+致命伤害；进入濒死时回复至3点，移除本形态技能并重获薪肉。
     bts_sk_fennu: {
+        bts_nature_player: true,
         charlotte: true,
         trigger: { source: 'damageBegin1', player: 'dying' },
         forced: true,
@@ -121,15 +120,12 @@ export const skill = {
             }
             // 源 L9630：恢复至3点体力
             await player.recover(player, 3 - player.hp);
-            // 源 L9631-9634：移除全部可见技能并重获薪肉（还原为原始形态）
-            for (const skill of [
-                'bts_sk_qianye',
-                'bts_sk_fennu',
-                'bts_sk_jinchang',
-                'bts_sk_renzang',
-            ])
-                if (player.hasSkill(skill)) await player.removeSkill(skill);
-            await player.addSkill('bts_sk_xinrou');
+            // 源 L9631-9634：移除全部可见技能并重获薪肉（还原为原始形态），一次换载走 changeSkills 事件
+            const formRemove = ['bts_sk_qianye', 'bts_sk_fennu', 'bts_sk_jinchang', 'bts_sk_renzang'].filter(
+                (skill) => player.hasSkill(skill),
+            );
+            const formAdd = player.hasSkill('bts_sk_xinrou') ? [] : ['bts_sk_xinrou'];
+            if (formAdd.length || formRemove.length) await player.changeSkills(formAdd, formRemove);
         },
     },
 
@@ -331,12 +327,14 @@ export const translate = {
     // 可选皮肤显示名（皮肤N；scripts/migrate.mjs --skins 维护，图经 image/skin 目录扫描发现）。
     'bts_ch_ren_qianye_skin1': '皮肤1',
     bts_ch_ren_qianye: '千冶·刃',
-    bts_sk_xinrou: '薪肉',
-    bts_sk_xinrou_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}和1点体力，失去${get.poptip('bts_sk_xinrou')}，`
+    bts_sk_xinrou: '骸骨当炉，血肉即薪',
+    bts_sk_xinrou_ab: '薪肉',
+    bts_sk_xinrou_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}和1点体力，失去${get.poptip('bts_sk_xinrou')}，`
         + `获得${get.poptip('bts_sk_qianye')}、${get.poptip('bts_sk_fennu')}、${get.poptip('bts_sk_jinchang')}、${get.poptip('bts_sk_renzang')}，`
         + `所有其他角色各附加2层${get.poptip('bts_glossary_abnormal_shahuo_faq')}。`,
-    bts_sk_qianye: '千冶',
-    bts_sk_qianye_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，对这些角色各造成1点通常伤害。`,
+    bts_sk_qianye: '千冶铸一，万劫烬灭',
+    bts_sk_qianye_ab: '千冶',
+    bts_sk_qianye_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，对这些角色各造成1点${get.poptip('bts_glossary_dmg_normal_faq')}。`,
     bts_sk_fennu: '忿怒',
     bts_sk_fennu_info: `锁定技，你造成的伤害视为${get.poptip('bts_glossary_bless_critical_faq')}${get.poptip('bts_glossary_bless_fatal_faq')}伤害；进入濒死时回复至3点，失去本形态技能并重获${get.poptip('bts_sk_xinrou')}。`,
     bts_sk_jinchang: '尽偿',
@@ -362,8 +360,8 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xinrou_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}与1体力并变身，并令所有其他角色各+2${get.poptip('bts_glossary_abnormal_shahuo_faq')}`,
-    bts_sk_qianye_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色各造成1点通常伤害`,
+    bts_sk_xinrou_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}与1体力并变身，并令所有其他角色各+2${get.poptip('bts_glossary_abnormal_shahuo_faq')}`,
+    bts_sk_qianye_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色各造成1点${get.poptip('bts_glossary_dmg_normal_faq')}`,
     bts_sk_fennu_info: `锁；伤害${get.poptip('bts_glossary_bless_critical_faq')}${get.poptip('bts_glossary_bless_fatal_faq')}，濒死回复并还原`,
     bts_sk_jinchang_info: `锁；你造成伤害后，目标+1层${get.poptip('bts_glossary_abnormal_shahuo_faq')}；${get.poptip('bts_glossary_tongmeng_faq')}：未伤过你的其他角色造成伤害后，`
         + `经双方同意，令其目标+1层${get.poptip('bts_glossary_abnormal_shahuo_faq')}`,

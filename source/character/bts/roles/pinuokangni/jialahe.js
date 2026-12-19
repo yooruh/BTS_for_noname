@@ -13,8 +13,8 @@ export const character = {
 };
 export const skill = {
     bts_sk_xiangbin: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         trigger: { player: 'useCard' },
         filter(event, player, triggername) {
@@ -46,7 +46,7 @@ export const skill = {
                 for (const target of trigger.targets || [])
                     lib.bts.api.addAbnormal(target, 'confuse', 1, player);
                 // 一次性「下一张」标记：用后清除（源 L4455 只设不清属其自身缺陷，按描述实现）
-                player.removeMark(
+                lib.bts.api.removeMark(player, 
                     'bts_mk_xiangbin-sha',
                     player.countMark('bts_mk_xiangbin-sha'),
                 );
@@ -76,12 +76,7 @@ export const skill = {
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_xiangbin'))
                     return -1;
-                const enemies = game.countPlayer(
-                    (t) =>
-                        t.isAlive() &&
-                        t !== player &&
-                        get.attitude(player, t) < 0,
-                );
+                const enemies = lib.bts.aiHelpers.enemiesOf(player).length;
                 if (!enemies) return -1;
                 return player.countCards('h', 'sha') > 0 ? 7 : 5;
             },
@@ -156,8 +151,9 @@ export const translate = {
     'bts_ch_jialahe_skin1': '皮肤1',
     'bts_mk_xiangbin-sha': '香槟加持',
     bts_ch_jialahe: '加拉赫',
-    bts_sk_xiangbin: '香槟',
-    bts_sk_xiangbin_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_xiangbin: '香槟仪礼',
+    bts_sk_xiangbin_ab: '香槟',
+    bts_sk_xiangbin_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `这些角色各附加1层（若你为${get.poptip('bts_glossary_xingqi_faq')}则改为2层）${get.poptip('bts_glossary_abnormal_mingding_faq')}；`
         + `若如此做，当你使用下一张【杀】指定目标后，视为【决斗】且所有目标各附加1层${get.poptip('bts_glossary_abnormal_confuse_faq')}。`,
     bts_sk_aohan: '鏖酣',
@@ -175,7 +171,7 @@ export const translate = {
     bts_abnormal_mingding: '酩酊',
 };
 export const simpleTranslate = {
-    bts_sk_xiangbin_info: `${get.poptip('bts_glossary_bisha_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色+1${get.poptip('bts_glossary_abnormal_mingding_faq')}（${get.poptip('bts_glossary_xingqi_faq')}+2）；`
+    bts_sk_xiangbin_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色+1${get.poptip('bts_glossary_abnormal_mingding_faq')}（${get.poptip('bts_glossary_xingqi_faq')}+2）；`
         + `下一张杀视为决斗且所有目标各+1层${get.poptip('bts_glossary_abnormal_confuse_faq')}`,
     bts_sk_aohan_info: '锁；你的回合内非出牌阶段回复量+1',
     bts_sk_tetiao_info: '准备阶段开始时，可-1杀令一名其他受伤角色+1体力',

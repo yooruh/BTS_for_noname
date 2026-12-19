@@ -1,8 +1,8 @@
-// 三月七（源 animal.lua L1960-2028）—— 冰箭必杀技冻结群控、可爱给盾、特权（护盾抵扣后视为用杀，规则层）。
+// 三月七（源 animal.lua L1960-2028）—— 冰箭终结技冻结群控、可爱给盾、特权（护盾抵扣后视为用杀，规则层）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'xingqionglieche';
 export const title = '冰·存护·超超超超厉害的本姑娘☆'; // 属性·命途
 export const intro =
-    `${B('三月七')}是控场辅助：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_bingjian'))}用${get.poptip('bts_glossary_nuqi_faq')}令多名角色${B(get.poptip('bts_glossary_abnormal_freeze_faq'))}，${B(get.poptip('bts_sk_keai'))}弃【杀】给盾，${get.poptip('bts_glossary_xingqi_faq')}时${get.poptip('bts_sk_bingjian')}还能回复${get.poptip('bts_glossary_nuqi_faq')}。` +
+    `${B('三月七')}是控场辅助：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_bingjian'))}用${get.poptip('bts_glossary_nuqi_faq')}令多名角色${B(get.poptip('bts_glossary_abnormal_freeze_faq'))}，${B(get.poptip('bts_sk_keai'))}弃【杀】给盾，${get.poptip('bts_glossary_xingqi_faq')}时${get.poptip('bts_sk_bingjian')}还能回复${get.poptip('bts_glossary_nuqi_faq')}。` +
     `<li>${get.poptip('bts_glossary_abnormal_freeze_faq')}令目标禁装备牌且伤害基数-1，注意目标选择`;
 
 export const character = {
@@ -15,10 +15,10 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·冰箭（源 st_bingjian = ZeroCardViewAsSkill，L1961-1978）──
+    // ── 终结技·冰箭（源 st_bingjian = ZeroCardViewAsSkill，L1961-1978）──
     bts_sk_bingjian: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // enabled_at_play：怒气≥3
@@ -179,8 +179,9 @@ export const translate = {
     'bts_ch_sanyueqi_skin8': '皮肤8',
     'bts_ch_sanyueqi_skin9': '皮肤9',
     bts_ch_sanyueqi: '三月七',
-    bts_sk_bingjian: '冰箭',
-    bts_sk_bingjian_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_bingjian: '冰刻箭雨之时',
+    bts_sk_bingjian_ab: '冰箭',
+    bts_sk_bingjian_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `这些角色各附加1层${get.poptip('bts_glossary_abnormal_freeze_faq')}，然后若你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `你回复1点${get.poptip('bts_glossary_nuqi_faq')}。`,
     bts_sk_tequan: '特权',
@@ -198,7 +199,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_bingjian_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1层${get.poptip('bts_glossary_abnormal_freeze_faq')}；`
+    bts_sk_bingjian_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1层${get.poptip('bts_glossary_abnormal_freeze_faq')}；`
         + `若${get.poptip('bts_glossary_xingqi_faq')}则+1${get.poptip('bts_glossary_nuqi_faq')}`,
     bts_sk_tequan_info: '锁；一名角色因受到伤害而移除护盾后，可视为对来源使用杀',
     bts_sk_keai_info: `出牌阶段，-1杀令1名角色（含自己）+1层${get.poptip('bts_glossary_hudun_faq')}`,

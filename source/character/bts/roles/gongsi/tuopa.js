@@ -12,8 +12,8 @@ export const character = {
 };
 export const skill = {
     bts_sk_niukui: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return (
@@ -23,6 +23,7 @@ export const skill = {
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_niukui');
             lib.bts.api.loseAngry(player, 5);
+            // 内部子技能，不触发 changeSkills 事件
             await player.addSkill('bts_sk_zhangfu');
         },
         ai: {
@@ -60,10 +61,11 @@ export const skill = {
             if (event.triggername === 'damageEnd')
                 lib.bts.api.addAbnormal(trigger.player, 'fuzhai', 1, player);
             else {
-                player.addMark('bts_mk_zhangfu', 1);
+                lib.bts.api.addMark(player, 'bts_mk_zhangfu', 1);
                 const threshold = lib.bts.api.god(player) ? 2 : 1;
                 if (player.countMark('bts_mk_zhangfu') > threshold) {
-                    player.removeMark('bts_mk_zhangfu', player.countMark('bts_mk_zhangfu'));
+                    lib.bts.api.removeMark(player, 'bts_mk_zhangfu', player.countMark('bts_mk_zhangfu'));
+                    // 内部子技能，不触发 changeSkills 事件
                     player.removeSkill('bts_sk_zhangfu');
                 }
             }
@@ -72,7 +74,7 @@ export const skill = {
     bts_sk_jinrong: {
         // 源 st_jinrong（animal.lua L4462-4479）：MarkChanged 时负债≥4 即移除3层并视为用杀，
         // 不限于受伤（原实现误挂 damageEnd，导致透支/涨幅叠层后不即时触发）。
-        trigger: { global: ['bts_mark_add', 'bts_mark_remove'] },
+        trigger: { global: ['addMark', 'removeMark'] },
         logTarget: 'player',
         forced: true,
         filter(event, player) {
@@ -143,8 +145,9 @@ export const skill = {
 };
 export const translate = {
     bts_ch_tuopa: '托帕',
-    bts_sk_niukui: '扭亏',
-    bts_sk_niukui_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，获得“${get.poptip('bts_sk_zhangfu')}”。`,
+    bts_sk_niukui: '扭亏为盈！',
+    bts_sk_niukui_ab: '扭亏',
+    bts_sk_niukui_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，获得“${get.poptip('bts_sk_zhangfu')}”。`,
     bts_sk_zhangfu: '涨幅',
     bts_sk_zhangfu_info: `锁定技，任意角色拥有${get.poptip('bts_glossary_abnormal_fuzhai_faq')}时受伤后，其附加1层${get.poptip('bts_glossary_abnormal_fuzhai_faq')}；使用虚拟【杀】后获得${get.poptip('bts_sk_zhangfu')}，达到阈值时失去此技能。`,
     bts_sk_jinrong: '金融',
@@ -166,7 +169,7 @@ export const translate = {
     bts_mk_zhangfu_info: `来源：${get.poptip('bts_sk_niukui')}赋予；任意负债角色受伤后+1层${get.poptip('bts_glossary_abnormal_fuzhai_faq')}；你使用虚拟【杀】后+1枚，超过1枚（星启为2枚）时清空并失去${get.poptip('bts_sk_zhangfu')}`,
 };
 export const simpleTranslate = {
-    bts_sk_niukui_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}获得${get.poptip('bts_sk_zhangfu')}`,
+    bts_sk_niukui_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}获得${get.poptip('bts_sk_zhangfu')}`,
     bts_sk_jinrong_info: `锁；角色${get.poptip('bts_glossary_abnormal_fuzhai_faq')}≥4时移除其3层并视为对其用杀`,
     bts_sk_touzhi_info: `准备阶段可-1杀令1名其他角色+3${get.poptip('bts_glossary_abnormal_fuzhai_faq')}`,
 };

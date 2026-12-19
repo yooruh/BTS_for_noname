@@ -35,6 +35,8 @@ class ExtensionUpdater {
         this.mode = 'auto';
         this.codeZipMeta = null;
         this.codeZipAvailable = false;
+        this.packageMode = false;   // 整包覆盖：下载完整安装包并按包内清单覆盖
+        this.packageMeta = null;    // 当前目标版本的 package 元数据（失败引导用）
         this.staged = {};          // 暂存目录中 路径 → md5
         this.stagedManifest = null; // 代码包内 Directory.json 解析结果
         this.stagedManifestPaths = []; // 代码包内新版本完整路径清单
@@ -45,23 +47,9 @@ class ExtensionUpdater {
         this.md5Cache = null;      // 本地 md5 缓存（无 stat 能力时为 null）
         this.md5CacheLoaded = false; // 缓存懒加载标记
         this.startTime = 0;
-        this.shouldCleanup = true;
         this.totalBytes = 0;
         this.envType = Environment.getEnvironmentType();
-        this.eventHandlers = {};
         this.fixedTempDirName = '_temp_downloading';
-    }
-
-    // 事件订阅机制
-    on(event, handler) {
-        if (!this.eventHandlers[event]) this.eventHandlers[event] = [];
-        this.eventHandlers[event].push(handler);
-    }
-
-    emit(event, data) {
-        if (this.eventHandlers[event]) {
-            this.eventHandlers[event].forEach(h => h(data));
-        }
     }
 
     async init(platform, mode = 'simple') {
@@ -70,11 +58,15 @@ class ExtensionUpdater {
 
         this.repo = new GitAdapter(url);
         this.mode = normalizeMode(mode);
+        // 整包覆盖只在 PC 环境可用：移动端误选（或续传状态里带着 package）时回落为自动
+        if (this.mode === 'package' && !['node', 'electron-renderer', 'browser'].includes(this.envType)) {
+            updateLogger.warn('更新器', '当前环境不支持整包覆盖，已回落为自动选择');
+            this.mode = 'auto';
+        }
         this.tempDir = `${this.targetDir}/${this.fixedTempDirName}`;
         this.state = new StateManager(this.tempDir);
         this.downloader = new SmartDownloader(this.repo, this.tokens);
         this.downloader.lenientMd5 = !!this.previewMode; // 预览模式：md5 不一致仅警告
-        this.shouldCleanup = true;
         this.totalBytes = 0;
         this.tasks = [];
 
@@ -444,6 +436,8 @@ class ExtensionUpdater {
 
         this.tasks = [];
         this.totalBytes = 0;
+        // 记录版本条目的整包元数据：失败引导据此决定是否提供「整包覆盖修复」入口（D4.5）
+        this.packageMeta = (verInfo?.package && verInfo.package.filename) ? verInfo.package : null;
 
         for (const [path, info] of Object.entries(directory)) {
             if (!path) continue;
@@ -507,10 +501,34 @@ class ExtensionUpdater {
             if (!task.skip) this.totalBytes += size;
         }
 
+        // 整包覆盖（PC 端）：只下载完整安装包，逐文件任务不需要——清空后复用 code.zip 通道
+        //（下载 → 解压到 `_temp_update` → 按包内 Directory.json 覆盖 → 清理失效文件）。
+        if (this.mode === 'package') {
+            const pkg = verInfo?.package || null;
+            if (!pkg || !pkg.filename) throw new Error('version.json 缺少 package 元数据，暂不支持整包覆盖');
+            this.packageMode = true;
+            this.tasks = [];
+            this.codeZipMeta = { filename: pkg.filename, size: pkg.size, md5: pkg.md5 };
+            this.codeZipAvailable = true;
+            this.tasks.push(new DownloadTask({
+                remote: CONFIG.files.codeZipSentinel,
+                temp: `${this.tempDir}/${CONFIG.files.codeZip}`,
+                target: '',
+                size: pkg.size || 0,
+                type: 'zip',
+                critical: true,
+                priority: -1,
+                md5: pkg.md5 || null,
+                kind: 'zip',
+                urls: this.repo.getPackageURLs(pkg)
+            }));
+            this.totalBytes = pkg.size || 0;
+        }
+
         // 代码包哨兵任务（正常模式走代码包；priority -1 保证最先下载）。
         // 预览模式没有对应当前 main 代码的发布代码包，代码改为逐文件下载。
         const zipMeta = verInfo?.zip || null;
-        if (!this.previewMode && zipMeta && zipMeta.filename) {
+        if (this.mode !== 'package' && !this.previewMode && zipMeta && zipMeta.filename) {
             this.codeZipMeta = zipMeta;
             this.codeZipAvailable = true;
             this.tasks.push(new DownloadTask({
@@ -526,7 +544,7 @@ class ExtensionUpdater {
                 urls: this.repo.getZipURLs(zipMeta)
             }));
             this.totalBytes += zipMeta.size || 0;
-        } else {
+        } else if (this.mode !== 'package') {
             this.codeZipAvailable = false;
         }
 
@@ -745,6 +763,10 @@ class ExtensionUpdater {
                 backup = backupResult;
             }
 
+            // 记录覆盖前的本地清单：整包/代码包内含 Directory.json，覆盖后本地清单会先被替换为
+            // 新清单；若不提前快照，removeObsoleteFiles 会把新清单当作旧清单，失效文件永远清不掉。
+            const oldFileList = await this.readLocalDirectoryJson();
+
             // 3) 覆盖：先媒体（临时文件）后代码（已校验的暂存目录）。
             //    预览模式无代码包，代码已作为逐文件任务由 applyDownloadedFiles 一并写入。
             report('正在覆写文件，请稍候...');
@@ -755,9 +777,8 @@ class ExtensionUpdater {
                 await this.postVerifyCode(report);
             }
 
-            // 4) 清理失效文件（按模式过滤）
+            // 4) 清理失效文件（按模式过滤；使用覆盖前的旧清单快照）
             report('正在清理旧文件...');
-            const oldFileList = await this.readLocalDirectoryJson();
             await this.removeObsoleteFiles(oldFileList, this.stagedManifestPaths, report);
 
             // 5) 写回新清单、回填本地 md5 缓存、清理临时与暂存
@@ -855,7 +876,8 @@ class ExtensionUpdater {
         const missing = [];
         const mismatched = [];
         for (const path of this.stagedManifestPaths) {
-            if (!utils.isCodePath(path)) continue; // 媒体不随代码包，跳过
+            // 代码包只含代码；整包覆盖含全部媒体，逐项都校验
+            if (!this.packageMode && !utils.isCodePath(path)) continue;
             if (typeof onProgress === 'function') onProgress(`正在校验代码包 ${path} ...`);
             if (!this.staged[path]) {
                 missing.push(path);
@@ -968,6 +990,9 @@ class ExtensionUpdater {
         if (this.mode === 'code') {
             candidates = candidates.filter(utils.isCodePath);
         }
+        // anim/ 不在 Directory.json 内（演出素材只随拓展包）：清理时一律跳过，
+        // 否则整包覆盖/无本地清单回退路径会把动画删掉（D4.6）。
+        candidates = candidates.filter((p) => p !== 'anim' && !p.startsWith('anim/'));
 
         for (const relPath of candidates) {
             if (PROTECTED_FILES.has(relPath)) continue; // Directory.json / version.json 保护
@@ -1432,14 +1457,16 @@ class ExtensionUpdater {
 
             const failed = this.state.getFailed();
             if (failed.length > 0) {
-                this.shouldCleanup = false;
                 this.state.complete(true);
+                const packageAvailable = this.mode !== 'package' && !!this.packageMeta
+                    && ['node', 'electron-renderer', 'browser'].includes(this.envType);
                 const action = await this.ui.showCompleteResult(
                     {
                         stats: this.state.data.stats,
                         elapsed: ((Date.now() - this.startTime) / 1000).toFixed(1),
                         platform: this.repo.platform,
-                        mode: this.mode
+                        mode: this.mode,
+                        packageAvailable
                     },
                     failed.map(f => ({
                         path: f.path,
@@ -1452,6 +1479,16 @@ class ExtensionUpdater {
                 if (action === 'retry') {
                     // 仅重试失败
                     return await this.update(false, false, true);
+                }
+                if (action === 'package') {
+                    // 失败引导：改用整包覆盖重新下载完整安装包（D4.5）
+                    updateLogger.info('更新', '失败引导：改用整包覆盖模式重新下载完整安装包');
+                    this.mode = 'package';
+                    this.packageMode = false;
+                    await this.cleanup();
+                    this.tasks = [];
+                    this.totalBytes = 0;
+                    return await this.update(true);
                 }
                 if (action === 'ignore') {
                     await this.state.markAllFailedAsSkipped();
@@ -1498,7 +1535,6 @@ class ExtensionUpdater {
             if (progressUI) progressUI.close();
 
             if (error.message === '下载已取消') {
-                this.shouldCleanup = false;
                 return { cancelled: true, canResume: true };
             }
 

@@ -936,6 +936,170 @@ function privacyCheck() {
     return false;
 }
 
+// ── ratchet：只许减少不许新增的棘轮规则（重复助手 / 跨角色 util 直接调用）──────
+// 豁免锚：违规行或上一行含 `audit-ratchet: skip`。允许清单只减不增，新增请走 aiHelpers 或显式接口。
+const RATCHET_ALLOWED_WORTH = {
+    // 保留理由：角色专属判断（诅咒层数/生息+桃回血/致命祝福/离场保护与蓄力友伤）。
+    'huangjinyi/fengjin.js': new Set(['qingkongWorth']),
+    'xinghelieshou/liuying.js': new Set(['tianhuoLoseHpWorth']),
+    'yijie/yuanbanlin.js': new Set(['moshuWorth']),
+    'huangjinyi/baie_yingxing.js': new Set(['lichangWorth']),
+};
+const RATCHET_ALLOWED_CROSS_UTIL = {};
+
+function ratchetCheck() {
+    const files = allRoleFiles();
+    let violations = 0;
+    let skipped = 0;
+    const skipRe = /audit-ratchet\s*:\s*skip/;
+    const enemyLoopRe =
+        /game\.(?:hasPlayer|countPlayer|filterPlayer)\(\s*\(\s*(\w+)\s*\)\s*=>\s*\1\.isAlive\(\)\s*&&\s*\1\s*!==\s*player\s*&&\s*get\.attitude\(player,\s*\1\)\s*<\s*0\s*,?\s*\)/g;
+    const worthSeen = new Set();
+    const worthRe = [
+        /^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*Worth)\s*\(/,
+        /^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*Worth)\s*=/,
+        /^\s*(?:async\s+)?([A-Za-z_$][\w$]*Worth)\s*\([^)]*\)\s*\{/,
+    ];
+    for (const file of files) {
+        const rel = relative(roleRootOfFile(file), file).replace(/\\/g, '/');
+        const code = readFileSync(file, 'utf8');
+        const lines = code.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+            let worthName = null;
+            for (const re of worthRe) {
+                const hit = lines[i].match(re);
+                if (hit) {
+                    worthName = hit[1];
+                    break;
+                }
+            }
+            if (!worthName) continue;
+            const allowedNames = RATCHET_ALLOWED_WORTH[rel] || new Set();
+            const pair = `${rel}:${worthName}`;
+            if (allowedNames.has(worthName) && !worthSeen.has(pair)) {
+                worthSeen.add(pair);
+                continue;
+            }
+            if (skipRe.test(lines[i]) || (i > 0 && skipRe.test(lines[i - 1]))) {
+                skipped++;
+                continue;
+            }
+            violations++;
+            console.log(
+                `[ERROR ratchet:worth] ${rel}:${i + 1} 新增/重复角色模块级估值函数 ${worthName}；` +
+                    '通用逻辑下沉到 tool/ai/aiHelpers.js，或显式豁免 audit-ratchet: skip。',
+            );
+        }
+        const localSkills = new Set(
+            [...code.matchAll(/^\s*(bts_[A-Za-z0-9_]+):\s*\{/gm)].map((m) => m[1]),
+        );
+        const allowed = RATCHET_ALLOWED_CROSS_UTIL[rel] || new Set();
+        const crossRe = /lib\.skill\[['"]([^'"]+)['"]\]\.util/g;
+        let m;
+        while ((m = crossRe.exec(code))) {
+            const id = m[1];
+            if (localSkills.has(id) || allowed.has(id)) continue;
+            const lineNo = code.slice(0, m.index).split(/\r?\n/).length;
+            const line = lines[lineNo - 1] || '';
+            const prev = lines[lineNo - 2] || '';
+            if (skipRe.test(line) || skipRe.test(prev)) {
+                skipped++;
+                continue;
+            }
+            violations++;
+            console.log(
+                `[ERROR ratchet:util] ${rel}:${lineNo} 新增跨文件 lib.skill['${id}'].util 直接调用；` +
+                    '改为公共 API/事件/显式接口，或显式豁免 audit-ratchet: skip。',
+            );
+        }
+        enemyLoopRe.lastIndex = 0;
+        let em;
+        while ((em = enemyLoopRe.exec(code))) {
+            const lineNo = code.slice(0, em.index).split(/\r?\n/).length;
+            const line = lines[lineNo - 1] || '';
+            const prev = lines[lineNo - 2] || '';
+            if (skipRe.test(line) || skipRe.test(prev)) {
+                skipped++;
+                continue;
+            }
+            violations++;
+            console.log(
+                `[ERROR ratchet:enemy] ${rel}:${lineNo} 手写敌方存活目标遍历；` +
+                    '改用 lib.bts.aiHelpers.hasEnemy/enemiesOf/...，或显式豁免 audit-ratchet: skip。',
+            );
+        }
+    }
+    if (violations) {
+        console.log(
+            `\nratchet：${violations} 处新增违规（存量允许清单只减不增；豁免 ${skipped} 处；` +
+                '改写为通用助手/显式接口后再删允许项）。',
+        );
+        return true;
+    }
+    log.ok(`ratchet 通过：${files.length} 个角色文件无新增 Worth 函数/跨文件 util/手写敌方遍历（豁免 ${skipped} 处）`);
+    return false;
+}
+
+// ── skill-events：Q-008/A19 技能增减接口分类审计 ─────────────────────────────
+// 可见技能/需日志弹窗或事件监听的授予与移除必须走 addSkills/removeSkills/changeSkills；
+// 保留直接 addSkill/removeSkill 的内部子技能须在调用行或紧邻上方注释「内部子技能，不触发 changeSkills 事件」。
+function skillEventsCheck() {
+    const sourceRoot = join(ROOT, 'source');
+    const files = [];
+    const walk = (dir) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            const full = join(dir, entry.name);
+            if (entry.isDirectory()) walk(full);
+            else if (entry.name.endsWith('.js')) files.push(full);
+        }
+    };
+    walk(sourceRoot);
+    const skipRe = /内部子技能，不触发 changeSkills 事件|audit-skill-events\s*:\s*skip/;
+    const directRe = /\.(addSkill|removeSkill)\(/;
+    let directCount = 0;
+    let violations = 0;
+    for (const file of files) {
+        const rel = relative(ROOT, file).replace(/\\/g, '/');
+        const lines = readFileSync(file, 'utf8').split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+            const code = lines[i].replace(/\/\/.*$/, '');
+            if (!directRe.test(code)) continue;
+            directCount++;
+            // 向上回溯连续的直接调用块，块内任一行或紧邻块上方/行内带注释即视为已分类。
+            let ok = skipRe.test(lines[i]);
+            let start = i;
+            while (!ok && start > 0) {
+                const prevCode = lines[start - 1].replace(/\/\/.*$/, '');
+                if (directRe.test(prevCode)) {
+                    start--;
+                    if (skipRe.test(lines[start])) ok = true;
+                    continue;
+                }
+                if (skipRe.test(lines[start - 1])) ok = true;
+                break;
+            }
+            if (ok) continue;
+            violations++;
+            console.log(
+                `[ERROR skill-events] ${rel}:${i + 1} 直接调用 addSkill/removeSkill 未标注内部子技能；` +
+                    '可见技能改用 addSkills/removeSkills/changeSkills，内部子技能补注释（A19）。',
+            );
+        }
+    }
+    if (violations) {
+        console.log(
+            `\nskill-events：${violations} 处未分类直接技能增减（共 ${directCount} 处）；` +
+                '说明：内部子技能注释格式「内部子技能，不触发 changeSkills 事件」。',
+        );
+        return true;
+    }
+    log.ok(
+        `skill-events 通过：${directCount} 处直接 addSkill/removeSkill 均已标注内部子技能；` +
+            '可见技能使用 addSkills/removeSkills/changeSkills',
+    );
+    return false;
+}
+
 function printUsage() {
     console.log(`用法:
   node scripts/check.mjs --invisible [--fix]    BOM/零宽/控制字符检查（--fix 才写盘）
@@ -950,6 +1114,8 @@ function printUsage() {
   node scripts/check.mjs --pitfalls [--strict]  历史 bug 家族审计（默认报告；--strict 失败）
       单项：--targets / --triggername / --getparent / --alive / --controls / --multitarget
   node scripts/check.mjs --privacy              公开仓库隐私检查（本机路径/私有目录/密钥/邮箱）
+  node scripts/check.mjs --ratchet              棘轮审计（禁止新增 Worth 函数/跨文件 util 直接调用）
+  node scripts/check.mjs --skill-events         技能增减接口分类（A19：直接 addSkill/removeSkill 须标注内部子技能）
   node scripts/check.mjs --interactive          交互选择（人类调试用；AI 勿用）
 无参数时打印本用法，不进入菜单。`);
 }
@@ -964,7 +1130,7 @@ async function main() {
         .filter((a) =>
             [
                 'invisible', 'globals', 'logskill', 'bufflog', 'choosetarget',
-                'skill-embed', 'skins', 'marks', 'mirror', 'pitfalls', 'privacy',
+                'skill-embed', 'skins', 'marks', 'mirror', 'pitfalls', 'privacy', 'ratchet', 'skill-events',
                 ...PITFALL_NAMES,
             ].includes(a),
         );
@@ -994,6 +1160,8 @@ async function main() {
                     { label: 'mirror — 双源码树一致校验（--mirror）', value: 'mirror' },
                     { label: 'pitfalls — 历史 bug 家族审计（--pitfalls）', value: 'pitfalls' },
                     { label: 'privacy — 公开仓库隐私检查（--privacy）', value: 'privacy' },
+                    { label: 'ratchet — 棘轮审计（--ratchet）', value: 'ratchet' },
+                    { label: 'skill-events — 技能增减接口分类（--skill-events）', value: 'skill-events' },
                 ],
             );
             if (picks === null) { log.warn('已取消'); return; }
@@ -1021,6 +1189,8 @@ async function main() {
             else if (name === 'mirror') had = mirrorCheck();
             else if (name === 'pitfalls') had = pitfallsCheck({ strict });
             else if (name === 'privacy') had = privacyCheck();
+            else if (name === 'ratchet') had = ratchetCheck();
+            else if (name === 'skill-events') had = skillEventsCheck();
             else if (PITFALL_NAMES.includes(name)) had = pitfallsCheck({ strict, only: name });
             else log.warn(`未知检查：${name}`);
             if (had) anyFailed = true;

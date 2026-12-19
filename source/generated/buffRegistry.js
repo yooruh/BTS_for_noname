@@ -132,7 +132,6 @@ export const MARKS_REGISTRY = {
         'bts_sk_zhulu'
     ],
     'record': [
-        'bts_mk_baihua-start',
         'bts_mk_canku-start',
         'bts_mk_canmeng_active',
         'bts_mk_canmeng_damage',
@@ -158,6 +157,7 @@ export const MARKS_REGISTRY = {
         'bts_mk_skill-clear',
         'bts_mk_tianliu_pending',
         'bts_mk_xiangbin-sha',
+        'bts_mk_xingchen_aishi',
         'bts_mk_xingkong-clear',
         'bts_mk_xuanhu_used',
         'bts_mk_yingyue_active',

@@ -1,5 +1,5 @@
 // 云璃（源 animal.lua L6856-6915）—— 看破反击与飞侠治疗。
-// 技能：天宗（必杀技·看破祝福）、闪铄（受伤回怒+杀来源/全体）、飞侠（受伤弃杀回复）。
+// 技能：天宗（终结技·看破祝福）、闪铄（受伤回怒+杀来源/全体）、飞侠（受伤弃杀回复）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '物理·毁灭·「朱明」猎剑士'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·天宗（源 st_tianzong = SkillCard + ZeroCardViewAsSkill，L6857-6874）──
+    // ── 终结技·天宗（源 st_tianzong = SkillCard + ZeroCardViewAsSkill，L6857-6874）──
     // 出牌阶段，失2怒气，附加1层看破祝福。
     bts_sk_tianzong: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L6872）：怒气≥2
@@ -30,7 +30,7 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_tianzong');
             lib.bts.api.loseAngry(player, 2); // 源 L6861：LoseAngry(player, 2)
             // 源 L6862：AddBless(player, "@bless_kanpo", 1)
-            // 平衡改动（定夺）：出牌阶段叠1层会被当回合结束阶段自然衰减抹掉 → 改2层（源为1）。
+            // 平衡改动（D-031）：出牌阶段叠1层会被当回合结束阶段自然衰减抹掉 → 改2层（源为1）。
             await lib.bts.api.addBless(player, 'kanpo', 2, player);
         },
         ai: {
@@ -57,7 +57,7 @@ export const skill = {
 
     // ── 锁定技·闪铄（源 st_shanshuo = TriggerSkill Compulsory DamageInflicted，L7238-7265）──
     // 当你受到伤害后，回复1点怒气，视为对伤害来源使用【杀】；若无来源，改为对所有其他角色使用【杀】。
-    // 定夺（E-05）：由 damageBegin1 改挂 damageEnd——damageBegin 时机插入【杀】的结算
+    // 历史锚点（E-05）：由 damageBegin1 改挂 damageEnd——damageBegin 时机插入【杀】的结算
     // 更容易导致结算混乱（源 DamageInflicted 为受方最终钩子，无名杀以伤害结算完成后近似）。
     bts_sk_shanshuo: {
         trigger: { player: 'damageEnd' },
@@ -119,8 +119,9 @@ export const skill = {
 
 export const translate = {
     bts_ch_yunli: '云璃',
-    bts_sk_tianzong: '天宗',
-    bts_sk_tianzong_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去2点${get.poptip('bts_glossary_nuqi_faq')}，附加2层${get.poptip('bts_glossary_bless_kanpo_faq')}。`,
+    bts_sk_tianzong: '剑为地纪，刃惊天宗',
+    bts_sk_tianzong_ab: '天宗',
+    bts_sk_tianzong_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去2点${get.poptip('bts_glossary_nuqi_faq')}，附加2层${get.poptip('bts_glossary_bless_kanpo_faq')}。`,
     bts_sk_shanshuo: '闪铄',
     bts_sk_shanshuo_info: `锁定技，当你受到伤害后，回复1点${get.poptip('bts_glossary_nuqi_faq')}，视为对伤害来源使用【杀】；若无来源，改为对所有其他角色使用【杀】。`,
     bts_sk_feixia: '飞侠',
@@ -141,7 +142,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_tianzong_info: `${get.poptip('bts_glossary_bisha_faq')}；-2${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_bless_kanpo_faq')}`,
+    bts_sk_tianzong_info: `${get.poptip('bts_glossary_ultimate_faq')}；-2${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_bless_kanpo_faq')}`,
     bts_sk_shanshuo_info: `锁；受伤后+1${get.poptip('bts_glossary_nuqi_faq')}并杀来源（无来源则杀全体）`,
     bts_sk_feixia_info: '受伤后可-1杀+1体力',
 };

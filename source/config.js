@@ -78,10 +78,27 @@ export const config = {
     bts_cardsInfo: {
         name: '卡牌上显示出牌信息',
         intro: '在打出的卡牌下方显示一行小字：“xx对xx使用”“xx打出”等',
-        init: false,
+        init: true,
         onclick: (item) => {
             game.saveExtensionConfig('崩铁杀', 'bts_cardsInfo', item);
             applyCardsInfo();
+        },
+    },
+    bts_ultimateAnim: {
+        name: '终结技演出动画',
+        intro:
+            '终结技结算时播放全屏演出（素材随拓展包分发，基础包/更新包无素材时自动回落引擎的限定技动画）。' +
+            '自动＝按资源探测；完整＝有资源就播（跳过探测）；简单＝本端不播视频；关闭＝本端不播视频（单机不等待，联机房主开启时仍等待并提示「终结技结算中」）。' +
+            '联机时由房主设置决定本局是否进入演出阶段，各端设置决定本端是否播放视频；托管与自动跑局不播放也不等待。',
+        init: 'auto',
+        item: {
+            auto: '自动',
+            full: '完整',
+            simple: '简单',
+            off: '关闭',
+        },
+        onclick(item) {
+            game.saveExtensionConfig('崩铁杀', 'bts_ultimateAnim', item);
         },
     },
     bts_showAngry: {

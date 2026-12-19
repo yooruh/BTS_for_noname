@@ -1,13 +1,13 @@
 // 昔涟（源 animal.lua L9084-9247）—— 记忆、誓约、乐土与爱诗。
-// 技能：誓约（必杀技·记忆阈值后强化黄金裔/摸牌）、追忆（用杀/决斗得记忆）、众愿（他人回合后/弃杀得记忆）、
-//       乐土（手牌【杀】当【决斗】+ 独立牌堆引擎：伤害+爱诗→牌堆顶一张称为乐土置于武将牌上+1记忆）、爱诗（空标记，授予黄金裔，
-//       各黄金裔技能经 hasSkill 检测后自行结算"诗歌"加成，参照五虎将大旗范式）。
+// 技能：誓约（终结技·记忆阈值后授予爱诗/摸牌）、追忆（用杀/决斗得记忆）、众愿（他人回合后/弃杀得记忆）、
+//       乐土（手牌【杀】当【决斗】+ 独立牌堆引擎：伤害+爱诗→牌堆顶一张称为乐土置于武将牌上+1记忆）、爱诗（标记，
+//       授予拥有可受其影响技能的角色，各受影响技能经 hasSkill 检测后自行结算"诗歌"加成，参照五虎将大旗范式）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 
 export const sort = 'huangjinyi';
 export const title = '冰·记忆·往昔的涟漪'; // 属性·命途
 export const intro =
-    `${B('昔涟')}攒${get.poptip('bts_glossary_jiyi_faq')}给黄金裔同伴铺路：把${get.poptip('bts_sk_aishi')}交给他们，攒够${get.poptip('bts_glossary_jiyi_faq')}就开${get.poptip('bts_sk_letu')}、抛${get.poptip('bts_glossary_bisha_faq')}，自己手里的${get.poptip('bts_glossary_bisha_faq')}也能少花力气。`;
+    `${B('昔涟')}攒${get.poptip('bts_glossary_jiyi_faq')}给拥有可受${get.poptip('bts_sk_aishi')}影响技能的同伴铺路：把${get.poptip('bts_sk_aishi')}交给他们，攒够${get.poptip('bts_glossary_jiyi_faq')}就开${get.poptip('bts_sk_letu')}、抛${get.poptip('bts_glossary_ultimate_faq')}，自己手里的${get.poptip('bts_glossary_ultimate_faq')}也能少花力气。`;
 
 export const character = {
     bts_ch_xilian: {
@@ -18,15 +18,44 @@ export const character = {
     },
 };
 
+// 爱诗：固定受影响技能清单（裁定 D-026）。资格判定看目标是否拥有可受爱诗影响的技能，不按势力。
+export const AISHI_AFFECTED_SKILLS = [
+    'bts_sk_gongwu', // 阿格莱雅·共舞
+    'bts_sk_liwu', // 缇宝·礼物
+    'bts_sk_xuechou', // 万敌·血仇
+    'bts_sk_zhutian', // 万敌·诛天焚骨的王座
+    'bts_sk_huangwu', // 遐蝶·荒芜
+    'bts_sk_youdie', // 遐蝶·幽蝶
+    'bts_sk_quxu', // 那刻夏·驱虚
+    'bts_sk_chenhun', // 风堇·晨昏
+    'bts_sk_reqing', // 赛飞儿·热情
+    'bts_sk_fanshi', // 白厄·燔世
+    'bts_sk_haiqu', // 海瑟音·海曲
+    'bts_sk_jungong', // 刻律德菈·军功
+    'bts_sk_zhouli', // 长夜月·昼离
+    'bts_sk_pishi', // 丹恒·腾荒·辟世
+    'bts_sk_shiyue', // 昔涟·誓约
+    'bts_sk_letu', // 昔涟·乐土
+    'bts_sk_xingchen', // 开拓者·星尘
+];
+
+export function hasAishiAffectedSkill(player) {
+    return (
+        !!player &&
+        typeof player.hasSkill === 'function' &&
+        AISHI_AFFECTED_SKILLS.some((id) => player.hasSkill(id))
+    );
+}
+
 export const skill = {
-    // ── 必杀技·誓约（源 st_shiyue = SkillCard + ZeroCardViewAsSkill，L9116-9161）──
-    // 出牌阶段，弃24枚记忆（星启或已发动过则为12枚）并选择一名角色：若其为黄金裔，其获得爱诗；
+    // ── 终结技·誓约（源 st_shiyue = SkillCard + ZeroCardViewAsSkill，L9116-9161）──
+    // 出牌阶段，弃24枚记忆（星启或已发动过则为12枚）并选择一名角色：若其拥有可受爱诗影响的技能，其获得爱诗；
     // 否则其摸三张牌。首次发动后你获得乐土，并选择任意名角色获得怒气豁免；
     // 若你为星启，这些角色各执行一个额外回合。
     bts_sk_shiyue: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
-        bts_bisha_angry: false, // 资源型必杀（记忆发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryBisha 门控）
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
+        bts_ultimate_angry: false, // 资源型必杀（记忆发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryUltimate 门控）
         // audit-choosetarget: skip  —— 首次发动分支的金黄裔挠怒豁免是次级分发（0..many，依赖本分支是否首次），无法上提；0下限为合法「不豁免」
         enable: 'phaseUse',
         filter(event, player) {
@@ -51,18 +80,19 @@ export const skill = {
                 player.countMark('bts_mk_shiyue_used')
                     ? 12
                     : 24;
-            player.removeMark('bts_mk_jiyi', need); // 源 L9126：LoseOther(player, "@jiyi", n)
-            // 源 L9127-9138：黄金裔 → 获得爱诗；否则摸三张牌
-            if (target.group === 'huangjinyi')
-                await target.addSkill('bts_sk_aishi');
+            lib.bts.api.removeMark(player, 'bts_mk_jiyi', need); // 源 L9126：LoseOther(player, "@jiyi", n)
+            // 授予条件按可受爱诗影响的技能判定（裁定 D-026），不按势力；否则摸三张牌
+            // 爱诗是可见技能：授予走 addSkills（changeSkills 事件族，日志/弹窗/监听一致）
+            if (hasAishiAffectedSkill(target)) await target.addSkills('bts_sk_aishi');
             else await target.draw(player, 3); // 源 L9136：targets[1]:drawCards(3)
             // 源 L9139-9147：首次发动 → 获得乐土并选择怒气豁免角色
             if (!player.countMark('bts_mk_shiyue_used')) {
-                player.addMark('bts_mk_shiyue_used', 1);
+                lib.bts.api.addMark(player, 'bts_mk_shiyue_used', 1);
                 // 源 L9142：acquireSkill(player, "st_letu")
                 // 子技能（牌堆引擎/使出）随父显式挂载，保证 mark 展示与 enable 按钮（group 只挂 trigger）
+                // 内部子技能，不触发 changeSkills 事件
                 await player.addSkill(['bts_sk_letu', 'bts_sk_letu_pile', 'bts_sk_letu_use']);
-                player.addMark('bts_mk_letu_active', 1);
+                lib.bts.api.addMark(player, 'bts_mk_letu_active', 1);
                 // 源 L9140：setPlayerMark(player, "st_zhongyuan", 0) —— 誓约获得的乐土为永久
                 // （清除"众愿"临时乐土标记，避免被下个自己回合结束回收）
                 player.setStorage('bts_mk_zhongyuan_used', false, true);
@@ -77,16 +107,16 @@ export const skill = {
                     .forResult();
                 for (const target of result.targets || []) {
                     // 源 L9099-9103：目标获得怒气豁免，星启时执行额外回合
-                    target.addMark('bts_mk_extra_max', 1);
+                    lib.bts.api.addMark(target, 'bts_mk_extra_max', 1);
                     if (lib.bts.api.god(player)) lib.bts.api.extraTurn(target, 'bts_extra_turn');
                 }
                 // 源 L9094-9097：自己也获得怒气豁免，星启时执行额外回合
-                player.addMark('bts_mk_extra_max', 1);
+                lib.bts.api.addMark(player, 'bts_mk_extra_max', 1);
                 if (lib.bts.api.god(player)) lib.bts.api.extraTurn(player, 'bts_extra_turn');
             }
         },
         ai: {
-            // AI 口径：记忆满12/24换「黄金裔友方得爱诗（永久『诗歌』加成，未持有者优先）／
+            // AI 口径：记忆满12/24换「拥有可受爱诗影响技能的友方得爱诗（永久『诗歌』加成，未持有者优先）／
             // 其他友方摸3」；无友方可喂则不喂敌（目标价值经态度加权排除敌方）。首次发动另
             // 附乐土+怒气豁免礼包，星启再加额外回合（源 max_shiyue StarRail-ai.lua L1517-1550 估值9）
             order(item, player) {
@@ -101,7 +131,7 @@ export const skill = {
                     (t) =>
                         t !== player &&
                         t.isAlive() &&
-                        t.group === 'huangjinyi' &&
+                        hasAishiAffectedSkill(t) &&
                         get.attitude(player, t) > 0 &&
                         !t.hasSkill('bts_sk_aishi'),
                 );
@@ -120,9 +150,9 @@ export const skill = {
                 return Math.min(9, value);
             },
             result: {
-                // 目标获益：黄金裔得爱诗（未持有更高）；其他摸3；敌方获益由态度加权排除
+                // 目标获益：有受影响技能者得爱诗（未持有更高）；其他摸3；敌方获益由态度加权排除
                 target: (player, target) =>
-                    target.group === 'huangjinyi'
+                    hasAishiAffectedSkill(target)
                         ? target.hasSkill('bts_sk_aishi')
                             ? 0.5
                             : 3
@@ -142,7 +172,7 @@ export const skill = {
         },
         async content(event, trigger, player) {
             // 源 L9170-9175：决斗+3，杀+1，gainMark("@jiyi", n)（trigger=useCard 事件）
-            player.addMark('bts_mk_jiyi', trigger.card.name === 'juedou' ? 3 : 1);
+            lib.bts.api.addMark(player, 'bts_mk_jiyi', trigger.card.name === 'juedou' ? 3 : 1);
         },
     },
 
@@ -209,16 +239,18 @@ export const skill = {
             if (event.cost_data?.strip) {
                 // 源 L9187-9189：临时乐土于下个自己回合结束回收（移除技能并清标记）
                 player.setStorage('bts_mk_zhongyuan_used', false, true);
+                // 内部子技能，不触发 changeSkills 事件
                 await player.removeSkill(['bts_sk_letu', 'bts_sk_letu_pile', 'bts_sk_letu_use']);
                 return;
             }
             // 源 L9196-9198：弃【杀】后得3记忆并重获乐土（临时，下个自己回合结束回收）
             if (event.cards) await player.discard(event.cards); // 源：弃【杀】移入 content 结算
-            player.addMark('bts_mk_jiyi', 3);
+            lib.bts.api.addMark(player, 'bts_mk_jiyi', 3);
             if (!player.hasSkill('bts_sk_letu'))
+                // 内部子技能，不触发 changeSkills 事件
                 await player.addSkill(['bts_sk_letu', 'bts_sk_letu_pile', 'bts_sk_letu_use']);
             player.setStorage('bts_mk_zhongyuan_used', true, true);
-            player.addMark('bts_mk_letu_active', 1);
+            lib.bts.api.addMark(player, 'bts_mk_letu_active', 1);
         },
         ai: { result: { player: 1 } },
         subSkill: {
@@ -239,7 +271,7 @@ export const skill = {
                 },
                 async content(event, trigger, player) {
                     // 源 L9193：p:gainMark("@jiyi") —— 他人回合结束得1记忆
-                    player.addMark('bts_mk_jiyi', 1);
+                    lib.bts.api.addMark(player, 'bts_mk_jiyi', 1);
                 },
             },
         },
@@ -284,7 +316,7 @@ export const skill = {
                     if (triggername === 'phaseUseBegin')
                         return player.getExpansions('bts_letu').length > 0;
                     // 源 #st_letu L9573-9579：can_trigger = 伤害来源 hasSkill("st_aishi")
-                    //（player＝Damage 事件焦点＝伤害来源）。定夺（C-02）：由「技能持有者查爱诗」
+                    //（player＝Damage 事件焦点＝伤害来源）。裁定 D-026：由「技能持有者查爱诗」
                     // 改为「伤害来源查爱诗」（对齐源）。
                     return (
                         event.num > 0 &&
@@ -305,7 +337,7 @@ export const skill = {
                     next.gaintag.add('bts_letu');
                     await next;
                     // 源 L9215：GetXiLian(p) 时 p:gainMark("@jiyi") —— 获得1枚记忆（『誓约』之诗）
-                    player.addMark('bts_mk_jiyi', 1);
+                    lib.bts.api.addMark(player, 'bts_mk_jiyi', 1);
                 },
                 onremove(player) {
                     const cards = player.getExpansions('bts_letu');
@@ -369,12 +401,7 @@ export const skill = {
             order(item, player) {
                 if (player.countCards('h', 'sha') < 2) return -1;
                 if (
-                    !game.hasPlayer(
-                        (t) =>
-                            t.isAlive() &&
-                            t !== player &&
-                            get.attitude(player, t) < 0,
-                    )
+                    !lib.bts.aiHelpers.hasEnemy(player)
                 )
                     return -1;
                 return 6;
@@ -383,14 +410,21 @@ export const skill = {
         },
     },
 
-    // ── 关联技·爱诗（源 st_aishi = 空触发技（纯标记），L9235-9241；由誓约授予黄金裔）──
+    // ── 关联技·爱诗（源 st_aishi = 空触发技（纯标记），L9235-9241；由誓约授予可受影响的技能持有者）──
     // 纯标记技能（参照无名杀国战"五虎将大旗"wuhujiangdaqi 范式：nopop+mark，自身无效果，
-    // 被各黄金裔技能经 hasSkill('bts_sk_aishi') 检测后在各自内部结算"诗歌"加成）；
+    // 被受影响技能经 hasSkill('bts_sk_aishi') 检测后在各自内部结算"诗歌"加成）；
+    // 资格判定按固定受影响技能清单（util.affectedSkills），不看势力（裁定 D-026）；
     // intro 列出全部『××』之诗（对应 animal.lua L13739 现役版，按无名杀实际实现标注）。
     bts_sk_aishi: {
         charlotte: true,
         nopop: true,
         mark: true,
+        // D-026 现行契约入口（受影响技能清单/资格判定固定在此，供规则与回归使用）；
+        // 不得作为跨文件调用面新增消费者，跨角色仍走 hasSkill('bts_sk_aishi') 显式判定。
+        util: {
+            affectedSkills: AISHI_AFFECTED_SKILLS,
+            eligible: hasAishiAffectedSkill,
+        },
         intro: {
             name: '爱诗',
             content:
@@ -408,7 +442,7 @@ export const skill = {
                 '<div class="skill">【岁月】</div><div class="skillinfo">长夜月发动「昼离」后获得1枚忆质标记</div>' +
                 '<div class="skill">【大地】</div><div class="skillinfo">丹恒·腾荒「辟世」额外附加1层护盾</div>' +
                 '<div class="skill">【誓约】</div><div class="skillinfo">昔涟将牌称为「乐土」置于武将牌上后，获得1枚记忆标记</div>' +
-                '<div class="skill">【开拓】</div><div class="skillinfo">开拓者发动「星尘」后回复1点怒气且下次使用【决斗】结算完毕后昔涟视为对相同角色使用【决斗】（无名杀未实现）</div>' +
+                '<div class="skill">【开拓】</div><div class="skillinfo">开拓者发动「星尘」后回复1点怒气且下次使用【决斗】结算完毕后昔涟视为对相同角色使用【决斗】</div>' +
                 '</div>',
         },
     },
@@ -438,9 +472,10 @@ export const translate = {
     'bts_ch_xilian_skin53': '皮肤53',
     bts_mk_shiyue_used: '誓约已用',
     bts_ch_xilian: '昔涟',
-    bts_sk_shiyue: '誓约',
-    bts_sk_shiyue_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以弃24枚${get.poptip('bts_glossary_jiyi_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}或已发动过此技能则改为12枚）并选择一名角色：若其为黄金裔，`
-        + `其获得${get.poptip('bts_sk_aishi')}；否则其摸三张牌。首次发动后你获得${get.poptip('bts_sk_letu')}，选择任意名角色使其下次发动${get.poptip('bts_glossary_bisha_faq')}无视${get.poptip('bts_glossary_nuqi_faq')}代价；`
+    bts_sk_shiyue: '诗的「◦」誓约的「∞」',
+    bts_sk_shiyue_ab: '誓约',
+    bts_sk_shiyue_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以弃24枚${get.poptip('bts_glossary_jiyi_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}或已发动过此技能则改为12枚）并选择一名角色：若其拥有可受${get.poptip('bts_sk_aishi')}影响的技能，`
+        + `其获得${get.poptip('bts_sk_aishi')}；否则其摸三张牌。首次发动后你获得${get.poptip('bts_sk_letu')}，选择任意名角色使其下次发动${get.poptip('bts_glossary_ultimate_faq')}无视${get.poptip('bts_glossary_nuqi_faq')}代价；`
         + `若你为${get.poptip('bts_glossary_xingqi_faq')}，这些角色各执行一个额外回合。`,
     bts_sk_zhuiyi: '追忆',
     bts_sk_zhuiyi_info: `锁定技，当你使用【杀】或【决斗】后，获得1枚${get.poptip('bts_glossary_jiyi_faq')}；【决斗】改为3枚。`,
@@ -452,7 +487,7 @@ export const translate = {
         + `此${get.poptip('bts_sk_letu')}牌于你的下个出牌阶段开始时置入弃牌堆。`,
     bts_sk_letu_use: '乐土',
     bts_sk_aishi: '爱诗',
-    bts_sk_aishi_info: `昔涟授予黄金裔的标记。拥有${get.poptip('bts_sk_aishi')}时，各黄金裔技能获得额外的"诗歌"效果（见各技能详情）。`,
+    bts_sk_aishi_info: `昔涟授予拥有可受${get.poptip('bts_sk_aishi')}影响技能角色的标记。拥有${get.poptip('bts_sk_aishi')}时，对应技能获得额外的"诗歌"效果（见各技能详情）。`,
     bts_mk_jiyi: '记忆',
     bts_mk_letu_active: '乐土状态',
 
@@ -486,14 +521,14 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_shiyue_info: `${get.poptip('bts_glossary_bisha_faq')}；-24枚${get.poptip('bts_glossary_jiyi_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}或已发动过则为12枚）选择一名角色：若其为黄金裔，`
-        + `其获得${get.poptip('bts_sk_aishi')}，否则+3牌；首次发动后你获得${get.poptip('bts_sk_letu')}，并令任意名角色下次发动${get.poptip('bts_glossary_bisha_faq')}无视${get.poptip('bts_glossary_nuqi_faq')}代价（若你为${get.poptip('bts_glossary_xingqi_faq')}，`
+    bts_sk_shiyue_info: `${get.poptip('bts_glossary_ultimate_faq')}；-24枚${get.poptip('bts_glossary_jiyi_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}或已发动过则为12枚）选择一名角色：若其拥有可受${get.poptip('bts_sk_aishi')}影响的技能，`
+        + `其获得${get.poptip('bts_sk_aishi')}，否则+3牌；首次发动后你获得${get.poptip('bts_sk_letu')}，并令任意名角色下次发动${get.poptip('bts_glossary_ultimate_faq')}无视${get.poptip('bts_glossary_nuqi_faq')}代价（若你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `这些角色各执行一个额外回合）`,
     bts_sk_zhuiyi_info: `锁；使用杀+1${get.poptip('bts_glossary_jiyi_faq')}，使用决斗改为3枚`,
     bts_sk_zhongyuan_info: `其他角色的回合结束时，其可以令你+1${get.poptip('bts_glossary_jiyi_faq')}；你的回合结束时，若你没有${get.poptip('bts_sk_letu')}，可-1杀+3${get.poptip('bts_glossary_jiyi_faq')}，`
         + `于下个回合结束前拥有${get.poptip('bts_sk_letu')}`,
     bts_sk_letu_info: `手牌杀当决斗使用；有${get.poptip('bts_sk_aishi')}时，任意角色造成伤害后，你将牌堆顶一张牌称为${get.poptip('bts_sk_letu')}（可当手牌）并+1${get.poptip('bts_glossary_jiyi_faq')}`,
-    bts_sk_aishi_info: '标记；给黄金裔的"诗歌"加成（见技能详情）',
+    bts_sk_aishi_info: '标记；授予拥有可受其影响技能的角色，提供对应"诗歌"加成（见技能详情）',
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

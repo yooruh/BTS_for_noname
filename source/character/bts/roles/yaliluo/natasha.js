@@ -1,8 +1,8 @@
-// 娜塔莎（源 animal.lua L3433-3500）—— 新生必杀技群体回复、生机锁定强化回复、救护弃杀给治愈。
+// 娜塔莎（源 animal.lua L3433-3500）—— 新生终结技群体回复、生机锁定强化回复、救护弃杀给治愈。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '物理·丰饶·地火首领'; // 属性·命途
 export const intro =
-    `${B('娜塔莎')}是治疗核心：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_xinsheng'))}群体回复，${B(get.poptip('bts_sk_shengji'))}助体力≤1的角色多回血，${B(get.poptip('bts_sk_jiuhu'))}受伤后弃【杀】给${get.poptip('bts_glossary_bless_zhiyu_faq')}。` +
+    `${B('娜塔莎')}是治疗核心：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_xinsheng'))}群体回复，${B(get.poptip('bts_sk_shengji'))}助体力≤1的角色多回血，${B(get.poptip('bts_sk_jiuhu'))}受伤后弃【杀】给${get.poptip('bts_glossary_bless_zhiyu_faq')}。` +
     `<li>${get.poptip('bts_glossary_xingqi_faq')}时${get.poptip('bts_sk_xinsheng')}还给目标附加${get.poptip('bts_glossary_bless_zhiyu_faq')}`;
 
 export const character = {
@@ -15,12 +15,12 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·新生（源 st_xinsheng = SkillCard + ZeroCardViewAsSkill，L3434-3461）──
+    // ── 终结技·新生（源 st_xinsheng = SkillCard + ZeroCardViewAsSkill，L3434-3461）──
     // 出牌阶段，失3怒气并选择至少一名其他角色，你与这些角色各回复1点体力；
     // 若你为星启，这些角色各附加1层治愈祝福。
     bts_sk_xinsheng: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L3459）：怒气≥3
@@ -40,7 +40,7 @@ export const skill = {
             // 源 L3442-3444：目标各回复1点
             for (const target of event.targets || []) await target.recover(player, 1);
             // 源 L3445-3449：星启时目标各附加1层治愈祝福
-            // 平衡改动（定夺）：出牌阶段叠1层会被当回合结束阶段自然衰减抹掉 → 改2层（源为1）。
+            // 平衡改动（D-031）：出牌阶段叠1层会被当回合结束阶段自然衰减抹掉 → 改2层（源为1）。
             if (lib.bts.api.god(player)) {
                 for (const target of event.targets || [])
                     await lib.bts.api.addBless(target, 'zhiyu', 2, player);
@@ -90,6 +90,7 @@ export const skill = {
     // ── 锁定技·生机（源 st_shengji = TriggerSkill Compulsory PreHpRecover，L3463-3479）──
     // 当你令一名体力值不大于1的角色回复体力时，其回复量+1。
     bts_sk_shengji: {
+        bts_zhiyu_bonus: true,
         trigger: { source: 'recoverBegin' },
         forced: true,
         filter(event, player) {
@@ -172,8 +173,9 @@ export const translate = {
     // 可选皮肤显示名（皮肤N；scripts/migrate.mjs --skins 维护，图经 image/skin 目录扫描发现）。
     'bts_ch_natasha_skin1': '皮肤1',
     bts_ch_natasha: '娜塔莎',
-    bts_sk_xinsheng: '新生',
-    bts_sk_xinsheng_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_xinsheng: '新生之礼',
+    bts_sk_xinsheng_ab: '新生',
+    bts_sk_xinsheng_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `你与这些角色各回复1点体力，若你为${get.poptip('bts_glossary_xingqi_faq')}，这些角色各附加2层${get.poptip('bts_glossary_bless_zhiyu_faq')}。`,
     bts_sk_shengji: '生机',
     bts_sk_shengji_info: '锁定技，当你令一名体力值不大于1的角色回复体力时，其回复量+1。',
@@ -190,7 +192,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xinsheng_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}与至少1名其他角色各+1体力（${get.poptip('bts_glossary_xingqi_faq')}则目标各+2${get.poptip('bts_glossary_bless_zhiyu_faq')}）`,
+    bts_sk_xinsheng_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}与至少1名其他角色各+1体力（${get.poptip('bts_glossary_xingqi_faq')}则目标各+2${get.poptip('bts_glossary_bless_zhiyu_faq')}）`,
     bts_sk_shengji_info: '锁；你令体力≤1的角色回复体力时，回复量+1',
     bts_sk_jiuhu_info: `角色受伤后，-1杀令其+1${get.poptip('bts_glossary_bless_zhiyu_faq')}`,
 };

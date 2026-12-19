@@ -1,11 +1,16 @@
 // 遐蝶（源 animal.lua L7701-7860）—— 新蕊召唤死龙的忆灵组合模板。
-// 技能：亡哮（必杀技·弃7新蕊召唤死龙）、荒芜（他人扣血得新蕊）、幽蝶（用杀后群自损）、
+// 技能：亡哮（终结技·弃7新蕊召唤死龙）、荒芜（他人扣血得新蕊）、幽蝶（用杀后群自损）、
 //       死龙：焰息（自伤2+暗伤）、晦翼（死龙承伤等量失生命）、荫蔽（代受致死伤害）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'huangjinyi';
 export const title = '量子·记忆·死荫的侍女'; // 属性·命途
 export const intro =
     `${B('遐蝶')}用${get.poptip('bts_glossary_xinrui_faq')}召${get.poptip('bts_ch_silong')}，组合形态里替自己扛伤，再甩${get.poptip('bts_glossary_nature_dark_dmg_faq')}伤害。`;
+
+// 荒芜的新蕊上限：源 GetXiLian 拥有爱诗时 7→14（D-026 显式跨角色判定唯一入口）。
+export function xinruiCap(player) {
+    return player.hasSkill('bts_sk_aishi') ? 14 : 7;
+}
 
 export const character = {
     bts_ch_xiadie: {
@@ -48,13 +53,14 @@ export const characterSubstitute = {
 };
 
 export const skill = {
-    // ── 必杀技·亡哮（源 st_wangxiao = SkillCard + ZeroCardViewAsSkill，L7702-7722）──
+    // ── 终结技·亡哮（源 st_wangxiao = SkillCard + ZeroCardViewAsSkill，L7702-7722）──
     // 出牌阶段，若新蕊≥7且无死龙，弃7枚新蕊召唤死龙；若你为星启，此回合结束执行额外回合。
     bts_sk_wangxiao: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
-        bts_bisha_angry: false, // 资源型必杀（新蕊发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryBisha 门控）
-        // 召唤忆灵的技能均为 unique:true（定夺）
+        bts_nature_player: { mark: 'bts_mk_xinrui', above: 4 },
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
+        bts_ultimate_angry: false, // 资源型必杀（新蕊发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryUltimate 门控）
+        // 召唤忆灵的技能均为 unique:true（实现约定：防被复制或随技能检索异常）
         unique: true,
         enable: 'phaseUse',
         filter(event, player) {
@@ -66,7 +72,7 @@ export const skill = {
         },
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_wangxiao');
-            player.removeMark('bts_mk_xinrui', 7); // 源 L7706：LoseOther(player, "@xinrui", 7)
+            lib.bts.api.removeMark(player, 'bts_mk_xinrui', 7); // 源 L7706：LoseOther(player, "@xinrui", 7)
             await lib.bts.api.addPet(player, 'silong'); // 源 L7707：AddPet(player, "silong")
             // 源 L7708-7710：星启时 addPlayerMark "extra_turn" —— 额外回合
             if (lib.bts.api.god(player)) lib.bts.api.extraTurn(player, 'bts_extra_turn');
@@ -99,7 +105,7 @@ export const skill = {
         trigger: { global: ['damageEnd', 'loseHpEnd'] },
         filter(event, player) {
             // 源 L7735-7741：扣减量>0、无死龙、新蕊未满（源 n=7，爱诗『生死』诗时 n=14）
-            const n = player.hasSkill('bts_sk_aishi') ? 14 : 7;
+            const n = xinruiCap(player);
             return (
                 !lib.bts.api.getPet(player, 'silong') &&
                 player.countMark('bts_mk_xinrui') < n &&
@@ -110,7 +116,7 @@ export const skill = {
         async cost(event, trigger, player) {
             // cost 型触发技：引擎不询顶层 check，发动与否由此处内联 ai 定
             // amount 为 content 同款纯计算（源 L7740-7742，prompt 需要）
-            const n = player.hasSkill('bts_sk_aishi') ? 14 : 7;
+            const n = xinruiCap(player);
             const amount = Math.min(
                 lib.bts.api.getLostHp(trigger),
                 n - player.countMark('bts_mk_xinrui'),
@@ -126,12 +132,12 @@ export const skill = {
         },
         async content(event, trigger, player) {
             // 源 L7740-7742：n=7（GetXiLian 爱诗时 n=14）；p:gainMark("@xinrui", min(x, n-当前))
-            const n = player.hasSkill('bts_sk_aishi') ? 14 : 7;
+            const n = xinruiCap(player);
             const amount = Math.min(
                 lib.bts.api.getLostHp(trigger),
                 n - player.countMark('bts_mk_xinrui'),
             );
-            player.addMark('bts_mk_xinrui', amount);
+            lib.bts.api.addMark(player, 'bts_mk_xinrui', amount);
         },
     },
 
@@ -147,7 +153,7 @@ export const skill = {
             );
         },
         async cost(event, trigger, player) {
-            // 目标选择（源 st_youdieCard）。定夺 C-05：维持 [1, Infinity]——源允许 0 目标（仅自损1），
+            // 目标选择（源 st_youdieCard）。历史锚点 C-05：维持 [1, Infinity]——源允许 0 目标（仅自损1），
             // 本引擎 chooseTarget 取消即同效，无需放宽。
             event.result = await player
                 .chooseTarget(
@@ -164,7 +170,7 @@ export const skill = {
                         if (
                             lib.bts.api.getPet(player, 'silong') ||
                             player.countMark('bts_mk_xinrui') >=
-                                (player.hasSkill('bts_sk_aishi') ? 14 : 7)
+                                (xinruiCap(player))
                         )
                             return 0; // 荒芜无法再吸新蕊：白扣目标体力，放弃
                         if (player.hp <= 2) return 0; // 自伤1后可能濒死（源 not isWeak）
@@ -193,7 +199,7 @@ export const skill = {
                             target.hp > 1 &&
                             !lib.bts.api.getPet(player, 'silong') &&
                             player.countMark('bts_mk_xinrui') <
-                                (player.hasSkill('bts_sk_aishi') ? 14 : 7),
+                                (xinruiCap(player)),
                     )
                     .forResult();
                 if (choice.bool) await target.loseHp();
@@ -259,8 +265,8 @@ export const skill = {
     },
 
     // ── 锁定技·晦翼（源 st_huiyi = TriggerSkill Compulsory Damaged，L7820-7826）──
-    // 源壳为空（events 声明的 Damaged 无逻辑）；死龙承伤由全局忆灵生命池结算（utils.petLifeDelta，
-    // 定夺统一）；死龙移除后回复 1 体力由本技能监听 bts_pet_remove 结算。
+    // 源壳为空（events 声明的 Damaged 无逻辑）；死龙承伤由全局忆灵生命池结算（D-008：
+    // utils.petLifeDelta 统一）；死龙移除后回复 1 体力由本技能监听 bts_pet_remove 结算。
     bts_sk_huiyi: {
         charlotte: true,
         trigger: { player: 'bts_pet_remove' },
@@ -360,8 +366,9 @@ export const translate = {
     bts_ch_xiadie: '遐蝶',
     bts_ch_silong: '死龙',
     bts_ch_xiadie_and_silong: '遐蝶&死龙',
-    bts_sk_wangxiao: '亡哮',
-    bts_sk_wangxiao_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，若你拥有至少7枚${get.poptip('bts_glossary_xinrui_faq')}且没有${get.poptip('bts_ch_silong')}，`
+    bts_sk_wangxiao: '亡喉怒哮，苏生之颂铃',
+    bts_sk_wangxiao_ab: '亡哮',
+    bts_sk_wangxiao_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，若你拥有至少7枚${get.poptip('bts_glossary_xinrui_faq')}且没有${get.poptip('bts_ch_silong')}，`
         + `你可以弃7枚${get.poptip('bts_glossary_xinrui_faq')}，召唤${get.poptip('bts_ch_silong')}；若你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `此回合结束时，执行一个额外的回合。`,
     bts_sk_huangwu: '荒芜',
@@ -398,7 +405,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_wangxiao_info: `${get.poptip('bts_glossary_bisha_faq')}；-7${get.poptip('bts_glossary_xinrui_faq')}召唤${get.poptip('bts_ch_silong')}，${get.poptip('bts_glossary_xingqi_faq')}时额外回合`,
+    bts_sk_wangxiao_info: `${get.poptip('bts_glossary_ultimate_faq')}；-7${get.poptip('bts_glossary_xinrui_faq')}召唤${get.poptip('bts_ch_silong')}，${get.poptip('bts_glossary_xingqi_faq')}时额外回合`,
     bts_sk_huangwu_info: `他人-体力后可令你+等量${get.poptip('bts_glossary_xinrui_faq')}（至多7，${get.poptip('bts_sk_aishi')}时14）`,
     bts_sk_youdie_info: '使用杀时，可选择任意名其他角色：你-1体力，这些角色依次可-1体力',
     bts_sk_yanxi_info: '出牌阶段，可对自己造成2点伤害，对1名其他角色造成1点量子属性伤害',

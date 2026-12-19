@@ -1,5 +1,5 @@
 // 罗刹（源 animal.lua L6442-6520）—— 归葬、白花和轮转。
-// 技能：归葬（必杀技·移除祝福/护盾+白花）、轮转（白花≥2治疗受伤者）、白花（他人受伤治疗+白花）。
+// 技能：归葬（终结技·移除祝福/护盾+白花）、轮转（白花≥2治疗受伤者）、白花（他人受伤治疗+白花）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '虚数·丰饶·金人巷商会会长'; // 属性·命途
@@ -16,12 +16,12 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·归葬（源 st_guizang = SkillCard + ZeroCardViewAsSkill，L6443-6470）──
+    // ── 终结技·归葬（源 st_guizang = SkillCard + ZeroCardViewAsSkill，L6443-6470）──
     // 出牌阶段，失5怒气，令任意名其他角色各移除1层祝福或1点护盾，你获得1枚白花；
     // 若你为星启，这些角色各附加1层诅咒。
     bts_sk_guizang: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L6468）：怒气≥5
@@ -79,7 +79,7 @@ export const skill = {
                 if (lib.bts.api.god(player)) lib.bts.api.addCurse(target, 1);
             }
             // 源 L6453：player:gainMark("@baihua")
-            player.addMark('bts_mk_baihua', 1);
+            lib.bts.api.addMark(player, 'bts_mk_baihua', 1);
         },
         ai: {
             // AI 口径：失5怒=拆敌方各1层祝福/护盾（拆友方增益为负收益，勿选）+1枚白花（2枚开轮转治疗）；
@@ -154,7 +154,7 @@ export const skill = {
                     return player.countMark('bts_mk_baihua') > 1;
                 },
                 async content(event, trigger, player) {
-                    player.removeMark('bts_mk_baihua', player.countMark('bts_mk_baihua'));
+                    lib.bts.api.removeMark(player, 'bts_mk_baihua', player.countMark('bts_mk_baihua'));
                 },
             },
         },
@@ -173,15 +173,15 @@ export const skill = {
         },
         frequent: 'check',
         filter(event, player) {
-            // 源 L6506：受伤者≠你、技能未失效（-start 为 0）。damageEnd 晚于濒死链——被此伤害打死者
+            // 源 L6506：受伤者≠你；技能失效窗口改由 bts_sk_baihua_blocker 经引擎 hasSkill/getSkills 过滤，
+            // 不在 filter 内用失效标记自判（A19）。damageEnd 晚于濒死链——被此伤害打死者
             // 此时 isAlive() 已 false 而 isDamaged() 对尸体恒真，不设门会向尸体询问并回血（非法态）；
             // isAlive 门即实现「若此伤害已使目标死亡，则无法发动」（约定见 moze.js 掠袭）。
             return (
                 event.player &&
                 event.player !== player &&
                 event.player.isAlive() &&
-                event.player.isDamaged() &&
-                !player.countMark('bts_mk_baihua-start')
+                event.player.isDamaged()
             );
         },
         async cost(event, trigger, player) {
@@ -197,8 +197,8 @@ export const skill = {
         async content(event, trigger, player) {
             // 源 L6508-6509：room:recover(player=受伤者) + p:gainMark("@baihua")
             await trigger.player.recover(player);
-            player.addMark('bts_mk_baihua', 1);
-            // 源 L6510-6511：可弃【杀】保留白花，否则打 -start 标记（下回合开始前失效）；
+            lib.bts.api.addMark(player, 'bts_mk_baihua', 1);
+            // 源 L6510-6511：可弃【杀】保留白花，否则挂封锁器（下回合开始前失效）；
             // 取消≠不发动（仍治疗）。
             const discard = await player
                 .chooseToDiscard(
@@ -206,7 +206,7 @@ export const skill = {
                     'h',
                     (card) => get.name(card) === 'sha',
                 )
-                // AI 口径：弃1【杀】保技能本回合可用；唯一【杀】且血线告急时接受暂时失效（-start）
+                // AI 口径：弃1【杀】保技能本回合可用；唯一【杀】且血线告急时接受暂时失效（skillBlocker）
                 //（源 L6510-6511）
                 .set('ai', (card) => {
                     if (!card || typeof card !== 'object') return -1; // 技能按钮候选（非牌）不选
@@ -216,9 +216,17 @@ export const skill = {
                     return 1;
                 })
                 .forResult();
-            if (!discard.bool) player.addMark('bts_mk_baihua-start', 1, false);
+            if (!discard.bool) player.addSkillBlocker('bts_sk_baihua_blocker');
         },
         ai: { result: { target: 1 } },
+    },
+
+    // 白花封锁器：弃不出【杀】时挂到罗刹，引擎 get.is.blocked 将其从 hasSkill/getSkills 与触发中排除；
+    // 由 rules/globalrules.js bts_gamerule_phase 在其下回合 phaseBeforeStart 解除（A19）。
+    bts_sk_baihua_blocker: {
+        skillBlocker(skill) {
+            return skill === 'bts_sk_baihua';
+        },
     },
 };
 
@@ -227,9 +235,6 @@ export const marks = {
         markKind: 'mark',
         glossaryId: 'bts_glossary_baihua_faq',
     },
-    // 白花·技能失效窗口（-start；由 bts_gamerule_phase 于回合开始清理）。须注册——
-    // clearSuffixMarks 会以默认 log 移除该键，未注册即触发「孩子，你的技能…」告警。
-    'bts_mk_baihua-start': { markKind: 'record' },
 };
 
 export const translate = {
@@ -242,8 +247,9 @@ export const translate = {
     'bts_ch_luocha_skin6': '皮肤6',
     'bts_ch_luocha_skin7': '皮肤7',
     bts_ch_luocha: '罗刹',
-    bts_sk_guizang: '归葬',
-    bts_sk_guizang_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_guizang: '归葬的遂愿',
+    bts_sk_guizang_ab: '归葬',
+    bts_sk_guizang_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `各移除其1层${get.poptip('bts_glossary_bless_faq')}或1点${get.poptip('bts_glossary_hudun_faq')}，你获得1枚${get.poptip('bts_glossary_baihua_faq')}；`
         + `若你为${get.poptip('bts_glossary_xingqi_faq')}，这些角色各附加1层诅咒。`,
     bts_sk_lunzhuan: '轮转',
@@ -260,11 +266,10 @@ export const translate = {
     '~bts_ch_luocha': "没能…实现啊……",
     bts_mk_baihua: '白花',
     bts_mk_baihua_info: `来源：${get.poptip('bts_sk_guizang')}、${get.poptip('bts_glossary_baihua_faq')}赋予；${get.poptip('bts_sk_lunzhuan')}：满2治疗并清空`,
-    'bts_mk_baihua-start': '白花失效',
 };
 
 export const simpleTranslate = {
-    bts_sk_guizang_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，各移除目标1层${get.poptip('bts_glossary_bless_faq')}或1点${get.poptip('bts_glossary_hudun_faq')}，`
+    bts_sk_guizang_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，各移除目标1层${get.poptip('bts_glossary_bless_faq')}或1点${get.poptip('bts_glossary_hudun_faq')}，`
         + `你+1枚${get.poptip('bts_glossary_baihua_faq')}；若你为${get.poptip('bts_glossary_xingqi_faq')}，这些角色各附加1层诅咒`,
     bts_sk_lunzhuan_info: `${get.poptip('bts_glossary_baihua_faq')}不少于2枚时，其他受伤角色造成伤害后，可令其+1体力；准备阶段开始时清空${get.poptip('bts_glossary_baihua_faq')}`,
     bts_sk_baihua_info: `其他角色受伤后，可令其+1体力并+1枚${get.poptip('bts_glossary_baihua_faq')}；然后可-1杀，否则此技能于你下回合开始前无效`,
@@ -277,6 +282,6 @@ export const glossary = [
     {
         id: 'bts_glossary_baihua_faq',
         name: '|白花|',
-        info: `罗刹专属：${get.poptip('bts_sk_guizang')}${get.poptip('bts_glossary_bisha_faq')}+1；有2枚以上时${get.poptip('bts_sk_lunzhuan')}令受伤者回复1，准备阶段清除。`,
+        info: `罗刹专属：${get.poptip('bts_sk_guizang')}${get.poptip('bts_glossary_ultimate_faq')}+1；有2枚以上时${get.poptip('bts_sk_lunzhuan')}令受伤者回复1，准备阶段清除。`,
     },
 ];

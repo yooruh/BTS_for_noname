@@ -1,5 +1,5 @@
 // 丹恒（源 animal.lua L1740-1828）—— 三技能范式模板：
-// 必杀技（零牌主动技，怒气门槛）+ 锁定触发技 + 转化技（弃杀发动）
+// 终结技（零牌主动技，怒气门槛）+ 锁定触发技 + 转化技（弃杀发动）
 // 技能命名：bts_ 前缀保留原 ID（st_/st_），便于对照 Lua 源码。
 import {
     lib,
@@ -33,10 +33,10 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·洞天（源 st_dongtian = ZeroCardViewAsSkill + SkillCard，L1744-1762）──
+    // ── 终结技·洞天（源 st_dongtian = ZeroCardViewAsSkill + SkillCard，L1744-1762）──
     bts_sk_dongtian: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // enabled_at_play：怒气≥3
@@ -235,15 +235,16 @@ export const translate = {
     'bts_ch_danheng_skin8': '皮肤8',
     'bts_ch_danheng_skin9': '皮肤9',
     bts_ch_danheng: '丹恒',
-    bts_sk_dongtian: '洞天',
-    bts_sk_dongtian_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择攻击范围内的一名角色，`
+    bts_sk_dongtian: '洞天幻化，长梦一觉',
+    bts_sk_dongtian_ab: '洞天',
+    bts_sk_dongtian_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择攻击范围内的一名角色，`
         + `对其造成1点${get.poptip('bts_glossary_bless_fatal_faq')}伤害（若其处于异常，伤害值+1），然后若其已死亡且你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `此回合结束时，你执行一个额外的回合。`,
     bts_sk_cunqiang: '寸强',
     bts_sk_cunqiang_info: `锁定技，当其他角色令你回复${get.poptip('bts_glossary_nuqi_faq')}或体力，或附加${get.poptip('bts_glossary_hudun_faq')}，或获得牌后，`
         + `若你没有${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}，你附加1层${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}。`,
     bts_sk_jiyu: '疾雨',
-    bts_sk_jiyu_info: `出牌阶段，你可以弃置一张【杀】并选择攻击范围内的一名角色，对其造成1点伤害，若如此做，当你以此法对其造成特殊伤害时，令其附加1层${get.poptip('bts_glossary_abnormal_fossilize_faq')}。`,
+    bts_sk_jiyu_info: `出牌阶段，你可以弃置一张【杀】并选择攻击范围内的一名角色，对其造成1点伤害，若如此做，当你以此法对其造成${get.poptip('bts_glossary_dmg_special_faq')}时，令其附加1层${get.poptip('bts_glossary_abnormal_fossilize_faq')}。`,
 
     '$bts_sk_dongtian1': "生死虚实，一念之间",
     '$bts_sk_dongtian2': "洞天幻化，长梦一觉…破！",
@@ -255,10 +256,10 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_dongtian_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内1名角色造成1点${get.poptip('bts_glossary_bless_fatal_faq')}伤害（目标异常则+1），`
+    bts_sk_dongtian_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内1名角色造成1点${get.poptip('bts_glossary_bless_fatal_faq')}伤害（目标异常则+1），`
         + `若击杀且${get.poptip('bts_glossary_xingqi_faq')}，回合结束后执行额外回合`,
     bts_sk_cunqiang_info: `锁；其他角色令你+${get.poptip('bts_glossary_nuqi_faq')}/体力、+${get.poptip('bts_glossary_hudun_faq')}或+牌后，若无${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}则+1层${get.poptip('bts_glossary_guantong_faq')}`,
-    bts_sk_jiyu_info: `出牌阶段，-1杀对攻击范围内1名角色造成1点伤害；若造成特殊伤害则使其+1层${get.poptip('bts_glossary_abnormal_fossilize_faq')}`,
+    bts_sk_jiyu_info: `出牌阶段，-1杀对攻击范围内1名角色造成1点伤害；若造成${get.poptip('bts_glossary_dmg_special_faq')}则使其+1层${get.poptip('bts_glossary_abnormal_fossilize_faq')}`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

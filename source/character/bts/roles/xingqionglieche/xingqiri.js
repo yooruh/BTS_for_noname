@@ -1,5 +1,5 @@
 // 星期日（源 animal.lua L5353-5444）—— 赞颂和恩赐。
-// 技能：赞颂（必杀技·致命/暴击祝福）、恩赐（弃杀跳摸牌+出牌阶段令目标额外回合）、倾诉（判定阶段看牌堆顶7张并重排）。
+// 技能：赞颂（终结技·致命/暴击祝福）、恩赐（弃杀跳摸牌+出牌阶段令目标额外回合）、倾诉（判定阶段看牌堆顶7张并重排）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xingqionglieche';
 export const title = '虚数·同谐·向星举目'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·赞颂（源 st_zansong = SkillCard + ZeroCardViewAsSkill，L5354-5382）──
+    // ── 终结技·赞颂（源 st_zansong = SkillCard + ZeroCardViewAsSkill，L5354-5382）──
     // 出牌阶段，失5怒气，令一名其他角色附加3层致命祝福；若你为星启，其额外附加3层暴击祝福。
     bts_sk_zansong: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L5380）：怒气≥5
@@ -207,6 +207,7 @@ export const skill = {
             // 无名杀额外回合在星期日回合结束后立即开始，故挂临时技于目标额外回合的
             // 准备阶段开始时授予（源 NotActive 在目标额外出牌前授予，对额外回合内表现等价）。
             target.storage.bts_sk_enci_bless_source = player.playerid;
+            // 内部子技能，不触发 changeSkills 事件
             await target.addSkill('bts_sk_enci_bless');
             // 源 L5390：addPlayerMark(target, "extra_turn") —— 目标额外回合
             lib.bts.api.extraTurn(target, 'bts_extra_turn');
@@ -235,6 +236,7 @@ export const skill = {
                     );
                     delete player.storage.bts_sk_enci_bless_source;
                     if (source) await lib.bts.api.addBless(player, 'critical', 1, source);
+                    // 内部子技能，不触发 changeSkills 事件
                     await player.removeSkill('bts_sk_enci_bless');
                 },
             },
@@ -269,8 +271,9 @@ export const translate = {
     'bts_ch_xingqiri_skin2': '皮肤2',
     'bts_ch_xingqiri_skin3': '皮肤3',
     bts_ch_xingqiri: '星期日',
-    bts_sk_zansong: '赞颂',
-    bts_sk_zansong_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，令一名其他角色回复1点${get.poptip('bts_glossary_nuqi_faq')}并附加3层${get.poptip('bts_glossary_bless_fatal_faq')}；`
+    bts_sk_zansong: '轻与伤痕的赞颂',
+    bts_sk_zansong_ab: '赞颂',
+    bts_sk_zansong_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，令一名其他角色回复1点${get.poptip('bts_glossary_nuqi_faq')}并附加3层${get.poptip('bts_glossary_bless_fatal_faq')}；`
         + `若你为${get.poptip('bts_glossary_xingqi_faq')}，其额外附加3层${get.poptip('bts_glossary_bless_critical_faq')}，`
         + `若其${get.poptip('bts_glossary_bless_critical_faq')}数大于${get.poptip('bts_glossary_bless_fatal_faq')}数，`
         + `移除差值一半的${get.poptip('bts_glossary_bless_critical_faq')}并附加等量的${get.poptip('bts_glossary_bless_fatal_faq')}。`,
@@ -290,7 +293,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zansong_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+1${get.poptip('bts_glossary_nuqi_faq')}并+3${get.poptip('bts_glossary_bless_fatal_faq')}（${get.poptip('bts_glossary_xingqi_faq')}额外+3${get.poptip('bts_glossary_bless_critical_faq')}，`
+    bts_sk_zansong_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+1${get.poptip('bts_glossary_nuqi_faq')}并+3${get.poptip('bts_glossary_bless_fatal_faq')}（${get.poptip('bts_glossary_xingqi_faq')}额外+3${get.poptip('bts_glossary_bless_critical_faq')}，`
         + `${get.poptip('bts_glossary_bless_critical_faq')}>${get.poptip('bts_glossary_bless_fatal_faq')}时差值一半折转${get.poptip('bts_glossary_bless_fatal_faq')}）`,
     bts_sk_enci_info: `摸牌阶段开始时，可跳过摸牌阶段和出牌阶段并选择1名其他角色（若其没有${get.poptip('bts_glossary_bless_fatal_faq')}，你-1杀）；此回合结束时，其+1层${get.poptip('bts_glossary_bless_critical_faq')}并执行一个额外回合，`
         + `若其拥有武将牌上没有的技能，再执行一个额外出牌阶段`,

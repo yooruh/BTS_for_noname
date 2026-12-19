@@ -1,5 +1,5 @@
 // 丹恒·饮月（源 animal.lua L6883-6984，V2.2 重做亢心）—— 濯世、龙力与亢心。
-// 技能：濯世（必杀技·摸牌+星启额外回合）、龙力（弃至多3张非装备牌多目标致命决斗）、亢心（获得诅咒摸牌）。
+// 技能：濯世（终结技·摸牌+星启额外回合）、龙力（弃至多3张非装备牌多目标致命决斗）、亢心（获得诅咒摸牌）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '虚数·毁灭·苍龙尊裔'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·濯世（源 st_zhuoshi = SkillCard + ZeroCardViewAsSkill，L6522-6545）──
+    // ── 终结技·濯世（源 st_zhuoshi = SkillCard + ZeroCardViewAsSkill，L6522-6545）──
     // 出牌阶段，失5怒气并摸三张牌；若你为星启，执行一个额外回合。
     bts_sk_zhuoshi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L6543）：怒气≥5
@@ -30,7 +30,7 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_zhuoshi');
             lib.bts.api.loseAngry(player, 5); // 源 L6526：LoseAngry(player, 5)
             // 源 L6530-6532：摸两张；星启多摸一张（=3）。源 drawCards(3) 恒摸3 的 n=2/3 为死变量
-            //（L6531 赋值未用），按源描述「摸两张、星启多摸一张」实现（定夺）
+            //（L6531 赋值未用），按源描述「摸两张、星启多摸一张」实现（历史裁定）
             await player.draw(player, lib.bts.api.god(player) ? 3 : 2);
             // 源 L6528-6531：星启时 addPlayerMark "extra_turn" —— 额外回合
             if (lib.bts.api.god(player)) lib.bts.api.extraTurn(player, 'bts_extra_turn');
@@ -54,6 +54,7 @@ export const skill = {
     // 出牌阶段，弃置至多三张非装备牌，视为对至多等量其他角色使用致命【决斗】；
     // 每弃置一张非【杀】，你附加1层诅咒并结束出牌阶段。
     bts_sk_longli: {
+        bts_nature_player: true,
         enable: 'phaseUse',
         usable: 1, // 源 enabled_at_play（L6610）：not hasUsed("#st_longli")
         filterCard(card) {
@@ -110,12 +111,7 @@ export const skill = {
                 )
                     return -1; // 无牌可弃：不可用
                 if (
-                    !game.hasPlayer(
-                        (target) =>
-                            target.isAlive() &&
-                            target !== player &&
-                            get.attitude(player, target) < 0,
-                    )
+                    !lib.bts.aiHelpers.hasEnemy(player)
                 )
                     return -1; // 无敌对目标：不拿友军决斗
                 const ammo = player.countCards('h', 'sha');
@@ -140,9 +136,9 @@ export const skill = {
 
     // ── 锁定技·亢心（源 st_kangxin = TriggerSkill Compulsory MarkChanged，L6972-6984）──
     // V2.2 由旧的「方片当红桃【杀】」整体重做为：当你移除诅咒后，摸等同于移除层数的牌。
-    //（定夺：按源翻译「移除诅咒」实现，而非代码的 mark.gain>0 附加语义。）
+    //（历史裁定：按源翻译「移除诅咒」实现，而非代码的 mark.gain>0 附加语义。）
     bts_sk_kangxin: {
-        trigger: { player: 'bts_mark_remove' },
+        trigger: { player: 'removeMark' },
         forced: true,
         filter(event) {
             // 源 L6978：mark 名含 @curse，移除时（removeMark num=移除量）触发
@@ -150,7 +146,7 @@ export const skill = {
         },
         async content(event, trigger, player) {
             // 源 L6979-6980：drawCards(mark.gain)（摸等同于本次移除的诅咒层数）。
-            // trigger=派发的 bts_mark_remove 事件（含 num/markName）；技能事件 event 无 num
+            // trigger=派发的 removeMark 事件（含 num/markName）；技能事件 event 无 num
             await player.draw(player, trigger.num);
         },
     },
@@ -158,8 +154,9 @@ export const skill = {
 
 export const translate = {
     bts_ch_danheng_yinyue: '丹恒·饮月',
-    bts_sk_zhuoshi: '濯世',
-    bts_sk_zhuoshi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并摸两张牌；若你为${get.poptip('bts_glossary_xingqi_faq')}，改为摸三张牌并执行一个额外回合。`,
+    bts_sk_zhuoshi: '苍龙傲睨，劫水濯世',
+    bts_sk_zhuoshi_ab: '濯世',
+    bts_sk_zhuoshi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并摸两张牌；若你为${get.poptip('bts_glossary_xingqi_faq')}，改为摸三张牌并执行一个额外回合。`,
     bts_sk_longli: '龙力',
     bts_sk_longli_info: `出牌阶段，你可以弃置一至三张非装备牌，视为对至多一名其他角色使用${get.poptip('bts_glossary_bless_fatal_faq')}【决斗】；若弃置两张及以上，改为对至多三名其他角色使用${get.poptip('bts_glossary_bless_fatal_faq')}虚数属性【决斗】。`
         + `每弃置一张非【杀】，你附加1层诅咒并结束出牌阶段。`,
@@ -178,7 +175,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zhuoshi_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+2牌（${get.poptip('bts_glossary_xingqi_faq')}3牌），${get.poptip('bts_glossary_xingqi_faq')}额外回合`,
+    bts_sk_zhuoshi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+2牌（${get.poptip('bts_glossary_xingqi_faq')}3牌），${get.poptip('bts_glossary_xingqi_faq')}额外回合`,
     bts_sk_longli_info: `出牌阶段，-1~3张非装备牌，视为对至多1名其他角色使用${get.poptip('bts_glossary_bless_fatal_faq')}决斗；-2张及以上则改为对至多3名使用虚数属性${get.poptip('bts_glossary_bless_fatal_faq')}决斗；每-1非杀牌，其+1层诅咒并结束出牌阶段`,
     bts_sk_kangxin_info: '移除诅咒时+等量牌',
 };

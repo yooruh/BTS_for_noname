@@ -1,10 +1,21 @@
 // 忘归人（源 animal.lua L7266-7348）—— 照世、摇风与流布。
-// 技能：照世（必杀技·失怒弃牌附炎）、摇风（他人准备阶段无狐祈时弃杀+狐祈）、流布（他人弃置空城后记牌，受伤时夺牌失体）。
+// 技能：照世（终结技·失怒弃牌附炎）、摇风（他人准备阶段无狐祈时弃杀+狐祈）、流布（他人弃置空城后记牌，受伤时夺牌失体）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '火·虚无·狐人少女'; // 属性·命途
 export const intro =
     `${B('忘归人')}用${get.poptip('bts_sk_zhaoshi')}给对手挂火、拆手牌、削${get.poptip('bts_glossary_nuqi_faq')}；${get.poptip('bts_glossary_bless_huqi_faq')}护着队友，别人一旦空手卖牌，${get.poptip('bts_sk_liubu')}还能把那张牌记下来。`;
+
+// 清理流布记录（牌 id、发起者与记录标记）；take 与 clear 共用，避免两处各写一遍。
+export function clearLiubuRecord(target) {
+    delete target.storage.bts_liubu_card;
+    delete target.storage.bts_liubu_owner;
+    lib.bts.api.removeMark(
+        target,
+        'bts_mk_liubu-clear',
+        target.countMark('bts_mk_liubu-clear'),
+    );
+}
 
 export const character = {
     bts_ch_tingyun_wangguiren: {
@@ -16,12 +27,12 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·照世（源 st_zhaoshi = SkillCard + ZeroCardViewAsSkill，L7267-7299）──
+    // ── 终结技·照世（源 st_zhaoshi = SkillCard + ZeroCardViewAsSkill，L7267-7299）──
     // 出牌阶段，失5怒气并选择至少一名其他角色：各失去1点怒气、弃置一张手牌并附加火属性；
     // 若你为星启，未被选择的其他角色各获得一个额外出牌阶段。
     bts_sk_zhaoshi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L7297）：怒气≥5
@@ -62,12 +73,7 @@ export const skill = {
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_zhaoshi'))
                     return -1;
-                const enemies = game.countPlayer(
-                    (t) =>
-                        t.isAlive() &&
-                        t !== player &&
-                        get.attitude(player, t) < 0,
-                );
+                const enemies = lib.bts.aiHelpers.enemiesOf(player).length;
                 if (!enemies) return -1; // 无敌不白清5怒
                 let val = 6; // 单敌：弃1手牌(≈1.2)+失1怒(≈0.5)
                 if (enemies >= 2) val += 1;
@@ -88,7 +94,7 @@ export const skill = {
         trigger: { global: 'phaseZhunbeiBegin' },
         logTarget: 'player',
         filter(event, player) {
-            // 源 L7305-7312：其他角色准备阶段开始且全场无狐祈祝福（定夺 E-07：按描述排除自指，
+            // 源 L7305-7312：其他角色准备阶段开始且全场无狐祈祝福（历史锚点 E-07：按描述排除自指，
             // 与禩命统一口径——源代码放开自得，但描述写「其他角色」）。
             return (
                 event.player &&
@@ -135,7 +141,7 @@ export const skill = {
     bts_sk_liubu: {
         trigger: { global: 'loseAfter' },
         filter(event, player) {
-            // 源 L7336：其他角色因弃置失去最后一张手牌；补 hs 校验（定夺 E-04）——避免空手
+            // 源 L7336：其他角色因弃置失去最后一张手牌；补 hs 校验（历史锚点 E-04）——避免空手
             // 角色仅弃装备时误触发。
             return (
                 event.type === 'discard' &&
@@ -170,12 +176,12 @@ export const skill = {
             // 记录该牌与发起者（源 L7693：st_liubu<id><cardid>-Clear 标记，无名杀以 storage 记录）
             target.storage.bts_liubu_card = card.cardid;
             target.storage.bts_liubu_owner = player.playerid;
-            target.addMark('bts_mk_liubu-clear', 1);
+            lib.bts.api.addMark(target, 'bts_mk_liubu-clear', 1);
         },
         group: ['bts_sk_liubu_take', 'bts_sk_liubu_clear'],
         subSkill: {
             take: {
-                // 定夺 E-04：按描述「其于本回合内受到伤害时」——不限定来源（源经 damage.from 匹配、
+                // 历史锚点 E-04：按描述「其于本回合内受到伤害时」——不限定来源（源经 damage.from 匹配、
                 // 实际仅你）；夺牌后失 1 体力按描述补（源代码未实现）。
                 audio: 'bts_sk_liubu',
                 trigger: { global: 'damageEnd' },
@@ -206,12 +212,7 @@ export const skill = {
                     // 源 L1278-1280：obtainCard —— 你获得该牌；然后目标失去1点体力（按描述补）
                     if (card) await player.gain(card, target, 'giveAuto');
                     await target.loseHp();
-                    delete target.storage.bts_liubu_card;
-                    delete target.storage.bts_liubu_owner;
-                    target.removeMark(
-                        'bts_mk_liubu-clear',
-                        target.countMark('bts_mk_liubu-clear'),
-                    );
+                    clearLiubuRecord(target);
                 },
             },
             clear: {
@@ -231,12 +232,7 @@ export const skill = {
                             (p) => p.countMark('bts_mk_liubu-clear') > 0,
                         ),
                     )) {
-                        delete target.storage.bts_liubu_card;
-                        delete target.storage.bts_liubu_owner;
-                        target.removeMark(
-                            'bts_mk_liubu-clear',
-                            target.countMark('bts_mk_liubu-clear'),
-                        );
+                        clearLiubuRecord(target);
                     }
                 },
             },
@@ -251,8 +247,9 @@ export const marks = {
 export const translate = {
     'bts_mk_liubu-clear': '流布标记',
     bts_ch_tingyun_wangguiren: '忘归人',
-    bts_sk_zhaoshi: '照世',
-    bts_sk_zhaoshi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_zhaoshi: '阳极照世,离火满缀',
+    bts_sk_zhaoshi_ab: '照世',
+    bts_sk_zhaoshi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `各失去1点${get.poptip('bts_glossary_nuqi_faq')}、弃置一张手牌并附加${get.poptip('bts_glossary_nature_flame_faq')}；`
         + `若你为${get.poptip('bts_glossary_xingqi_faq')}，未被选择的其他角色各获得一个额外出牌阶段。`,
     bts_sk_yaofeng: '摇风',
@@ -273,7 +270,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zhaoshi_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，令至少1名其他角色各-1${get.poptip('bts_glossary_nuqi_faq')}、-1手牌并附加炎属性；`
+    bts_sk_zhaoshi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，令至少1名其他角色各-1${get.poptip('bts_glossary_nuqi_faq')}、-1手牌并附加炎属性；`
         + `若你为${get.poptip('bts_glossary_xingqi_faq')}，未被选择的其他角色各执行一个额外出牌阶段`,
     bts_sk_yaofeng_info: `其他角色准备阶段开始时，若没有角色拥有${get.poptip('bts_glossary_bless_huqi_faq')}，你可-1杀令其+3层${get.poptip('bts_glossary_bless_huqi_faq')}`,
     bts_sk_liubu_info: '其他角色因弃置-所有手牌后，可令其+1牌并展示；其于此回合内受到伤害时，若此牌仍在其手牌区，你获得之，其-1体力',
@@ -297,7 +294,7 @@ export const buffSkills = {
                 // 不门控会弃自己手牌。
                 event.player !== player &&
                 event.num > 0 &&
-                // 源 L1162-1165：狐祈无 _common 排除，_common 属性伤害照样触发弃牌（定夺回退源版）。
+                // 源 L1162-1165：狐祈无 _common 排除，_common 属性伤害照样触发弃牌（历史裁定：回退源版）。
                 lib.bts.api.getNature(event) &&
                 event.player.countCards('h') > 0
             );

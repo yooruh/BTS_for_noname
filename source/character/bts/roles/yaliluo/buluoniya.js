@@ -1,8 +1,8 @@
-// 布洛妮娅（源 animal.lua L3962-4034）—— 行曲必杀技贯通、部署弃杀跳过出牌阶段、军势额外摸牌。
+// 布洛妮娅（源 animal.lua L3962-4034）—— 行曲终结技贯通、部署弃杀跳过出牌阶段、军势额外摸牌。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '风·同谐·大守护者继承人'; // 属性·命途
 export const intro =
-    `${B('布洛妮娅')}是${get.poptip('bts_glossary_guantong_faq')}支援：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_xingqu'))}叠加${get.poptip('bts_glossary_guantong_faq')}，${B(get.poptip('bts_sk_bushu'))}弃【杀】调整站位并跳过出牌阶段，${B(get.poptip('bts_sk_junshi'))}回合结束额外摸牌。` +
+    `${B('布洛妮娅')}是${get.poptip('bts_glossary_guantong_faq')}支援：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_xingqu'))}叠加${get.poptip('bts_glossary_guantong_faq')}，${B(get.poptip('bts_sk_bushu'))}弃【杀】调整站位并跳过出牌阶段，${B(get.poptip('bts_sk_junshi'))}回合结束额外摸牌。` +
     `<li>${get.poptip('bts_glossary_guantong_faq')}伤害无视${get.poptip('bts_glossary_hudun_faq')}`;
 
 export const character = {
@@ -15,10 +15,10 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·行曲（源 st_xingqu = ZeroCardViewAsSkill，L3963-3982）──
+    // ── 终结技·行曲（源 st_xingqu = ZeroCardViewAsSkill，L3963-3982）──
     bts_sk_xingqu: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 4);
@@ -185,8 +185,9 @@ export const translate = {
     'bts_ch_buluoniya_skin2': '皮肤2',
     'bts_ch_buluoniya_skin3': '皮肤3',
     bts_ch_buluoniya: '布洛妮娅',
-    bts_sk_xingqu: '行曲',
-    bts_sk_xingqu_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_xingqu: '贝洛伯格进行曲',
+    bts_sk_xingqu_ab: '行曲',
+    bts_sk_xingqu_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `你与这些角色各附加2层${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}。`,
     bts_sk_bushu: '部署',
     bts_sk_bushu_info: '出牌阶段开始时，你可以弃置一张【杀】并选择一名其他角色，移除其1层异常，其成为你下家，然后跳过出牌阶段。',
@@ -203,7 +204,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xingqu_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}与至少1名其他角色各+2${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}`,
+    bts_sk_xingqu_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}与至少1名其他角色各+2${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}`,
     bts_sk_bushu_info: '出牌阶段开始时，可-1杀选择1名其他角色，移除其1层异常，其成为你下家，然后你跳过出牌阶段',
     bts_sk_junshi_info: '锁；回合结束时，若你于此回合内使用过杀，你执行一个额外的摸牌阶段',
 };

@@ -36,11 +36,12 @@ export const characterSubstitute = {
 };
 
 export const skill = {
-    // 逐星（源 st_zhuxing，L9804-9824）：必杀技，失5怒气；回合结束时由「逐星·续」授予光束并额外回合。
-    // 源实现为 ChangeHero 切换成拓星者并插入额外出牌阶段后再切回；无名杀以「临时光束技能+额外回合」近似。
+    // 逐星（源 st_zhuxing，L9804-9824）：终结技，失5怒气；回合结束时由「逐星·续」授予光束并额外回合。
+    // 源实现为 ChangeHero 切换成拓星者并插入额外出牌阶段后再切回；无名杀无内联换将挂起，按现有约定
+    // 以「临时光束技能+额外回合」等效实现（引擎限制，行为等价场景覆盖）。
     bts_sk_zhuxing: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L9822）：怒气≥5
@@ -53,7 +54,7 @@ export const skill = {
             // 源 L9810-9812：ChangeHero 切拓星者（光束自然生效）+ ExtraPhase(Play) + 切回。
             // 无名杀无法内联挂起，故真实切换后插入额外出牌阶段，由 bts_sk_guangshu(back)
             // 于该阶段结束后 ChangeHero 切回姬子·启行。
-            player.addMark('bts_mk_zhuxing_active', 1);
+            lib.bts.api.addMark(player, 'bts_mk_zhuxing_active', 1);
             lib.bts.api.changeHero(player, 'bts_ch_tuoxingzhe');
             lib.bts.api.extraPhase(player, 'phaseUse');
         },
@@ -113,6 +114,7 @@ export const skill = {
     // 远征（源 st_yuanzheng = SkillCard + ZeroCardViewAsSkill + TriggerSkill Limited，L9837-9873）：
     // 限定技，出牌阶段，可结束此阶段并对一名角色造成1点炎属性致命贯通伤害。
     bts_sk_yuanzheng: {
+        bts_nature_player: true,
         enable: 'phaseUse',
         limited: true,
         filter(event, player) {
@@ -149,7 +151,8 @@ export const skill = {
                     );
                 },
                 async content(event, trigger, player) {
-                    trigger.player.addSkill('bts_sk_yuanzheng_friend');
+                    // 远征·同盟是可见技能（有译名与技能说明）：授予走 addSkills（changeSkills 事件族）
+                    await trigger.player.addSkills('bts_sk_yuanzheng_friend');
                 },
             },
             // ── 同盟·远征代发（源 st_yuanzheng_friend，L9868-9908）：星穹列车势力角色可代姬子·启行发动远征；
@@ -178,7 +181,7 @@ export const skill = {
                     lib.bts.aiGuard.record(player, 'bts_sk_yuanzheng_friend');
                     const target = event.targets[0];
                     // 源 L10239-10247：逐姬子征询——每个同意的姬子各记已用并各结算一次
-                    //（定夺（B-07）：由 findPlayer 取第一个改为逐姬子征询）
+                    //（历史裁定 B-07 编号锚点：由 findPlayer 取第一个改为逐姬子征询）
                     for (const jizi of lib.bts.api.seatOrder(
                         game.filterPlayer(
                             (p) =>
@@ -220,12 +223,7 @@ export const skill = {
                         )
                             return -1;
                         if (
-                            !game.hasPlayer(
-                                (t) =>
-                                    t.isAlive() &&
-                                    t !== player &&
-                                    get.attitude(player, t) < 0,
-                            )
+                            !lib.bts.aiHelpers.hasEnemy(player)
                         )
                             return -1;
                         const hand = player.countCards('h');
@@ -234,7 +232,7 @@ export const skill = {
                     result: {
                         // 自方：回1怒气（仅拥有怒气必杀者实收，addAngry 门控）；目标：1点炎致命贯通
                         player: (player) =>
-                            lib.bts.api.hasAngryBisha(player) ? 1 : 0,
+                            lib.bts.api.hasAngryUltimate(player) ? 1 : 0,
                         target: (player, target) => {
                             if (target === player || get.attitude(player, target) >= 0)
                                 return -1;
@@ -250,12 +248,7 @@ export const skill = {
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_yuanzheng')) return -1;
                 if (
-                    !game.hasPlayer(
-                        (t) =>
-                            t.isAlive() &&
-                            t !== player &&
-                            get.attitude(player, t) < 0,
-                    )
+                    !lib.bts.aiHelpers.hasEnemy(player)
                 )
                     return -1;
                 const hand = player.countCards('h');
@@ -291,8 +284,8 @@ export const skill = {
             // 源 L9768-9770：弃目标一张牌，目标摸一张
             await player.discardPlayerCard(target, 'he', true);
             await target.draw(player, 1);
-            target.addMark('bts_mk_guangshu-play', 1); // 源 L9771：被光束弃牌过的标记
-            player.addMark('bts_mk_guangshu_count-play', 1); // 无名杀计数标记（替代 usedTimes）
+            lib.bts.api.addMark(target, 'bts_mk_guangshu-play', 1); // 源 L9771：被光束弃牌过的标记
+            lib.bts.api.addMark(player, 'bts_mk_guangshu_count-play', 1); // 无名杀计数标记（替代 usedTimes）
             if (player.countMark('bts_mk_guangshu_count-play') >= 6) {
                 // 源 L9773-9782：第六次使用时，随机对一名被弃牌过的角色造成1点伤害
                 const marked = game.filterPlayer(
@@ -352,8 +345,8 @@ export const skill = {
                     );
                 },
                 async content(event, trigger, player) {
-                    player.removeMark('bts_mk_zhuxing_active', player.countMark('bts_mk_zhuxing_active'));
-                    player.removeMark('bts_mk_guangshu_count-play', player.countMark('bts_mk_guangshu_count-play'));
+                    lib.bts.api.removeMark(player, 'bts_mk_zhuxing_active', player.countMark('bts_mk_zhuxing_active'));
+                    lib.bts.api.removeMark(player, 'bts_mk_guangshu_count-play', player.countMark('bts_mk_guangshu_count-play'));
                     if (event.triggername !== 'death' && player.isAlive())
                         lib.bts.api.changeHero(player, 'bts_ch_jizi_qixing');
                 },
@@ -381,8 +374,9 @@ export const translate = {
     'bts_mk_guangshu_count-play': '光束计数',
     bts_ch_jizi_qixing: '姬子·启行',
     bts_ch_tuoxingzhe: '拓星者',
-    bts_sk_zhuxing: '逐星',
-    bts_sk_zhuxing_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，变形为${get.poptip('bts_ch_tuoxingzhe')}并进入一个额外的出牌阶段（拥有「${get.poptip('bts_sk_guangshu')}」技能）：出牌阶段结束后变回姬子·启行。`,
+    bts_sk_zhuxing: '我们，亦是逐星的巨人',
+    bts_sk_zhuxing_ab: '逐星',
+    bts_sk_zhuxing_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，变形为${get.poptip('bts_ch_tuoxingzhe')}并进入一个额外的出牌阶段（拥有「${get.poptip('bts_sk_guangshu')}」技能）：出牌阶段结束后变回姬子·启行。`,
     bts_sk_zhuxing_xu: '逐星·续',
     bts_sk_linghang: '领航',
     bts_sk_linghang_info: `出牌阶段开始时，你可以弃置一张【杀】，若你没有${get.poptip('bts_glossary_bless_qiyu_faq')}，附加3层${get.poptip('bts_glossary_bless_qiyu_faq')}。`,
@@ -402,8 +396,8 @@ export const translate = {
     '$bts_sk_zhuxing5': "（男开拓者）化作星辰，照亮银河的长夜！",
     '$bts_sk_zhuxing6': "（三月七）化作星辰，照亮银河的长夜！",
     '$bts_sk_zhuxing7': "（丹恒）化作星辰，照亮银河的长夜！",
-    '$bts_sk_linghang1': "此行，终抵群星！",
-    '$bts_sk_linghang2': "征途，为你护航！",
+    '$bts_sk_linghang1': "征途，为你护航！",
+    '$bts_sk_linghang2': "此行，终抵群星！",
     '$bts_sk_yuanzheng1': "向着更远的远方",
     '$bts_sk_yuanzheng2': "驶向崭新的黎明！",
     '$bts_sk_yuanzheng3': "为了最初的愿望",
@@ -421,7 +415,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zhuxing_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，变形为${get.poptip('bts_ch_tuoxingzhe')}并进入一个额外的出牌阶段，该阶段结束后变回`,
+    bts_sk_zhuxing_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，变形为${get.poptip('bts_ch_tuoxingzhe')}并进入一个额外的出牌阶段，该阶段结束后变回`,
     bts_sk_linghang_info: `出牌阶段开始时，若你没有${get.poptip('bts_glossary_bless_qiyu_faq')}，可-1杀+3层${get.poptip('bts_glossary_bless_qiyu_faq')}`,
     bts_sk_yuanzheng_info: `限；出牌阶段，可结束此阶段并对一名角色造成1点炎属性${get.poptip('bts_glossary_bless_fatal_faq')}${get.poptip('bts_glossary_guantong_faq')}伤害`,
     bts_sk_guangshu_info: '出牌阶段限六次，-目标1牌，其+1牌；第六次发动时，对随机一名以此法选择过的角色造成1点炎属性伤害并结束此阶段',

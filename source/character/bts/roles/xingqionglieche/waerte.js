@@ -1,10 +1,10 @@
-// 瓦尔特（源 animal.lua L2117-2222）—— 拟洞必杀技令目标跳过回合、扭曲强弃牌、断界拼点翻面+累计层数摸牌。
+// 瓦尔特（源 animal.lua L2117-2222）—— 拟洞终结技令目标跳过回合、扭曲强弃牌、断界拼点翻面+累计层数摸牌。
 import { lib, game, ui, get, ai, _status, styleText, B, O } from '../../shared.js';import { extensionPath } from '../../../../tool/utils/paths.js';
 
 export const sort = 'xingqionglieche';
 export const title = '虚数·虚无·名的传承'; // 属性·命途
 export const intro =
-    `${B('瓦尔特')}是控制型：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_nidong'))}令一名角色跳过下个回合，你回复${get.poptip('bts_glossary_nuqi_faq')}，${B(get.poptip('bts_sk_niuqu'))}在造成伤害后强制对方弃牌，${B(get.poptip('bts_sk_duanjie'))}拼点翻面并积累「断界」，翻面后摸牌。` +
+    `${B('瓦尔特')}是控制型：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_nidong'))}令一名角色跳过下个回合，你回复${get.poptip('bts_glossary_nuqi_faq')}，${B(get.poptip('bts_sk_niuqu'))}在造成伤害后强制对方弃牌，${B(get.poptip('bts_sk_duanjie'))}拼点翻面并积累「断界」，翻面后摸牌。` +
     `<li>${get.poptip('bts_glossary_xingqi_faq')}时${get.poptip('bts_sk_nidong')}赋予「${get.poptip('bts_glossary_yishi_shunfa_faq')}」，令下次${get.poptip('bts_sk_duanjie')}立即摸一张牌`;
 
 export const character = {
@@ -17,10 +17,10 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·拟洞（源 st_nidong = ZeroCardViewAsSkill，L2118-2132）──
+    // ── 终结技·拟洞（源 st_nidong = ZeroCardViewAsSkill，L2118-2132）──
     bts_sk_nidong: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // enabled_at_play：怒气≥4
@@ -35,10 +35,10 @@ export const skill = {
             const target = event.targets[0];
             if (!target) return;
             lib.bts.api.loseAngry(player, 4); // 源 L2122
-            target.addMark('bts_mk_skip_turn', 1); // 源 L2123：跳过下个回合（由 resolver 结算）
-            player.addMark('bts_mk_skill-clear', 1); // 源 gamerule_ex L1016：本回合发动过必杀技（st_niuqu 用）
+            lib.bts.api.addMark(target, 'bts_mk_skip_turn', 1); // 源 L2123：跳过下个回合（由 resolver 结算）
+            lib.bts.api.addMark(player, 'bts_mk_skill-clear', 1); // 源 gamerule_ex L1016：本回合发动过终结技（st_niuqu 用）
             lib.bts.api.addAngry(player, 1); // 源 L2124
-            if (lib.bts.api.god(player)) player.addMark('bts_mk_skill_moment', 1); // 源 L2126：立即摸牌
+            if (lib.bts.api.god(player)) lib.bts.api.addMark(player, 'bts_mk_skill_moment', 1); // 源 L2126：立即摸牌
         },
         ai: {
             // AI 口径：4 怒→净耗 3（施放回 1 怒，源 L2124）；跳过敌方下个回合≈废其一整轮行动，
@@ -70,15 +70,14 @@ export const skill = {
 
     // ── 锁定技·扭曲（源 st_niuqu = TriggerSkill Compulsory，L2133-2151）──
     bts_sk_niuqu: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 锁定技·扭曲（非终结技：源 st_niuqu 为 CreateTriggerSkill，不作终结技标记）
         trigger: { source: 'damageEnd' }, // 源 events={sgs.Damage}，瓦尔特为伤害来源
         forced: true,
         logTarget: 'player',
         filter(event, player) {
             if (event.player === player) return false; // 仅对其他角色
             if (event.player.countCards('h') === 0) return false; // 目标非空手（源 isKongcheng）
-            // 你与其武将牌朝向不同，或你于此阶段内发动过必杀技（st_skill-clear）
+            // 你与其武将牌朝向不同，或你于此阶段内发动过终结技（st_skill-clear）
             return (
                 player.isTurnedOver() !== event.player.isTurnedOver() ||
                 player.countMark('bts_mk_skill-clear') > 0
@@ -115,7 +114,7 @@ export const skill = {
             const target = event.targets[0];
             if (!target) return;
             await player.discard(event.cards); // 源 throwCard(subcards.first())：弃置【杀】
-            // 定夺（B-06）：维持引擎拼点仅手牌。源 view_filter（L2246-2254）允许装备区
+            // 历史锚点（B-06）：维持引擎拼点仅手牌。源 view_filter（L2246-2254）允许装备区
             // 未装备的牌（如木牛流马内存牌），引擎 chooseToCompare 默认 position="h"（content.js
             // L6502-6503）仅手牌，未移植（成本高、边角）。
             const result = await player.chooseToCompare(target).forResult();
@@ -133,10 +132,10 @@ export const skill = {
             }
             // 有「立即摸牌」则摸1并移除；否则叠1层「断界」层数，翻面时一并摸牌
             if (player.countMark('bts_mk_skill_moment') > 0) {
-                player.removeMark('bts_mk_skill_moment', 1);
+                lib.bts.api.removeMark(player, 'bts_mk_skill_moment', 1);
                 await player.draw(player, 1);
             } else {
-                player.addMark('bts_sk_duanjie', 1);
+                lib.bts.api.addMark(player, 'bts_sk_duanjie', 1);
             }
         },
         group: ['bts_sk_duanjie_ritual'],
@@ -151,7 +150,7 @@ export const skill = {
                 },
                 async content(event, trigger, player) {
                     const n = player.countMark('bts_sk_duanjie');
-                    player.removeMark('bts_sk_duanjie', n);
+                    lib.bts.api.removeMark(player, 'bts_sk_duanjie', n);
                     await player.draw(player, n); // 源 L2170：翻面后摸「断界」层数张牌
                 },
             },
@@ -210,12 +209,13 @@ export const translate = {
     'bts_ch_waerte_skin7': '皮肤7',
     'bts_ch_waerte_skin8': '皮肤8',
     bts_ch_waerte: '瓦尔特',
-    bts_sk_nidong: '拟洞',
-    bts_sk_nidong_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
+    bts_sk_nidong: '拟似黑洞',
+    bts_sk_nidong_ab: '拟洞',
+    bts_sk_nidong_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
         + `其跳过下个回合，你回复1点${get.poptip('bts_glossary_nuqi_faq')}；若你为${get.poptip('bts_glossary_xingqi_faq')}，你附加1层「${get.poptip('bts_glossary_yishi_shunfa_faq')}」（可叠加）：`
         + `你下次发动${get.poptip('bts_sk_duanjie')}时立即摸一张牌，本次不积累「断界」层数。`,
     bts_sk_niuqu: '扭曲',
-    bts_sk_niuqu_info: `锁定技，当你对其他角色造成伤害后，若你与其武将牌朝向不同或你于此阶段内发动过${get.poptip('bts_glossary_bisha_faq')}，其弃置一张手牌。`,
+    bts_sk_niuqu_info: `锁定技，当你对其他角色造成伤害后，若你与其武将牌朝向不同或你于此阶段内发动过${get.poptip('bts_glossary_ultimate_faq')}，其弃置一张手牌。`,
     bts_sk_duanjie: '断界',
     bts_sk_duanjie_info: `出牌阶段，你可以弃置一张【杀】并与一名角色拼点，没赢的角色翻面。若你拥有「${get.poptip('bts_glossary_yishi_shunfa_faq')}」，移除1层并立即摸一张牌，本次不积累「断界」层数；`
         + `否则你获得1层「断界」。当你翻面后，摸等同「断界」层数的牌，然后移除全部「断界」。`,
@@ -234,9 +234,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_nidong_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色跳过下个回合，+1${get.poptip('bts_glossary_nuqi_faq')}；`
+    bts_sk_nidong_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色跳过下个回合，+1${get.poptip('bts_glossary_nuqi_faq')}；`
         + `若${get.poptip('bts_glossary_xingqi_faq')}则+1层「${get.poptip('bts_glossary_yishi_shunfa_faq')}」（下次${get.poptip('bts_sk_duanjie')}立即摸1张、不积累层数）`,
-    bts_sk_niuqu_info: `锁；你造成伤害后，若与目标朝向不同或本阶段用过${get.poptip('bts_glossary_bisha_faq')}，其-1手牌`,
+    bts_sk_niuqu_info: `锁；你造成伤害后，若与目标朝向不同或本阶段用过${get.poptip('bts_glossary_ultimate_faq')}，其-1手牌`,
     bts_sk_duanjie_info: `出牌阶段，-1杀与1名角色拼点，没赢者翻面；有「${get.poptip('bts_glossary_yishi_shunfa_faq')}」则-1层并立即摸1张（不积累层数），否则+1层「断界」；翻面后摸等量牌并清空`,
 };
 
@@ -260,7 +260,7 @@ export const buffSkills = {
             return event.player === player && player.countMark('bts_mk_skip_turn') > 0;
         },
         async content(event, trigger, player) {
-            player.removeMark('bts_mk_skip_turn', player.countMark('bts_mk_skip_turn'));
+            lib.bts.api.removeMark(player, 'bts_mk_skip_turn', player.countMark('bts_mk_skip_turn'));
             player.skip('phaseJudge');
             player.skip('phaseDraw');
             player.skip('phaseUse');

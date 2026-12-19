@@ -1,8 +1,8 @@
-// 玲可（源 animal.lua L3815-3907）—— 方案必杀技群体回复、经验锁定治愈、罐头弃杀摸牌回复。
+// 玲可（源 animal.lua L3815-3907）—— 方案终结技群体回复、经验锁定治愈、罐头弃杀摸牌回复。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '量子·丰饶·雪原探险家'; // 属性·命途
 export const intro =
-    `${B('玲可')}是后勤回复：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_fangan'))}群体回复，${B(get.poptip('bts_sk_jingyan'))}回复他人时附加${get.poptip('bts_glossary_bless_zhiyu_faq')}，${B(get.poptip('bts_sk_guantou'))}受伤时弃【杀】补给队友并让其代为承伤。` +
+    `${B('玲可')}是后勤回复：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_fangan'))}群体回复，${B(get.poptip('bts_sk_jingyan'))}回复他人时附加${get.poptip('bts_glossary_bless_zhiyu_faq')}，${B(get.poptip('bts_sk_guantou'))}受伤时弃【杀】补给队友并让其代为承伤。` +
     `<li>${get.poptip('bts_glossary_bless_zhiyu_faq')}在受伤时能提供额外回复`;
 
 export const character = {
@@ -15,10 +15,10 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·方案（源 max_fangan = SkillCard + ZeroCardViewAsSkill，L3992-4021）──
+    // ── 终结技·方案（源 max_fangan = SkillCard + ZeroCardViewAsSkill，L3992-4021）──
     bts_sk_fangan: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 3);
@@ -153,7 +153,7 @@ export const skill = {
             const guardMark = `bts_guantou_${player.playerid}`;
             lib.skill[guardMark] ??= { markKind: 'record' };
             lib.translate[guardMark] ??= '罐头庇护';
-            target.addMark(guardMark, 1);
+            lib.bts.api.addMark(target, guardMark, 1);
             target.storage[`bts_guantou_set_${player.playerid}`] =
                 game.getGlobalHistory('everything', (e) => e.name === 'phaseAfter').length;
             // 源 L4073-4086：遍历全场存活且有标记者，依次询问是否代受本次伤害
@@ -210,7 +210,7 @@ export const skill = {
                         (e) => e.name === 'phaseAfter',
                     ).length;
                     if (typeof setAt !== 'number' || turnCount < setAt + 2) return;
-                    trigger.player.removeMark(
+                    lib.bts.api.removeMark(trigger.player, 
                         mark,
                         trigger.player.countMark(mark),
                     );
@@ -229,8 +229,9 @@ export const translate = {
     // 可选皮肤显示名（皮肤N；scripts/migrate.mjs --skins 维护，图经 image/skin 目录扫描发现）。
     'bts_ch_lingke_skin1': '皮肤1',
     bts_ch_lingke: '玲可',
-    bts_sk_fangan: '方案',
-    bts_sk_fangan_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择一至两名角色，这些角色各回复1点体力并移除1层异常（由你选择移除哪种）。`,
+    bts_sk_fangan: '雪原急救方案',
+    bts_sk_fangan_ab: '方案',
+    bts_sk_fangan_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择一至两名角色，这些角色各回复1点体力并移除1层异常（由你选择移除哪种）。`,
     bts_sk_jingyan: '经验',
     bts_sk_jingyan_info: `锁定技，当你令一名不处于濒死的其他角色回复体力时，防止之，其改为附加等同于回复量的${get.poptip('bts_glossary_bless_zhiyu_faq')}。`,
     bts_sk_guantou: '罐头',
@@ -246,7 +247,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_fangan_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令1-2名角色各+1体力并移除1层异常（由你选）`,
+    bts_sk_fangan_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令1-2名角色各+1体力并移除1层异常（由你选）`,
     bts_sk_jingyan_info: `锁；你令不濒死的其他角色回复时防止之，其改+等量${get.poptip('bts_glossary_bless_zhiyu_faq')}`,
     bts_sk_guantou_info: `受伤时-1杀补给1名受伤/有${get.poptip('bts_glossary_hudun_faq')}角色；其下回合结束前可代你承伤`,
 };

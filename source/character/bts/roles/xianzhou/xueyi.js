@@ -1,5 +1,5 @@
 // 雪衣（源 animal.lua L5996-6086）—— 天罚、业报和诸恶。
-// 技能：天罚（必杀技·有元素则增伤+移除元素）、业报（他人弃手牌/得元素积累，10枚时量子杀）、诸恶（量子角色受伤弃杀补量子属性伤害）。
+// 技能：天罚（终结技·有元素则增伤+移除元素）、业报（他人弃手牌/得元素积累，10枚时量子杀）、诸恶（量子角色受伤弃杀补量子属性伤害）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '量子·毁灭·十王司判官'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·天罚（源 st_tianfa = SkillCard + ZeroCardViewAsSkill，L5997-6026）──
+    // ── 终结技·天罚（源 st_tianfa = SkillCard + ZeroCardViewAsSkill，L5997-6026）──
     // 出牌阶段，失3怒气，对攻击范围内一名其他角色造成1点伤害；若其拥有元素，改为造成3点伤害并移除其元素。
     bts_sk_tianfa: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L6024）：怒气≥3
@@ -77,6 +77,7 @@ export const skill = {
     // 其他角色弃置手牌（任意张）或获得元素后，你获得1枚业报；
     // 业报达到10枚且你曾伤害该角色时，弃10枚并视为对其使用量子【杀】。
     bts_sk_yebao: {
+        bts_nature_player: { mark: 'bts_mk_ebao', above: 5 },
         // 源 st_yebao（animal.lua L6028-6067）：CardsMoveOneTime 任意手牌因「弃置」（DISCARD）
         // 进入弃牌堆即触发（无空城要求，源描述「手牌被弃置后」亦一致），
         // 或 MarkChanged 其他角色获得元素（@n_ 前缀、gain>0）。
@@ -84,7 +85,7 @@ export const skill = {
         // 防回归：①原 filter 误写 e.markname（应为 markName）→ 元素分支永不触发；
         // ②原用空城口径（countCards('h')===0），已按原版改回任意弃手牌。
         // 触发阈值：按源描述「达到至少10枚」（定夺；源代码口径 ≥9）。
-        trigger: { global: ['discard', 'bts_mark_remove'] },
+        trigger: { global: ['discard', 'removeMark'] },
         forced: true,
         filter(event, player, triggername) {
             if (event.player === player) return false;
@@ -98,7 +99,7 @@ export const skill = {
         },
         async content(event, trigger, player) {
             // 源 L6051：p:gainMark("@ebao")
-            player.addMark('bts_mk_ebao', 1);
+            lib.bts.api.addMark(player, 'bts_mk_ebao', 1);
             const target = trigger.player;
             // 源 L6052-6058：业报≥10（按描述定夺）且曾伤害该角色 → 弃10并视为使用量子【杀】
             if (
@@ -106,7 +107,7 @@ export const skill = {
                 target?.isAlive() &&
                 player.countMark(`bts_damage_link_${target.playerid}`)
             ) {
-                player.removeMark('bts_mk_ebao', 10); // 源 L6054：loseMark("@ebao", 10)
+                lib.bts.api.removeMark(player, 'bts_mk_ebao', 10); // 源 L6054：loseMark("@ebao", 10)
                 // 源 L6056：ViewAsCardOnly "_st_yebao_dark" —— 量子【杀】
                 await player.useCard(
                     {
@@ -182,8 +183,9 @@ export const translate = {
     // 可选皮肤显示名（皮肤N；scripts/migrate.mjs --skins 维护，图经 image/skin 目录扫描发现）。
     'bts_ch_xueyi_skin1': '皮肤1',
     bts_ch_xueyi: '雪衣',
-    bts_sk_tianfa: '天罚',
-    bts_sk_tianfa_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}，对攻击范围内一名其他角色造成1点伤害；`
+    bts_sk_tianfa: '天罚贯身',
+    bts_sk_tianfa_ab: '天罚',
+    bts_sk_tianfa_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}，对攻击范围内一名其他角色造成1点伤害；`
         + `若其拥有${get.poptip('bts_glossary_yuansu_faq')}，改为造成3点伤害并移除其${get.poptip('bts_glossary_yuansu_faq')}。`,
     bts_sk_yebao: '业报',
     bts_sk_yebao_info: `锁定技，其他角色弃置手牌或失去${get.poptip('bts_glossary_yuansu_faq')}后，你获得1枚${get.poptip('bts_glossary_ebao_faq')}；达到10枚且你曾伤害该角色时，弃10枚并视为对其使用量子【杀】。`,
@@ -202,7 +204,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_tianfa_info: `${get.poptip('bts_glossary_bisha_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内一名其他角色造成1点伤害；若其拥有${get.poptip('bts_glossary_yuansu_faq')}，`
+    bts_sk_tianfa_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内一名其他角色造成1点伤害；若其拥有${get.poptip('bts_glossary_yuansu_faq')}，`
         + `改为造成3点伤害并移除其${get.poptip('bts_glossary_yuansu_faq')}`,
     bts_sk_yebao_info: `锁；其他角色弃置手牌或失去${get.poptip('bts_glossary_yuansu_faq')}后，你+1枚${get.poptip('bts_glossary_ebao_faq')}；达到10枚且你曾伤害过该角色时，-10枚并视为对其用量子杀`,
     bts_sk_zhue_info: `${get.poptip('bts_glossary_nature_dark_faq')}角色受到伤害后，可-1杀对其造成1点量子属性伤害`,

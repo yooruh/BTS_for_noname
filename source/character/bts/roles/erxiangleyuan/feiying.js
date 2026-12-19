@@ -1,5 +1,5 @@
 // 绯英（源 animal.lua L12576-12659，V2.5 新增可玩武将）—— 无赦、韶华与缭判。
-// 技能：无赦（必杀技·怒气赌失体力+星启积标记）、韶华（锁定：怒气↔欢愉祝福互通、失血≥2改为欢愉行动）、
+// 技能：无赦（终结技·怒气赌失体力+星启积标记）、韶华（锁定：怒气↔欢愉祝福互通、失血≥2改为欢愉行动）、
 // 缭判（执行欢愉行动后可弃【杀】换笑点/摸牌/欢愉祝福）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'erxiangleyuan';
@@ -18,11 +18,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·无赦（源 max_wushe = SkillCard + ZeroCardViewAsSkill，V2.5 L12577-12617）──
+    // ── 终结技·无赦（源 max_wushe = SkillCard + ZeroCardViewAsSkill，V2.5 L12577-12617）──
     // 出牌阶段，失去1点怒气，选一名其他角色：14.6%（+欢愉祝福每层10%）其失去1点体力，否则你失去1点体力；
     // 若你为星启，获得1枚无赦标记——1枚时回复2点怒气，达到4枚时弃置全部标记。
     bts_sk_wushe: {
-        bts_bisha: true, // 终结技（怒气发动 → 不设 bts_bisha_angry: false，拥有者可获怒气）
+        bts_ultimate: true, // 终结技（怒气发动 → 不设 bts_ultimate_angry: false，拥有者可获怒气）
         enable: 'phaseUse',
         usable: 1, // 源 frequency = Skill_Limited 与本技能「4枚标记循环」自相矛盾，按描述取每回合一次
         filter(event, player) {
@@ -46,10 +46,10 @@ export const skill = {
             else await player.loseHp();
             // 源 L12590-12597：星启→无赦标记，1枚回2怒，≥4枚全部弃置
             if (lib.bts.api.god(player)) {
-                player.addMark('bts_mk_wushe', 1);
+                lib.bts.api.addMark(player, 'bts_mk_wushe', 1);
                 const n = player.countMark('bts_mk_wushe');
                 if (n === 1) lib.bts.api.addAngry(player, 2);
-                else if (n >= 4) player.removeMark('bts_mk_wushe', n);
+                else if (n >= 4) lib.bts.api.removeMark(player, 'bts_mk_wushe', n);
             }
         },
         ai: {
@@ -70,7 +70,8 @@ export const skill = {
     // ③ 你将要失去的体力值大于1时，防止之并改为执行一次欢愉行动。
     // 另有规则层改写（源 GetBless L848）：你的欢愉祝福层数 = 欢愉祝福 + 致命祝福，且至少5层。
     bts_sk_shaohua: {
-        trigger: { player: ['bts_mark_remove', 'loseHpBegin'] },
+        bts_bless_view: { funny: { add: 'fatal', min: 5 } },
+        trigger: { player: ['removeMark', 'loseHpBegin'] },
         forced: true,
         filter(event, player, triggername) {
             if (triggername === 'loseHpBegin') {
@@ -132,7 +133,7 @@ export const skill = {
         },
         async content(event, trigger, player) {
             if (event.cards?.length) await player.discard(event.cards);
-            player.addMark('bts_mk_funnypoint', 10); // 源 L1357：gainMark("@funnypoint", 10)
+            lib.bts.api.addMark(player, 'bts_mk_funnypoint', 10); // 源 L1357：gainMark("@funnypoint", 10)
             await player.draw(3); // 源 L1358：drawCards(3)
             // 源译文「附加1层欢愉祝福」（源代码漏写，按描述先行补齐）
             await lib.bts.api.addBless(player, 'funny', 1, player);
@@ -151,8 +152,9 @@ export const marks = {
 
 export const translate = {
     bts_ch_feiying: '绯英',
-    bts_sk_wushe: '无赦',
-    bts_sk_wushe_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去1点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
+    bts_sk_wushe: '剑歌•神鬼无赦',
+    bts_sk_wushe_ab: '无赦',
+    bts_sk_wushe_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去1点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
         + `其以 14.6%（+${get.poptip('bts_glossary_bless_funny_faq')}每层+10%）失去1点体力，若未成功则你失去1点体力；若你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `你获得1枚${get.poptip('bts_mk_wushe')}，${get.poptip('bts_mk_wushe')}为1枚时你回复2点${get.poptip('bts_glossary_nuqi_faq')}，`
         + `不小于4枚时弃置全部${get.poptip('bts_mk_wushe')}。`,
@@ -179,7 +181,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_wushe_info: `${get.poptip('bts_glossary_bisha_faq')}；-1${get.poptip('bts_glossary_nuqi_faq')}，目标以14.6%+${get.poptip('bts_glossary_bless_funny_faq')}每层10%的概率-1体力，`
+    bts_sk_wushe_info: `${get.poptip('bts_glossary_ultimate_faq')}；-1${get.poptip('bts_glossary_nuqi_faq')}，目标以14.6%+${get.poptip('bts_glossary_bless_funny_faq')}每层10%的概率-1体力，`
         + `未成功则你-1体力；若你为${get.poptip('bts_glossary_xingqi_faq')}，+1${get.poptip('bts_mk_wushe')}（1枚时+2${get.poptip('bts_glossary_nuqi_faq')}，`
         + `≥4枚时-全部）`,
     bts_sk_shaohua_info: `锁；-${get.poptip('bts_glossary_nuqi_faq')}换等量${get.poptip('bts_glossary_bless_funny_faq')}、反之换回；${get.poptip('bts_glossary_bless_funny_faq')}层数计${get.poptip('bts_glossary_bless_fatal_faq')}且≥5；`

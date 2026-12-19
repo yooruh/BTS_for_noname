@@ -7,6 +7,7 @@ import { createRolePack } from '../../tool/pack/rolePack.js';
 import { buildDerivationRules, attachGlossaryDerivations } from '../../tool/pack/skillDerivations.js';
 import { normalizeVoiceKeys } from '../../tool/utils/audioPaths.js';
 import { buildMarkSkill } from '../../rules/markRegistry.js';
+import { MARKS_REGISTRY } from '../../generated/buffRegistry.js';
 import { buffSkills as GLOBAL_BUFFS, translate as GLOBAL_BUFFS_TRANSLATE } from '../../rules/globalBuffs.js';
 import { marks as GLOBAL_MARKS, translate as GLOBAL_MARKS_TRANSLATE } from '../../rules/globalMarks.js';
 import { translate as factionsTranslate } from './factions.js';
@@ -172,7 +173,7 @@ const GLOSSARY_TRANSLATE = Object.fromEntries(
 // 全局 buff/标记（globalBuffs.js / globalMarks.js）与角色特有条目（角色文件
 // buffSkills/marks）并列合并为 markEntries，经 buildMarkSkill 按类型烘焙
 //（image/text → markIntro，none → hiddenMark）后并入 skill 注册进 lib.skill；
-// installBuffSkillLifecycle 的 addMark→addSkill 生命周期（content.js）据此挂摘。
+// lib.bts.api.addMark/removeMark 的标记生命周期据此挂摘。
 export const buffSkills = { ...GLOBAL_BUFFS, ...roles.merge('buffSkills') };
 // 应急插入缝：临时新增 buff/标记可在此展开内联对象（带 markKind 标签），最终并入 skill。
 const markEntries = {
@@ -181,6 +182,19 @@ const markEntries = {
     ...GLOBAL_MARKS,
     ...roles.merge('marks'),
 };
+// 加载期自检：生成表必须覆盖本包本次合并的全部标记定义（防止漏跑 generate.mjs 后运行时缺键）。
+// 生成表按全包（bts+diy）汇总，其他包的键不视为错误。
+{
+    const generatedKeys = new Set(Object.values(MARKS_REGISTRY).flat());
+    const missing = Object.keys(markEntries).filter(
+        (key) => !generatedKeys.has(key),
+    );
+    if (missing.length) {
+        throw new Error(
+            `生成标记表缺少定义：${missing.join('、')}（运行 node scripts/generate.mjs --write）`,
+        );
+    }
+}
 // 标记显示名/悬浮说明的统一查表（translate[id] + translate[id+'_info']；词条名经 glossaryId）。
 const mergedTranslate = {
     ...metaTranslate,

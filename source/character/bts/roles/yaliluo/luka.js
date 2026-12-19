@@ -1,8 +1,8 @@
-// 卢卡（源 animal.lua L3754-3814）—— 制胜必杀技诅咒+制胜、四溅锁定积攒制胜、裂拳决斗追击。
+// 卢卡（源 animal.lua L3754-3814）—— 制胜终结技诅咒+制胜、四溅锁定积攒制胜、裂拳决斗追击。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '物理·虚无·铁臂'; // 属性·命途
 export const intro =
-    `${B('卢卡')}是格斗输出：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_glossary_bless_zhisheng_faq'))}附加诅咒并积攒${get.poptip('bts_glossary_bless_zhisheng_faq')}，${B(get.poptip('bts_sk_sijian'))}用杀/弃杀积攒${get.poptip('bts_glossary_bless_zhisheng_faq')}，${B(get.poptip('bts_sk_liequan'))}决斗伤害后追击。` +
+    `${B('卢卡')}是格斗输出：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_glossary_bless_zhisheng_faq'))}附加诅咒并积攒${get.poptip('bts_glossary_bless_zhisheng_faq')}，${B(get.poptip('bts_sk_sijian'))}用杀/弃杀积攒${get.poptip('bts_glossary_bless_zhisheng_faq')}，${B(get.poptip('bts_sk_liequan'))}决斗伤害后追击。` +
     `<li>${get.poptip('bts_glossary_bless_zhisheng_faq')}让你的【杀】视为【决斗】`;
 
 export const character = {
@@ -15,11 +15,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·制胜（源 st_zhisheng = SkillCard + ZeroCardViewAsSkill，L3755-3775）──
+    // ── 终结技·制胜（源 st_zhisheng = SkillCard + ZeroCardViewAsSkill，L3755-3775）──
     // 出牌阶段，失3怒气并选择一名其他角色，令其附加1层诅咒，你附加3层制胜祝福。
     bts_sk_zhisheng: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L3773）：怒气≥3
@@ -158,8 +158,9 @@ export const skill = {
 
 export const translate = {
     bts_ch_luka: '卢卡',
-    bts_sk_zhisheng: '制胜',
-    bts_sk_zhisheng_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，令其附加1层诅咒，你附加3层${get.poptip('bts_glossary_bless_zhisheng_faq')}。`,
+    bts_sk_zhisheng: '制胜一击',
+    bts_sk_zhisheng_ab: '制胜',
+    bts_sk_zhisheng_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，令其附加1层诅咒，你附加3层${get.poptip('bts_glossary_bless_zhisheng_faq')}。`,
     bts_sk_sijian: '四溅',
     bts_sk_sijian_info: `锁定技，当你使用【杀】或弃置【杀】后，你附加2层${get.poptip('bts_glossary_bless_zhisheng_faq')}。`,
     bts_sk_liequan: '裂拳',
@@ -179,7 +180,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zhisheng_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+1诅咒，你+3${get.poptip('bts_glossary_bless_zhisheng_faq')}`,
+    bts_sk_zhisheng_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+1诅咒，你+3${get.poptip('bts_glossary_bless_zhisheng_faq')}`,
     bts_sk_sijian_info: `锁；你使用或弃置杀后+2${get.poptip('bts_glossary_bless_zhisheng_faq')}`,
     bts_sk_liequan_info: '决斗造成伤害后，-1杀令目标-1体力',
 };

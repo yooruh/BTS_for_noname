@@ -1,5 +1,5 @@
 // 银狼LV999（源 animal.lua L11324-11423，V2.2 欢愉子系统）—— 无启、爆射、狼尊与顺风。
-// 技能：无启（必杀技·耗分数换额外回合）、爆射（准备弃杀换笑点）、狼尊（跳阶段换忙盒/电驰）、顺风（笑点获得转分数）。
+// 技能：无启（终结技·耗分数换额外回合）、爆射（准备弃杀换笑点）、狼尊（跳阶段换忙盒/电驰）、顺风（笑点获得转分数）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xinghelieshou';
 export const title = '虚数·欢愉·无敌玩家'; // 称号
@@ -25,13 +25,13 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·无启（源 max_wuqi = SkillCard target_fixed + ZeroCardViewAsSkill，V2.5 L12005-12035）──
+    // ── 终结技·无启（源 max_wuqi = SkillCard target_fixed + ZeroCardViewAsSkill，V2.5 L12005-12035）──
     // 出牌阶段，消耗60分数，结束出牌阶段；99.9%（+欢愉祝福×10%）改为狼尊（失去无启与爆射），
     // 此回合结束时执行一个额外回合。
     bts_sk_wuqi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
-        bts_bisha_angry: false, // 资源型必杀（分数发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryBisha 门控）
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
+        bts_ultimate_angry: false, // 资源型必杀（分数发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryUltimate 门控）
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L12023-12025）：GetOther(@fenshu, 60)
@@ -39,7 +39,7 @@ export const skill = {
         },
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_wuqi');
-            player.removeMark('bts_mk_fenshu', 60); // 源 L12009：LoseOther(@fenshu, 60)
+            lib.bts.api.removeMark(player, 'bts_mk_fenshu', 60); // 源 L12009：LoseOther(@fenshu, 60)
             // 源 L12010：Global_PlayPhaseTerminated（结束出牌阶段）
             // 修复：原 `trigger.getParent && …` 在主动技（trigger=null）读 null 属性即崩
             // （同 yuanbanlin「明心」族）；改用 _status.event 链（与 liuying 火萤同款），trigger 仅作回退。
@@ -50,14 +50,13 @@ export const skill = {
             // 立即切换意味着本回合剩余的弃牌阶段也会被狼尊跳过（源 EventPhaseChanging 同样命中），
             // V2.3 曾延后到回合末结算，现已按源改回。
             if (lib.bts.api.funnyNumber(player, 99.9)) {
-                if (player.hasSkill('bts_sk_baoshe_funny'))
-                    await player.removeSkill('bts_sk_baoshe_funny');
-                if (!player.hasSkill('bts_sk_langzun_funny'))
-                    await player.addSkill('bts_sk_langzun_funny');
                 // 源 handleAcquireDetachSkills 串里 max_wuqi 未带 "-" 属源侧笔误：狼尊超阈值时
                 // 会重新 acquire max_wuqi（L12111），说明本技能确实应被移除，且译文写明「失去无启」。
-                if (player.hasSkill('bts_sk_wuqi'))
-                    await player.removeSkill('bts_sk_wuqi');
+                const add = player.hasSkill('bts_sk_langzun_funny') ? [] : ['bts_sk_langzun_funny'];
+                const remove = [];
+                if (player.hasSkill('bts_sk_baoshe_funny')) remove.push('bts_sk_baoshe_funny');
+                if (player.hasSkill('bts_sk_wuqi')) remove.push('bts_sk_wuqi');
+                if (add.length || remove.length) await player.changeSkills(add, remove);
             }
             // 源 L12011 → gamerule NotActive：此回合结束时执行一个额外回合。insertPhase 即排队到
             // 本回合之后（无需 pending 标记，也不受技能被移除影响），故直接入队。
@@ -103,7 +102,7 @@ export const skill = {
         },
         async content(event, trigger, player) {
             if (event.cards?.length) await player.discard(event.cards); // 源 L11349：askForCard 弃杀
-            player.addMark('bts_mk_funnypoint', 5); // 源 L11351：gainMark(@funnypoint, 5)
+            lib.bts.api.addMark(player, 'bts_mk_funnypoint', 5); // 源 L11351：gainMark(@funnypoint, 5)
         },
         // 欢愉行动注册（自注册重构）：funnyAct 泛化派发的 late 阶段（欢愉祝福结算之后）
         // ——获得15枚分数（源 L11351 尾块 / 旧 if 链爆射分支）。
@@ -111,7 +110,7 @@ export const skill = {
             order: 90,
             late: true,
             async act(ctx) {
-                ctx.player.addMark('bts_mk_fenshu', 15);
+                lib.bts.api.addMark(ctx.player, 'bts_mk_fenshu', 15);
                 ctx.done = true;
             },
         },
@@ -130,33 +129,34 @@ export const skill = {
             const double =
                 !!player.storage.bts_funny_time &&
                 player.countMark('bts_mk_funnypoint') >= 40;
-            player.addMark('bts_mk_fenshu', double ? 40 : 20); // 源 L1345-1348
+            lib.bts.api.addMark(player, 'bts_mk_fenshu', double ? 40 : 20); // 源 L1345-1348
         },
     },
 
     // ── 锁定技·假局（源 #st_jiaju，效果写在 FunnyAct L1266-1269）──
     // 若你拥有欢愉升格标记，你的欢愉行动执行数值+1（结算见 utils.funnyAct）。
     bts_sk_jiaju: {
+        bts_funny_value_bonus: 1,
         silent: true,
         noHidden: true,
     },
 
     // ── 锁定技·隐藏（源 #st_yincang = TriggerSkill Compulsory CardFinished，V2.5 L12182-12195）──
-    // 当你发动必杀技后，若你拥有欢愉升格标记，获得20枚分数标记。
+    // 当你发动终结技后，若你拥有欢愉升格标记，获得20枚分数标记。
     bts_sk_yincang: {
         trigger: { player: 'useSkillAfter' },
         forced: true,
         filter(event, player) {
             // 源 V2.5 改为 CardFinished（V2.3 为 CardUsed）——无名杀以 useSkillAfter 表示「牌已用毕」，
-            // 与真珠·艺垒同口径；必杀技以 bts_bisha 标签判定（勿子串匹配）。
+            // 与真珠·艺垒同口径；终结技以 bts_ultimate 标签判定（勿子串匹配）。
             return (
                 event.player === player &&
-                lib.skill[event.skill]?.bts_bisha === true &&
+                lib.skill[event.skill]?.bts_ultimate === true &&
                 player.countMark('bts_mk_huanju_shengge-clear') > 0
             );
         },
         async content(event, trigger, player) {
-            player.addMark('bts_mk_fenshu', 20); // 源 L12190：gainMark("@fenshu", 20)
+            lib.bts.api.addMark(player, 'bts_mk_fenshu', 20); // 源 L12190：gainMark("@fenshu", 20)
         },
     },
 
@@ -168,9 +168,10 @@ export const skill = {
     bts_sk_langzun_funny: {
         // 欢愉技标签：funnyPlayer 以此判定「拥有欢愉行动」（utils.funnyPlayer）
         bts_funny_skill: true,
+        bts_funny_point_mult: 5,
         trigger: {
             player: ['phaseDrawBegin', 'phaseUseBegin', 'phaseDiscardBegin', 'loseAfter'],
-            global: 'bts_mark_remove',
+            global: 'removeMark',
         },
         forced: true,
         filter(event, player, triggername) {
@@ -183,7 +184,7 @@ export const skill = {
                     (event.cards || []).some((card) => get.name(card) === 'sha')
                 );
             }
-            if (triggername === 'bts_mark_remove') {
+            if (triggername === 'removeMark') {
                 // 源 L12133-12139 MarkChanged：失去分数且拥有欢愉升格 → 按 120 分一档扩「电池」
                 return (
                     event.player === player &&
@@ -203,7 +204,7 @@ export const skill = {
                 await lib.bts.api.manghe(player);
                 return;
             }
-            if (event.triggername === 'bts_mark_remove') {
+            if (event.triggername === 'removeMark') {
                 // 源 L12134：while ((langzun+1)*120 < 分数) → langzun+1 并追加额外摸/出/弃阶段。
                 // 本库无 extra_draw/extra_play/extra_discard 的消费方，等价写法 = 插入一个含
                 // 摸牌/出牌/弃牌三阶段的额外回合并计入狼尊数（阈值随之抬高）。
@@ -238,33 +239,34 @@ export const skill = {
                 trigger.finish();
             }
             await lib.bts.api.manghe(player);
-            player.addMark('bts_mk_dianchi', 1);
+            lib.bts.api.addMark(player, 'bts_mk_dianchi', 1);
             // 源 L12110-12119：电驰 > 8 + langzun*3 → 恢复爆射与无启、失去狼尊、清分数与电驰
             if (player.countMark('bts_mk_dianchi') > 8 + langzunCount(player) * 3) {
-                if (!player.hasSkill('bts_sk_baoshe_funny'))
-                    await player.addSkill('bts_sk_baoshe_funny');
-                if (!player.hasSkill('bts_sk_wuqi'))
-                    await player.addSkill('bts_sk_wuqi');
+                const add = [];
+                const remove = [];
+                if (!player.hasSkill('bts_sk_baoshe_funny')) add.push('bts_sk_baoshe_funny');
+                if (!player.hasSkill('bts_sk_wuqi')) add.push('bts_sk_wuqi');
+                if (player.hasSkill('bts_sk_langzun_funny')) remove.push('bts_sk_langzun_funny');
+                if (add.length || remove.length) await player.changeSkills(add, remove);
                 player.setStorage('bts_langzun', 0);
                 player.setStorage('bts_langzun_discard', 0);
-                await player.removeSkill('bts_sk_langzun_funny');
-                player.removeMark('bts_mk_fenshu', player.countMark('bts_mk_fenshu'));
-                player.removeMark('bts_mk_dianchi', player.countMark('bts_mk_dianchi'));
+                lib.bts.api.removeMark(player, 'bts_mk_fenshu', player.countMark('bts_mk_fenshu'));
+                lib.bts.api.removeMark(player, 'bts_mk_dianchi', player.countMark('bts_mk_dianchi'));
             }
         },
     },
 
     // ── 锁定技·顺风（源 st_shunfeng = TriggerSkill Compulsory MarkChanged，L11405-11423）──
     // 当一名角色获得笑点后，你获得等量分数（源代码作笑点减少方向，翻译写「获得笑点」——
-    // 同族 7 处 gain 方向与描述相反的系统性笔误，定夺按描述方向实现）。
+    // 同族 7 处 gain 方向与描述相反的系统性笔误，按描述方向实现，裁定 D-007）。
     bts_sk_shunfeng: {
-        trigger: { global: 'bts_mark_add' },
+        trigger: { global: 'addMark' },
         forced: true,
         filter(event) {
             return event.markName === 'bts_mk_funnypoint' && event.num > 0;
         },
         async content(event, trigger, player) {
-            player.addMark('bts_mk_fenshu', trigger.num);
+            lib.bts.api.addMark(player, 'bts_mk_fenshu', trigger.num);
         },
     },
 };
@@ -290,8 +292,9 @@ export const marks = {
 
 export const translate = {
     bts_ch_yinlang_lv999: '银狼LV999',
-    bts_sk_wuqi: '无启',
-    bts_sk_wuqi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以消耗60${get.poptip('bts_glossary_fenshu_faq')}，结束出牌阶段；`
+    bts_sk_wuqi: '无敌玩家，启动！',
+    bts_sk_wuqi_ab: '无启',
+    bts_sk_wuqi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以消耗60${get.poptip('bts_glossary_fenshu_faq')}，结束出牌阶段；`
         + `有 99.9%（+${get.poptip('bts_glossary_bless_funny_faq')}每层+10%）的概率失去${get.poptip('bts_sk_wuqi')}与${get.poptip('bts_sk_baoshe_funny')}并获得${get.poptip('bts_sk_langzun_funny')}。`
         + `此回合结束时，你执行一个额外回合。`,
     bts_sk_baoshe_funny: '爆射',
@@ -303,7 +306,7 @@ export const translate = {
     bts_sk_jiaju: '假局',
     bts_sk_jiaju_info: `锁定技，若你拥有${get.poptip('bts_glossary_huanju_shengge_faq')}标记，你的${get.poptip('bts_glossary_funny_act_faq')}执行数值+1。`,
     bts_sk_yincang: '隐藏',
-    bts_sk_yincang_info: `锁定技，当你发动${get.poptip('bts_glossary_bisha_faq')}后，若你拥有${get.poptip('bts_glossary_huanju_shengge_faq')}标记，你获得20枚${get.poptip('bts_glossary_fenshu_faq')}。`,
+    bts_sk_yincang_info: `锁定技，当你发动${get.poptip('bts_glossary_ultimate_faq')}后，若你拥有${get.poptip('bts_glossary_huanju_shengge_faq')}标记，你获得20枚${get.poptip('bts_glossary_fenshu_faq')}。`,
     bts_sk_langzun_funny: '狼尊',
     bts_sk_langzun_funny_info: `锁定技，${get.poptip('bts_glossary_funny_skill_faq')}，你跳过摸牌、出牌、弃牌阶段，每跳过一个阶段执行一次忙盒并获得1枚${get.poptip('bts_glossary_dianchi_faq')}；`
         + `${get.poptip('bts_glossary_dianchi_faq')}超过 8（每失去一次${get.poptip('bts_glossary_fenshu_faq')}时若余量≥120 则上限+3）时，`
@@ -321,20 +324,20 @@ export const translate = {
     '$bts_sk_wuqi2': "接下来这把——高端局！",
     '$bts_sk_baoshe_funny1': "教你两招",
     '$bts_sk_baoshe_funny2': "无限火力",
-    '$bts_sk_shunfeng1': "一波带走",
-    '$bts_sk_shunfeng2': "爽就完了",
+    '$bts_sk_baoshe_funny3': "一波带走",
+    '$bts_sk_baoshe_funny4': "爽就完了",
     '$bts_sk_langzun_funny1': "Crazy!",
     '$bts_sk_langzun_funny2': "Bravo!",
     '$bts_sk_langzun_funny3': "Amazing!",
 };
 
 export const simpleTranslate = {
-    bts_sk_wuqi_info: `${get.poptip('bts_glossary_bisha_faq')}；耗60${get.poptip('bts_glossary_fenshu_faq')}并结束出牌阶段，99.9%-${get.poptip('bts_sk_wuqi')}/${get.poptip('bts_sk_baoshe_funny')}，`
+    bts_sk_wuqi_info: `${get.poptip('bts_glossary_ultimate_faq')}；耗60${get.poptip('bts_glossary_fenshu_faq')}并结束出牌阶段，99.9%-${get.poptip('bts_sk_wuqi')}/${get.poptip('bts_sk_baoshe_funny')}，`
         + `转为${get.poptip('bts_sk_langzun_funny')}；回合结束时执行额外回合`,
     bts_sk_baoshe_funny_info: `${get.poptip('bts_glossary_funny_skill_faq')}；出牌阶段开始时可-1杀+5${get.poptip('bts_glossary_funnypoint_faq')}；欢愉行动+15${get.poptip('bts_glossary_fenshu_faq')}`,
     bts_sk_zhenju_info: `锁；执行${get.poptip('bts_glossary_funny_act_faq')}后若有${get.poptip('bts_glossary_huanju_shengge_faq')}则+20${get.poptip('bts_glossary_fenshu_faq')}（欢愉时刻且笑点≥40改+40）`,
     bts_sk_jiaju_info: `锁；有${get.poptip('bts_glossary_huanju_shengge_faq')}时，${get.poptip('bts_glossary_funny_act_faq')}数值+1`,
-    bts_sk_yincang_info: `锁；发动${get.poptip('bts_glossary_bisha_faq')}后若有${get.poptip('bts_glossary_huanju_shengge_faq')}则+20${get.poptip('bts_glossary_fenshu_faq')}`,
+    bts_sk_yincang_info: `锁；发动${get.poptip('bts_glossary_ultimate_faq')}后若有${get.poptip('bts_glossary_huanju_shengge_faq')}则+20${get.poptip('bts_glossary_fenshu_faq')}`,
     bts_sk_langzun_funny_info: `锁；${get.poptip('bts_glossary_funny_skill_faq')}；跳过摸牌、出牌、弃牌阶段，每跳过一个阶段执行一次忙盒并+1${get.poptip('bts_glossary_dianchi_faq')}；`
         + `${get.poptip('bts_glossary_dianchi_faq')}超过8（每次分数余量不少于120时上限+3）时，恢复${get.poptip('bts_sk_baoshe_funny')}与${get.poptip('bts_sk_wuqi')}、失去此技能并清空${get.poptip('bts_glossary_fenshu_faq')}与${get.poptip('bts_glossary_dianchi_faq')}（忙盒：随机+2牌、+3${get.poptip('bts_glossary_funnypoint_faq')}，`
         + `或令伤过你的角色各-1体力）`,

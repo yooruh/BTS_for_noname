@@ -1,5 +1,5 @@
 // 驭空（源 animal.lua L5784-5859）—— 贯云、天阙与七札。
-// 技能：贯云（必杀技·伤害+星启时分发致命/暴击祝福）、天阙（准备阶段弃杀+星启祝福）、七札（回合结束+赐福祝福）。
+// 技能：贯云（终结技·伤害+星启时分发致命/暴击祝福）、天阙（准备阶段弃杀+星启祝福）、七札（回合结束+赐福祝福）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '虚数·同谐·天舶司司舵'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·贯云（源 st_guanyun = SkillCard + ZeroCardViewAsSkill + buff 子技，L5785-5835）──
+    // ── 终结技·贯云（源 st_guanyun = SkillCard + ZeroCardViewAsSkill + buff 子技，L5785-5835）──
     // 出牌阶段，失3怒气，对一名其他角色造成1点伤害；若你为星启，你与任意名其他角色各附加1层致命和暴击祝福。
     bts_sk_guanyun: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         // audit-choosetarget: skip  —— 星启分支的致命/暴击祝福分配是次级 0..many（依赖本分支是否星启），无法上提；0下限为合法「不分发」
         enable: 'phaseUse',
         filter(event, player) {
@@ -37,7 +37,7 @@ export const skill = {
             const target = event.targets[0];
             lib.bts.api.loseAngry(player, 3); // 源 L5818：LoseAngry(player, 3)
             const damage = target.damage(player, 1, 'nocard'); // 源 L5819：room:damage（DamageStruct(max_guanyun)）
-            damage.reason = 'bts_sk_guanyun'; // 供星启必杀+1（isBishaReason）识别
+            damage.reason = 'bts_sk_guanyun'; // 供星启必杀+1（isUltimateReason）识别
             await damage;
             // 源 L5820-5821：星启时 askForUseCard("@@st_guanyun_buff!") 选任意名角色
             if (!lib.bts.api.god(player)) return;
@@ -55,7 +55,7 @@ export const skill = {
                 })
                 .forResult();
             // 源 L5794-5799：自己与所选角色各+1暴击、+1致命祝福
-            // 平衡改动（定夺）：出牌阶段叠1层会被当回合结束阶段自然衰减抹掉 → 改2层（源为1）。
+            // 平衡改动（D-031）：出牌阶段叠1层会被当回合结束阶段自然衰减抹掉 → 改2层（源为1）。
             await lib.bts.api.addBless(player, 'critical', 2, player);
             await lib.bts.api.addBless(player, 'fatal', 2, player);
             for (const target of result.targets || []) {
@@ -70,12 +70,7 @@ export const skill = {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_guanyun'))
                     return -1;
                 if (
-                    !game.hasPlayer(
-                        (t) =>
-                            t.isAlive() &&
-                            t !== player &&
-                            get.attitude(player, t) < 0,
-                    )
+                    !lib.bts.aiHelpers.hasEnemy(player)
                 )
                     return -1; // 无敌不发动
                 if (!lib.bts.api.god(player)) return 4; // 非星启：1伤对3怒，低优先
@@ -151,8 +146,9 @@ export const translate = {
     'bts_ch_yukong_skin1': '皮肤1',
     'bts_ch_yukong_skin2': '皮肤2',
     bts_ch_yukong: '驭空',
-    bts_sk_guanyun: '贯云',
-    bts_sk_guanyun_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}，对一名其他角色造成1点伤害；`
+    bts_sk_guanyun: '贯云饮羽',
+    bts_sk_guanyun_ab: '贯云',
+    bts_sk_guanyun_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}，对一名其他角色造成1点伤害；`
         + `若你为${get.poptip('bts_glossary_xingqi_faq')}，你与任意名其他角色各附加2层${get.poptip('bts_glossary_bless_fatal_faq')}和${get.poptip('bts_glossary_bless_critical_faq')}。`,
     bts_sk_tianque: '天阙',
     bts_sk_tianque_info: `准备阶段开始时，你可以弃置一张【杀】，获得1层${get.poptip('bts_glossary_bless_god_faq')}。`,
@@ -169,7 +165,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_guanyun_info: `${get.poptip('bts_glossary_bisha_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}对1名其他角色造成1点伤害，${get.poptip('bts_glossary_xingqi_faq')}时自身与所选角色各+2${get.poptip('bts_glossary_bless_fatal_faq')}/${get.poptip('bts_glossary_bless_critical_faq')}`,
+    bts_sk_guanyun_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}对1名其他角色造成1点伤害，${get.poptip('bts_glossary_xingqi_faq')}时自身与所选角色各+2${get.poptip('bts_glossary_bless_fatal_faq')}/${get.poptip('bts_glossary_bless_critical_faq')}`,
     bts_sk_tianque_info: `准备阶段可-1杀+1层${get.poptip('bts_glossary_xingqi_faq')}`,
     bts_sk_qizha_info: `锁；回合结束时+1${get.poptip('bts_glossary_bless_cifu_faq')}`,
 };

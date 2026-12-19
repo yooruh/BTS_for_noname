@@ -1,5 +1,5 @@
 // 砂金（源 animal.lua L4877-4982）—— 赌注与护盾。
-// 技能：勋爵（必杀技·恐惧+判定得赌注+星启全场加盾）、枪口（V2.3 名「宾果」；护盾角色受伤积赌注/异常加盾/7赌注群杀）、基石（准备阶段弃杀给自己与一名角色各加盾）。
+// 技能：勋爵（终结技·恐惧+判定得赌注+星启全场加盾）、枪口（V2.3 名「宾果」；护盾角色受伤积赌注/异常加盾/7赌注群杀）、基石（准备阶段弃杀给自己与一名角色各加盾）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'gongsi';
 export const title = '虚数·存护·囚石铸金'; // 属性·命途
@@ -16,12 +16,12 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·勋爵（源 st_xunjue = SkillCard + ZeroCardViewAsSkill，L4878-4913）──
+    // ── 终结技·勋爵（源 st_xunjue = SkillCard + ZeroCardViewAsSkill，L4878-4913）──
     // 出牌阶段，失5怒气，令攻击范围内一名有牌角色附加1层恐惧，判定并获等同点数一半（向上取整）的赌注；
     // 若你为星启，所有拥有护盾的角色各获得1点护盾。
     bts_sk_xunjue: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L4911）：怒气≥5
@@ -45,7 +45,7 @@ export const skill = {
             //（不以 || 0 伪造成 0 点）。
             const judge = await player.judge().forResult();
             if (!judge) return;
-            player.addMark('bts_mk_duzhu', Math.ceil(judge.number / 2));
+            lib.bts.api.addMark(player, 'bts_mk_duzhu', Math.ceil(judge.number / 2));
             // 源 L4895-4901：星启时所有拥有护盾的角色各+1护盾
             if (lib.bts.api.god(player))
                 for (const candidate of lib.bts.api.seatOrder(
@@ -111,14 +111,14 @@ export const skill = {
         },
         async content(event, trigger, player) {
             // 源 L4924：p:gainMark("@duzhu")
-            player.addMark('bts_mk_duzhu', 1);
+            lib.bts.api.addMark(player, 'bts_mk_duzhu', 1);
             // 源 L4925-4927：异常伤害（reason 含 "abnormal"）→ 受伤者获得等同伤害值的护盾（trigger=damageBegin2 事件）
             if (trigger.reason?.includes('abnormal'))
                 lib.bts.api.addShield(trigger.player, trigger.num, player);
             // 源 L4928-4939：赌注>6 时弃7枚，对「本次伤害来源 + 曾伤过受伤者/砂金的角色」视为使用【杀】
             // （DamageLink 记在来源上、键=被伤者，与 bts_damage_link_ 同向；原实现误打全体其他角色，已按原版收窄）
             if (player.countMark('bts_mk_duzhu') >= 7) {
-                player.removeMark('bts_mk_duzhu', 7);
+                lib.bts.api.removeMark(player, 'bts_mk_duzhu', 7);
                 const targets = [];
                 const seen = new Set();
                 if (
@@ -236,8 +236,9 @@ export const translate = {
     'bts_ch_shajin_skin8': '皮肤8',
     'bts_ch_shajin_skin9': '皮肤9',
     bts_ch_shajin: '砂金',
-    bts_sk_xunjue: '勋爵',
-    bts_sk_xunjue_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，令攻击范围内一名有牌角色附加1层${get.poptip('bts_glossary_abnormal_scary_faq')}并判定，`
+    bts_sk_xunjue: '轮盘勋爵',
+    bts_sk_xunjue_ab: '勋爵',
+    bts_sk_xunjue_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，令攻击范围内一名有牌角色附加1层${get.poptip('bts_glossary_abnormal_scary_faq')}并判定，`
         + `获得等同于判定点数一半（向上取整）的${get.poptip('bts_glossary_duzhu_faq')}标记，若你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `令所有拥有${get.poptip('bts_glossary_hudun_faq')}的角色各附加1层${get.poptip('bts_glossary_hudun_faq')}。`,
     bts_sk_qiangkou: '枪口',
@@ -258,7 +259,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xunjue_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}施加${get.poptip('bts_glossary_abnormal_scary_faq')}并判定获得${get.poptip('bts_glossary_duzhu_faq')}（${get.poptip('bts_glossary_xingqi_faq')}时全场+1${get.poptip('bts_glossary_hudun_faq')}）`,
+    bts_sk_xunjue_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}施加${get.poptip('bts_glossary_abnormal_scary_faq')}并判定获得${get.poptip('bts_glossary_duzhu_faq')}（${get.poptip('bts_glossary_xingqi_faq')}时全场+1${get.poptip('bts_glossary_hudun_faq')}）`,
     bts_sk_qiangkou_info: `锁；拥有${get.poptip('bts_glossary_hudun_faq')}的角色受到伤害时，你+1枚${get.poptip('bts_glossary_duzhu_faq')}；达到7枚时-7枚，视为对本次伤害来源和所有伤害关联角色使用杀`,
     bts_sk_jishi_info: `准备阶段可-1杀，你与1名角色各+1${get.poptip('bts_glossary_hudun_faq')}`,
 };

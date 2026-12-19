@@ -1,5 +1,5 @@
 // 吉尔伽美什（源 animal.lua L9909-10032）—— 兴致阈值与王之三技。
-// 技能：乖离（必杀技·群体虚数通常伤害）、财宝（跳过摸牌+兴致积累，觉醒技）、悦王（他人必杀后增幅）、
+// 技能：乖离（终结技·群体虚数通常伤害）、财宝（跳过摸牌+兴致积累，觉醒技）、悦王（他人必杀后增幅）、
 //       承认（摸牌阶段把兴致转为摸牌）、允许（他人回合结束获兴致）、背负（手牌【杀】当【过河拆桥】）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 import { extensionPath } from '../../../../tool/utils/paths.js';
@@ -18,11 +18,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·乖离（源 max_guaili = SkillCard + ZeroCardViewAsSkill，L9922-9945）──
+    // ── 终结技·乖离（源 max_guaili = SkillCard + ZeroCardViewAsSkill，L9922-9945）──
     // 出牌阶段，失5怒气，对任意名其他角色各造成1点虚数通常伤害。
     bts_sk_guaili: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         // 源描述（L13840）未写「每回合限一次」，仅怒气门槛（GetAngry>=5）——不加 usable:1（按原描述）
         filter(event, player) {
@@ -51,9 +51,7 @@ export const skill = {
             //（源 max_guaili，animal.lua L9922-9945）
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_guaili')) return -1;
-                const enemies = game.countPlayer(
-                    (t) => t.isAlive() && t !== player && get.attitude(player, t) < 0,
-                );
+                const enemies = lib.bts.aiHelpers.enemiesOf(player).length;
                 if (!enemies) return -1;
                 return enemies >= 2 ? 9 : 8;
             },
@@ -90,19 +88,20 @@ export const skill = {
                 .set('ai', () => get.attitude(trigger.player, player) > 0)
                 .forResult();
             if (!result.bool) return;
-            player.addMark('bts_mk_xingzhi', 1); // 源 L9942：p:gainMark("@xingzhi")
+            lib.bts.api.addMark(player, 'bts_mk_xingzhi', 1); // 源 L9942：p:gainMark("@xingzhi")
             // 源 L9943：记同意标记（动态键含同意者 playerid）→「允许」据此判定（已修正原漏打）。
             // 固定键镜像承担显示（下一行）；log=false 规避未注册键告警。动态键不能静态注册。
-            player.addMark(
+            lib.bts.api.addMark(player, 
                 `bts_mk_wanglai_chengren_${trigger.player.playerid}`,
                 1,
                 false,
             );
             // 累计承认数：挂在承认的计数子技上（计数/统计类只做角标，nopop 不进技能栏/菜单）
-            player.addMark('bts_sk_wanglai_chengren_count', 1);
+            lib.bts.api.addMark(player, 'bts_sk_wanglai_chengren_count', 1);
             if (player.countMark('bts_mk_xingzhi') < 10) return; // 源 L9945：未达10枚
             // 源 L9946-9948：达到10枚 → 取得承认/允许/背负。觉醒技用 awakenSkill 失效：财宝留在技能栏
             // （显示为已觉醒），跳过摸牌阶段与赠兴致一并停止，摸牌阶段此后由承认结算。
+            // 内部子技能，不触发 changeSkills 事件
             await player.addSkill('bts_sk_wanglai_chengren');
             await player.addSkill('bts_sk_wanglai_yunxu');
             await player.addSkill('bts_sk_wanglai_beifu');
@@ -125,7 +124,7 @@ export const skill = {
         async content(event, trigger, player) {
             // 源 L9986-9988：额定摸牌数 += 兴致，然后清空兴致（改触发事件 phaseDrawBegin2 的 num）
             trigger.num += player.countMark('bts_mk_xingzhi');
-            player.removeMark('bts_mk_xingzhi', player.countMark('bts_mk_xingzhi'));
+            lib.bts.api.removeMark(player, 'bts_mk_xingzhi', player.countMark('bts_mk_xingzhi'));
         },
         // 计数子技：累计被同意的次数（纯统计，只承担角标显示）。不写成顶层标记技能：
         // 标记生命周期会 addSkill 到玩家身上；nopop 保证不进技能栏/角色详情，sub+sourceSkill
@@ -164,7 +163,7 @@ export const skill = {
             );
         },
         async content(event, trigger, player) {
-            player.addMark('bts_mk_xingzhi', 2); // 源 L9970：p:gainMark("@xingzhi")；定夺每次+1
+            lib.bts.api.addMark(player, 'bts_mk_xingzhi', 2); // 源 L9970：p:gainMark("@xingzhi")；定夺每次+1
         },
     },
 
@@ -209,16 +208,16 @@ export const skill = {
     },
 
     // ── 触发技·悦王（源 st_yuewang = TriggerSkill Compulsory CardFinished，L10012-10031）──
-    // 锁定技，其他角色发动必杀技后，你附加1层增幅祝福。
+    // 锁定技，其他角色发动终结技后，你附加1层增幅祝福。
     bts_sk_yuewang: {
-        // 源 st_yuewang 是 Compulsory 锁定技（L10027），非必杀技——不标 bts_bisha
+        // 源 st_yuewang 是 Compulsory 锁定技（L10027），非终结技——不标 bts_ultimate
         trigger: { global: 'useSkillAfter' },
         forced: true,
         filter(event, player) {
-            // 源 L10018-10020：他人使用含 "max_" 的 SkillCard；无名杀改以 bts_bisha 标签判定。
+            // 源 L10018-10020：他人使用含 "max_" 的 SkillCard；无名杀改以 bts_ultimate 标签判定。
             return (
                 event.player !== player &&
-                lib.skill[event.skill]?.bts_bisha === true
+                lib.skill[event.skill]?.bts_ultimate === true
             );
         },
         async content(event, trigger, player) {
@@ -241,13 +240,14 @@ export const translate = {
     'bts_ch_jierjiameishi_skin2': '皮肤2',
     'bts_ch_jierjiameishi_skin3': '皮肤3',
     bts_ch_jierjiameishi: '吉尔伽美什',
-    bts_sk_guaili: '乖离',
-    bts_sk_guaili_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，对这些角色各造成1点${get.poptip('bts_glossary_nature_light_dmg_faq')}通常伤害。`,
+    bts_sk_guaili: '天地乖离•开辟之星',
+    bts_sk_guaili_ab: '乖离',
+    bts_sk_guaili_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，对这些角色各造成1点${get.poptip('bts_glossary_nature_light_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}。`,
     bts_sk_caibao: '财宝',
     bts_sk_caibao_info: `锁定技，你跳过摸牌阶段；其他角色回合结束时，其可以令你获得1枚${get.poptip('bts_glossary_xingzhi_faq')}。觉醒技，当${get.poptip('bts_glossary_xingzhi_faq')}达到10枚后觉醒：你获得${get.poptip('bts_sk_wanglai_chengren')}、${get.poptip('bts_sk_wanglai_yunxu')}和${get.poptip('bts_sk_wanglai_beifu')}，`
         + `然后本技能失效。`,
     bts_sk_yuewang: '悦王',
-    bts_sk_yuewang_info: `锁定技，其他角色发动${get.poptip('bts_glossary_bisha_faq')}后，你附加1层${get.poptip('bts_glossary_bless_zengfu_faq')}。`,
+    bts_sk_yuewang_info: `锁定技，其他角色发动${get.poptip('bts_glossary_ultimate_faq')}后，你附加1层${get.poptip('bts_glossary_bless_zengfu_faq')}。`,
     bts_sk_wanglai_chengren: '承认',
     bts_sk_wanglai_chengren_info: `锁定技，摸牌阶段，你弃置全部${get.poptip('bts_glossary_xingzhi_faq')}并多摸等量的牌。`,
     bts_sk_wanglai_yunxu: '允许',
@@ -274,10 +274,10 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_guaili_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色各造成1点虚数属性通常伤害`,
+    bts_sk_guaili_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色各造成1点虚数属性${get.poptip('bts_glossary_dmg_normal_faq')}`,
     bts_sk_caibao_info: `锁；你跳过摸牌阶段；其他角色的回合结束时，其可令你+1${get.poptip('bts_glossary_xingzhi_faq')}；觉；达到10枚后获得${get.poptip('bts_sk_wanglai_chengren')}${get.poptip('bts_sk_wanglai_yunxu')}${get.poptip('bts_sk_wanglai_beifu')}，`
         + `本技能失效`,
-    bts_sk_yuewang_info: `锁；其他角色发动${get.poptip('bts_glossary_bisha_faq')}后，你+1层${get.poptip('bts_glossary_bless_zengfu_faq')}`,
+    bts_sk_yuewang_info: `锁；其他角色发动${get.poptip('bts_glossary_ultimate_faq')}后，你+1层${get.poptip('bts_glossary_bless_zengfu_faq')}`,
 };
 
 // 默认读音有误（什→shí）：按叁岛式写「中文名 → 带声调拼音数组」覆盖。

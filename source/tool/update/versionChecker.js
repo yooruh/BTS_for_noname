@@ -45,7 +45,9 @@ class VersionChecker {
                     description: v.description || `兼容游戏版本 ${v.gameVersion}`,
                     highlights: Array.isArray(v.highlights) ? v.highlights : [],
                     compatible: utils.matchVersion(gameVersion, v.gameVersion),
-                    zip: v.zip || null
+                    zip: v.zip || null,
+                    // 整包覆盖用（PC 端）：完整安装包元数据，缺失时不展示该模式
+                    package: v.package || null
                 }));
             updateLogger.info('版本检查', `version.json 解析成功：${versions.length} 个版本，最新=${versions[0]?.extensionVersion}（分支=${versions[0]?.branch}，兼容=${versions[0]?.compatible}）` +
                 `${versions[0]?.zip ? `，zip=${versions[0].zip.filename}(${versions[0].zip.size}B md5=${versions[0].zip.md5})` : '，无 zip 元数据'}`);
@@ -56,22 +58,6 @@ class VersionChecker {
         }
     }
 
-    // 选择首个兼容当前游戏版本的版本，无兼容时取最新
-    async check(gameVersion) {
-        const versions = await this.list(gameVersion);
-        if (versions.length === 0) {
-            return { branch: this.repo.branch, compatible: true };
-        }
-        const matched = versions.find(v => v.compatible) || versions[0];
-        return {
-            extensionVersion: matched.extensionVersion,
-            gameVersion: matched.gameVersion,
-            branch: matched.branch,
-            description: matched.description,
-            compatible: matched.compatible,
-            zip: matched.zip || null
-        };
-    }
 }
 
 export { VersionChecker };

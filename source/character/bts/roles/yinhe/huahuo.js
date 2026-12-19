@@ -12,8 +12,8 @@ export const character = {
 };
 export const skill = {
     bts_sk_qianyi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         // audit-choosetarget: skip  —— 每「交给一张摸到的牌」在 content 循环内即时选一个收牌者（依赖本轮摸牌数），无法上提；每次 chooseTarget 下限1不可取消
         enable: 'phaseUse',
         filter(event, player) {
@@ -167,8 +167,9 @@ export const skill = {
 };
 export const translate = {
     bts_ch_huahuo: '花火',
-    bts_sk_qianyi: '千役',
-    bts_sk_qianyi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，摸四张牌并展示之（若你为${get.poptip('bts_glossary_xingqi_faq')}则改为五张），`
+    bts_sk_qianyi: '一人千役',
+    bts_sk_qianyi_ab: '千役',
+    bts_sk_qianyi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，摸四张牌并展示之（若你为${get.poptip('bts_glossary_xingqi_faq')}则改为五张），`
         + `然后将这些牌逐张交给任意角色（可留给自己）；这些牌在任意角色的手牌中均视为【杀】。`,
     bts_sk_guiji: '诡计',
     bts_sk_guiji_info: '锁定技，你的手牌上限+2。',
@@ -182,7 +183,7 @@ export const translate = {
     '~bts_ch_huahuo': "玩大了……",
 };
 export const simpleTranslate = {
-    bts_sk_qianyi_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+4牌展示（${get.poptip('bts_glossary_xingqi_faq')}5）并逐张分配，这些牌均视为杀`,
+    bts_sk_qianyi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+4牌展示（${get.poptip('bts_glossary_xingqi_faq')}5）并逐张分配，这些牌均视为杀`,
     bts_sk_guiji_info: '锁；手牌上限+2',
     bts_sk_youyu_info: `回合结束时可-2杀翻面，令1名其他角色+1${get.poptip('bts_glossary_bless_fatal_faq')}并执行额外回合`,
 };

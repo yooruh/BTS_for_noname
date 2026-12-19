@@ -1,5 +1,5 @@
 // 景元（源 animal.lua L6350-6441）—— 神君祝福与斩勘追击。
-// 技能：吾身（必杀技·神君祝福+光伤）、斩勘（觉醒·攻击范围覆盖全场后+怒气+神君）、震曜（伤害后弃杀+神君）、
+// 技能：吾身（终结技·神君祝福+光伤）、斩勘（觉醒·攻击范围覆盖全场后+怒气+神君）、震曜（伤害后弃杀+神君）、
 //       神君（出牌结束≥5神君连发【杀】）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
@@ -17,12 +17,13 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·吾身（源 st_wushen = SkillCard + ZeroCardViewAsSkill，L6351-6375）──
+    // ── 终结技·吾身（源 st_wushen = SkillCard + ZeroCardViewAsSkill，L6351-6375）──
     // 出牌阶段，失5怒气，获得3层神君祝福，并对至少一名攻击范围内的其他角色各造成1点虚数通常伤害
     // （星启时无距离限制）。
     bts_sk_wushen: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        bts_nature_player: { angry: 5 },
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L6373）：怒气≥5
@@ -197,9 +198,10 @@ export const marks = {
         },
         async content(event, trigger, player) {
             // 源 L6391-6394：+怒气 + acquireSkill("st_shenjun")
-            player.addMark('bts_sk_zhankan', 1);
+            lib.bts.api.addMark(player, 'bts_sk_zhankan', 1);
             lib.bts.api.addAngry(player, 3); // 源 L6393：AddAngry(p, 3)
-            await player.addSkill('bts_sk_shenjun'); // 源 L6394：acquireSkill
+            if (!player.hasSkill('bts_sk_shenjun'))
+                await player.addSkills('bts_sk_shenjun'); // 源 L6394：acquireSkill（可见技能，走 changeSkills 事件）
         },
     },
 };
@@ -218,8 +220,9 @@ export const translate = {
     'bts_ch_jingyuan_skin8': '皮肤8',
     'bts_ch_jingyuan_skin9': '皮肤9',
     bts_ch_jingyuan: '景元',
-    bts_sk_wushen: '吾身',
-    bts_sk_wushen_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，获得3层${get.poptip('bts_glossary_bless_shenjun_faq')}并对至少一名攻击范围内的其他角色各造成1点${get.poptip('bts_glossary_nature_light_dmg_faq')}通常伤害（${get.poptip('bts_glossary_xingqi_faq')}时无距离限制）。`,
+    bts_sk_wushen: '吾身光明',
+    bts_sk_wushen_ab: '吾身',
+    bts_sk_wushen_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，获得3层${get.poptip('bts_glossary_bless_shenjun_faq')}并对至少一名攻击范围内的其他角色各造成1点${get.poptip('bts_glossary_nature_light_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}（${get.poptip('bts_glossary_xingqi_faq')}时无距离限制）。`,
     bts_sk_zhankan: '斩勘',
     bts_sk_zhankan_info: `觉醒技，当你的攻击范围覆盖所有其他角色后，你获得3点${get.poptip('bts_glossary_nuqi_faq')}并获得${get.poptip('bts_glossary_bless_shenjun_faq')}。`,
     bts_sk_zhenyao: '震曜',
@@ -241,8 +244,8 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_wushen_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+3${get.poptip('bts_glossary_bless_shenjun_faq')}，`
-        + `对范围内至少1名其他角色各造成1点${get.poptip('bts_glossary_nature_light_dmg_faq')}通常伤害`,
+    bts_sk_wushen_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+3${get.poptip('bts_glossary_bless_shenjun_faq')}，`
+        + `对范围内至少1名其他角色各造成1点${get.poptip('bts_glossary_nature_light_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}`,
     bts_sk_zhenyao_info: `伤害后可-1杀+2${get.poptip('bts_glossary_bless_shenjun_faq')}`,
     bts_sk_shenjun_info: `出牌阶段结束时${get.poptip('bts_glossary_bless_shenjun_faq')}≥5可-5层：先对上一个被你伤过的角色用杀，再随机对本回合伤过的角色至多3次`,
 };

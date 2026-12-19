@@ -1,5 +1,5 @@
 // 砂金·戏浪（源 animal.lua L10233-10305）—— 量子元素与热意。
-// 技能：胜局（必杀技·附加量子+热意/契约祝福）、热砂（受伤弃杀令全场量子化）、抛注（热意≥10补手牌）。
+// 技能：胜局（终结技·附加量子+热意/契约祝福）、热砂（受伤弃杀令全场量子化）、抛注（热意≥10补手牌）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'gongsi';
 export const title = '量子·欢愉·激浪跃金'; // 属性·命途
@@ -17,11 +17,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·胜局（源 st_shengju = SkillCard + ZeroCardViewAsSkill，L10234-10258）──
+    // ── 终结技·胜局（源 st_shengju = SkillCard + ZeroCardViewAsSkill，L10234-10258）──
     // 出牌阶段，失5怒气，令任意名其他角色附加量子属性，你附加8层热意和4层契约祝福。
     bts_sk_shengju: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L10256）：怒气≥5
@@ -69,10 +69,7 @@ export const skill = {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_shengju')) return -1;
                 if (!lib.bts.api.getAngry(player, 5)) return -1; // filter 同门
                 if (
-                    !game.hasPlayer(
-                        (t) =>
-                            t.isAlive() && t !== player && get.attitude(player, t) < 0,
-                    )
+                    !lib.bts.aiHelpers.hasEnemy(player)
                 )
                     return -1; // 无敌方目标：附暗/失血循环对友方无正收益
                 let value = 6;
@@ -173,7 +170,7 @@ export const skill = {
     bts_sk_paozhu_funny: {
         // 欢愉技标签：funnyPlayer 以此判定「拥有欢愉行动」（utils.funnyPlayer）
         bts_funny_skill: true,
-        trigger: { player: 'bts_mark_add' },
+        trigger: { player: 'addMark' },
         forced: true,
         filter(event, player) {
             // 源 L10295：@bless_reyi 标记变化且热意≥10，且本技能未发动过
@@ -214,8 +211,9 @@ export const marks = {
 
 export const translate = {
     bts_ch_shajin_xilang: '砂金·戏浪',
-    bts_sk_shengju: '胜局',
-    bts_sk_shengju_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_shengju: '胜局，凌越飓浪之上',
+    bts_sk_shengju_ab: '胜局',
+    bts_sk_shengju_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `你附加8层${get.poptip('bts_glossary_bless_reyi_faq')}和4层${get.poptip('bts_glossary_bless_yingzi_faq')}，这些角色各附加${get.poptip('bts_glossary_nature_dark_faq')}，`
         + `然后各以 15.6%（+${get.poptip('bts_glossary_bless_funny_faq')}每层+10%）失去1点体力；若均成功，你移除一半${get.poptip('bts_glossary_bless_funny_faq')}并重复此流程。`,
     bts_sk_resha: '热砂',
@@ -232,16 +230,18 @@ export const translate = {
 
     '$bts_sk_shengju1': "准备好迎接大洗牌了么？",
     '$bts_sk_shengju2': "比浪潮先行一步，就能赢家通吃",
-    '$bts_sk_resha1': "小心砸盘！",
-    '$bts_sk_resha2': "硬着陆！",
+    '$bts_sk_resha1': "清凉一下。",
+    '$bts_sk_resha2': "抓住风口！",
     '$bts_sk_paozhu_funny1': "尽情享用，都算我的",
     '$bts_sk_paozhu_funny2': "这一杯，敬你们",
+    '$bts_sk_paozhu_funny3': "胜局已定，开怀畅饮吧。",
+    '$bts_sk_paozhu_funny4': "这一杯，敬你们的溃败。",
 
     '~bts_ch_shajin_xilang': "扫兴呐",
 };
 
 export const simpleTranslate = {
-    bts_sk_shengju_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各附加量子，你+8层${get.poptip('bts_glossary_bless_reyi_faq')}和4层${get.poptip('bts_glossary_bless_yingzi_faq')}；`
+    bts_sk_shengju_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各附加量子，你+8层${get.poptip('bts_glossary_bless_reyi_faq')}和4层${get.poptip('bts_glossary_bless_yingzi_faq')}；`
         + `目标各以15.6%+${get.poptip('bts_glossary_bless_funny_faq')}每层10%的概率-1体力，全部成功则移除一半${get.poptip('bts_glossary_bless_funny_faq')}并重复`,
     bts_sk_resha_info: `受到伤害时，可-1杀，令伤害来源和所有量子属性或${get.poptip('bts_glossary_abnormal_sleep_faq')}角色各附加量子，你+4层${get.poptip('bts_glossary_bless_reyi_faq')}`,
     bts_sk_paozhu_funny_info: `锁；${get.poptip('bts_glossary_funny_skill_faq')}；${get.poptip('bts_glossary_bless_reyi_faq')}≥10执行${get.poptip('bts_glossary_funny_act_faq')}：手牌补至5张；`

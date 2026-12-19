@@ -1,4 +1,4 @@
-// 克拉拉（源 animal.lua L4035-4126）—— 约定必杀技标记、复仇准备阶段追击、家人变形史瓦罗反击。
+// 克拉拉（源 animal.lua L4035-4126）—— 约定终结技标记、复仇准备阶段追击、家人变形史瓦罗反击。
 // 史瓦罗（shiwaluo）非真实变形态、仅为换肤；其「驱逐」技能应归克拉拉。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 import { extensionPath } from '../../../../tool/utils/paths.js';
@@ -6,7 +6,7 @@ import { extensionPath } from '../../../../tool/utils/paths.js';
 export const sort = 'yaliluo';
 export const title = '物理·毁灭·与机械为伴'; // 属性·命途
 export const intro =
-    `${B('克拉拉')}是反击型：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_yueding'))}积攒标记，${B(get.poptip('bts_sk_fuchou'))}准备阶段弃【杀】追击，${B(get.poptip('bts_sk_jiaren'))}受伤时召唤${get.poptip('bts_ch_shiwaluo')}反击。` +
+    `${B('克拉拉')}是反击型：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_yueding'))}积攒标记，${B(get.poptip('bts_sk_fuchou'))}准备阶段弃【杀】追击，${B(get.poptip('bts_sk_jiaren'))}受伤时召唤${get.poptip('bts_ch_shiwaluo')}反击。` +
     `<li>${get.poptip('bts_ch_shiwaluo')}形态的【杀】会附加${get.poptip('bts_glossary_abnormal_scary_faq')}`;
 
 export const character = {
@@ -24,16 +24,17 @@ export const characterSubstitute = {
 };
 
 export const skill = {
-    // ── 必杀技·约定（源 st_yueding = ZeroCardViewAsSkill target_fixed，L4036-4052）──
+    // ── 终结技·约定（源 st_yueding = ZeroCardViewAsSkill target_fixed，L4036-4052）──
     bts_sk_yueding: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 4);
         },
         async content(event, trigger, player) {
             lib.bts.api.loseAngry(player, 4);
+            // 内部子技能，不触发 changeSkills 事件
             player.addSkill("bts_sk_yueding_buff");
             player.setStorage('bts_sk_yueding_buff', lib.bts.api.god(player) ? 3 : 2);
         },
@@ -66,6 +67,7 @@ export const skill = {
                     let count = player.getStorage('bts_sk_yueding_buff', 1);
                     player.setStorage('bts_sk_yueding_buff', --count);
                     if (count <= 0) {
+                        // 内部子技能，不触发 changeSkills 事件
                         player.removeSkill("bts_sk_yueding_buff");
                     }
                 },
@@ -223,8 +225,9 @@ export const skill = {
 export const translate = {
     bts_ch_kelala: '克拉拉',
     bts_ch_shiwaluo: '史瓦罗',
-    bts_sk_yueding: '约定',
-    bts_sk_yueding_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}，之后两次使用【杀】不能被响应（若你为${get.poptip('bts_glossary_xingqi_faq')}则改为三次）`,
+    bts_sk_yueding: '是约定不是命令',
+    bts_sk_yueding_ab: '约定',
+    bts_sk_yueding_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}，之后两次使用【杀】不能被响应（若你为${get.poptip('bts_glossary_xingqi_faq')}则改为三次）`,
     bts_sk_fuchou: '复仇',
     bts_sk_fuchou_info: `准备阶段开始时，你可以弃置一张【杀】并选择至少一名其他角色，这些角色各选择一项：1.弃置一张牌；2.受到由你造成的1点伤害并移除1层${get.poptip('bts_glossary_abnormal_scary_faq')}`,
     bts_sk_jiaren: '家人',
@@ -242,7 +245,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_yueding_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}，后2次用杀不能被响应（${get.poptip('bts_glossary_xingqi_faq')}3次）`,
+    bts_sk_yueding_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}，后2次用杀不能被响应（${get.poptip('bts_glossary_xingqi_faq')}3次）`,
     bts_sk_fuchou_info: `准备阶段，-1杀令≥1名其他角色选择：①-1牌；②受1点伤害，-1${get.poptip('bts_glossary_abnormal_scary_faq')}`,
     bts_sk_jiaren_info: `锁；受伤时，对来源用杀并令其+1${get.poptip('bts_glossary_abnormal_scary_faq')}`,
     bts_sk_quzhu_info: `锁；用杀指定目标后令其+1${get.poptip('bts_glossary_abnormal_scary_faq')}`,

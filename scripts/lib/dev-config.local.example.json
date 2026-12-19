@@ -7,6 +7,7 @@
     "nonameBuild": "D:/path/to/noname-build",
     "desktopApp": "D:/path/to/noname/resources/app",
     "baseDir": "D:/path/to/电脑基座包目录",
-    "keystoreProps": "D:/path/to/apk-signing/keystore.properties"
+    "keystoreProps": "D:/path/to/apk-signing/keystore.properties",
+    "webviewApk": "D:/path/to/webview-kernel.apk"
   }
 }

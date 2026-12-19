@@ -1,5 +1,5 @@
 // 爻光（源 animal.lua L11838-11921，二相乐园·BOSS 包）—— 裳爻、光映与千光。
-// 技能：裳爻（必杀技·失5怒发动指定层数的欢愉时刻，0.0116%概率全队连发）、
+// 技能：裳爻（终结技·失5怒发动指定层数的欢愉时刻，0.0116%概率全队连发）、
 //       光映（欢愉角色用装备结算后弃【杀】为其附3层笑点祝福）、
 //       千光（锁定技·其他角色回合结束时若你失过牌，其执行你的欢愉行动并与你拼点，你没输则再行动）。
 // 笑点祝福（源 @bless_funnypoint，随本文件 buffSkills 注册）：持有者使用/弃置【杀】后获得3枚笑点。
@@ -26,12 +26,12 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·裳爻（源 max_changyao = SkillCard + ZeroCardViewAsSkill，L11839-11867）──
+    // ── 终结技·裳爻（源 max_changyao = SkillCard + ZeroCardViewAsSkill，L11839-11867）──
     // 出牌阶段，失去5点怒气，执行一次「不消耗笑点、按20枚（星启40枚）笑点换算」的欢愉时刻；
     // 此时刻内每名角色各有 0.0116%+（欢愉祝福每层+10%）概率将欢愉行动执行十次。
     bts_sk_changyao: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L11861）：怒气≥5
@@ -178,7 +178,7 @@ export const skill = {
         },
         async content(event, trigger, player) {
             if (event.triggername === 'loseAfter') {
-                player.addMark('bts_sk_qianguang_funny', 1);
+                lib.bts.api.addMark(player, 'bts_sk_qianguang_funny', 1);
                 return;
             }
             // 快照进入条件。源 gamerule_ex：检查在 NotActive 先行、清理随后（优先级 -9）——即效果
@@ -224,7 +224,7 @@ export const skill = {
             }
             // 效果后清理（也覆盖自己回合结束的静默清理；含效果期间新产生的失牌标记）
             const left = player.countMark('bts_sk_qianguang_funny');
-            if (left > 0) player.removeMark('bts_sk_qianguang_funny', left);
+            if (left > 0) lib.bts.api.removeMark(player, 'bts_sk_qianguang_funny', left);
         },
         // 欢愉行动注册：摸 `funny` 张（源 FunnyAct 首分支 L11678-11684；funny 缺省 2）。
         bts_funny: {
@@ -241,8 +241,9 @@ export const skill = {
 
 export const translate = {
     bts_ch_yaoguang: '爻光',
-    bts_sk_changyao: '裳爻',
-    bts_sk_changyao_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，执行一次不消耗${get.poptip('bts_glossary_funnypoint_faq')}、且按20枚（若你为${get.poptip('bts_glossary_xingqi_faq')}则改为40枚）${get.poptip('bts_glossary_funnypoint_faq')}换算的${get.poptip('bts_glossary_funny_time_faq')}；`
+    bts_sk_changyao: '霓裳铁羽，六爻皆吉',
+    bts_sk_changyao_ab: '裳爻',
+    bts_sk_changyao_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，执行一次不消耗${get.poptip('bts_glossary_funnypoint_faq')}、且按20枚（若你为${get.poptip('bts_glossary_xingqi_faq')}则改为40枚）${get.poptip('bts_glossary_funnypoint_faq')}换算的${get.poptip('bts_glossary_funny_time_faq')}；`
         + `此时刻内，每名角色各有 0.0116%（+${get.poptip('bts_glossary_bless_funny_faq')}每层10%）的概率将${get.poptip('bts_glossary_funny_act_faq')}执行十次。`,
     bts_sk_guangying: '光映',
     bts_sk_guangying_info: `当拥有${get.poptip('bts_glossary_funny_act_faq')}的角色使用装备牌结算完毕后，你可以弃置一张【杀】，为其附加3层${get.poptip('bts_glossary_bless_funnypoint_faq')}。`,
@@ -290,7 +291,7 @@ export const buffSkills = {
             );
         },
         async content(event, trigger, player) {
-            player.addMark('bts_mk_funnypoint', 3); // 源 L1120/L1889：gainMark("@funnypoint", 3)
+            lib.bts.api.addMark(player, 'bts_mk_funnypoint', 3); // 源 L1120/L1889：gainMark("@funnypoint", 3)
         },
     },
 };

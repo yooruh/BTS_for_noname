@@ -13,6 +13,12 @@
 // ③ 纯 Promise 式（无回调）：保持拒绝语义，但把原始事件换成可读 Error（供 .catch/await）。
 // 失败记入 `lib.bts.dbCompat.issues` 并 console.warn（含库名/键），供受影响设备诊断定位。
 // 根治在引擎侧补丁（getDB/putDB 改可读错误 + 浮动调用点补 catch），见《迁移工作记录》。
+//
+// 适配层登记：
+// - 引擎依据：noname/game/index.js `getDB/putDB/deleteDB` 失败分支（补丁前 `reject(event)`
+//   触发 `unhandledrejection → normalizeError → {"isTrusted":true}`；补丁后已有可读 Error/降级 warn）。
+// - 影响范围：当前会话所有调用 `game.getDB/putDB/deleteDB` 的代码，仅失败分支；成功路径零改动。
+// - 移除条件：所有受支持引擎（含各发行 APK）都具备可读 Error reject 与缺省 onError 降级 warn 后删除。
 import { lib, game } from '../../../../../noname.js';
 
 const issues = [];

@@ -1,5 +1,5 @@
 // 乱破（源 animal.lua L5264-5352）—— 结印额外回合。
-// 技能：天流（必杀技·结束出牌阶段+结印祝福+额外回合）、堪忍（他人失去最后手牌后摸牌）、贯彻（受伤弃杀弃关联手牌）。
+// 技能：天流（终结技·结束出牌阶段+结印祝福+额外回合）、堪忍（他人失去最后手牌后摸牌）、贯彻（受伤弃杀弃关联手牌）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xunhaiyouxia';
 export const title = '虚数·智识·忍视眈眈'; // 属性·命途
@@ -16,12 +16,12 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·天流（源 st_tianliu = SkillCard + ZeroCardViewAsSkill + TriggerSkill，L5265-5295）──
+    // ── 终结技·天流（源 st_tianliu = SkillCard + ZeroCardViewAsSkill + TriggerSkill，L5265-5295）──
     // 出牌阶段，失5怒气并结束出牌阶段；回合结束时附加3层结印祝福并执行额外回合。
     // 源版在自身回合结束（NotActive）结算结印/额外回合，此处以 pending 标记同点结算（行为等价）。
     bts_sk_tianliu: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L5281）：怒气≥5 且未拥有结印祝福
@@ -36,7 +36,7 @@ export const skill = {
             lib.bts.api.endPlayPhase(player); // 源 L5271：Global_PlayPhaseTerminated 结束出牌阶段
             // 源 L5286-5294：结印/额外回合在自身回合结束（NotActive）结算；中途先挂会被回合
             // 结束阶段先衰减1层（resolver phaseJieshuBegin），故记 pending 待 phaseAfter 授予（满3层）。
-            player.addMark('bts_mk_tianliu_pending', 1);
+            lib.bts.api.addMark(player, 'bts_mk_tianliu_pending', 1);
         },
         group: ['bts_sk_tianliu_jieyin'],
         subSkill: {
@@ -49,7 +49,7 @@ export const skill = {
                     return player.countMark('bts_mk_tianliu_pending') > 0;
                 },
                 async content(event, trigger, player) {
-                    player.removeMark(
+                    lib.bts.api.removeMark(player, 
                         'bts_mk_tianliu_pending',
                         player.countMark('bts_mk_tianliu_pending'),
                     );
@@ -180,8 +180,9 @@ export const marks = {
 export const translate = {
     bts_mk_tianliu_pending: '天流待结算',
     bts_ch_luanpo: '乱破',
-    bts_sk_tianliu: '天流',
-    bts_sk_tianliu_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并结束出牌阶段，附加3层${get.poptip('bts_glossary_bless_jieyin_faq')}，执行一个额外回合。`,
+    bts_sk_tianliu: '忍道·极·爱死天流',
+    bts_sk_tianliu_ab: '天流',
+    bts_sk_tianliu_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并结束出牌阶段，附加3层${get.poptip('bts_glossary_bless_jieyin_faq')}，执行一个额外回合。`,
     bts_sk_kanren: '堪忍',
     bts_sk_kanren_info: '锁定技，其他角色失去最后一张手牌后，你摸一张牌。',
     bts_sk_guanche: '贯彻',
@@ -199,7 +200,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_tianliu_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}结束出牌阶段，+3${get.poptip('bts_glossary_bless_jieyin_faq')}并执行额外回合`,
+    bts_sk_tianliu_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}结束出牌阶段，+3${get.poptip('bts_glossary_bless_jieyin_faq')}并执行额外回合`,
     bts_sk_kanren_info: '锁；其他角色失去最后一张手牌后，你+1牌',
     bts_sk_guanche_info: '受到伤害后，可-1杀，-伤害关联角色各1手牌',
 };

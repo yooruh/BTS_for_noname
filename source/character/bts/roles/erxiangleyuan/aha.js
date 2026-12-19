@@ -1,5 +1,5 @@
 // 阿哈（原创角色，非太阳神移植——源 animal.lua 无阿哈）—— 愿力、愉使与欢愉万相。
-// 技能：阿哈！（必杀技·弃8愿力连发【欢愉万相】）、愉使（弃杀钦定唯一欢愉令使，不限次；被指定者可用1张
+// 技能：阿哈！（终结技·弃8愿力连发【欢愉万相】）、愉使（弃杀钦定唯一欢愉令使，不限次；被指定者可用1张
 // 虚拟【杀】）、公演（使用/弃置【杀】或执行欢愉行动攒愿力）。规则：①【无中生有】在阿哈手上变为【欢愉万相】；②阿哈时刻——欢愉时刻
 // （源 FunnyTime）除洗牌触发（rules/globalrules.js bts_gamerule_funny）外，由【阿哈！】技能持有者的准备阶段
 // 额外降临（技能跟随：持有者不限定为阿哈本人）；③欢愉角色的伤害取消由共享技能【欢愉约束】
@@ -21,13 +21,13 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·阿哈！（源 max_aha；本移植为原创实现，V2.5 跟进「星启首次只花4枚」）──
+    // ── 终结技·阿哈！（源 max_aha；本移植为原创实现，V2.5 跟进「星启首次只花4枚」）──
     // 出牌阶段，弃8枚愿力（若你为星启则首次只花4枚）：此刻立即视为使用【欢愉万相】，并在接下来的两个出牌阶段开始时各再使用一次。
     bts_sk_aha: {
-        // 终结技（原创必杀，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（原创必杀，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         bts_funny_skill: true, // 欢愉技标签：funnyPlayer 按此判定（含【阿哈！】持有者）
-        bts_bisha_angry: false, // 资源型必杀（愿力发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryBisha 门控）
+        bts_ultimate_angry: false, // 资源型必杀（愿力发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryUltimate 门控）
         enable: 'phaseUse',
         filter(event, player) {
             // 源 max_ahaVS（V2.5 L12360）：n = 4（星启首发优惠）或 8。
@@ -39,11 +39,11 @@ export const skill = {
             const cost = lib.bts.api.ahaCost(player);
             if (lib.bts.api.god(player) && !player.storage.bts_aha_discount_used)
                 player.storage.bts_aha_discount_used = true; // 星启首发优惠已用
-            player.removeMark('bts_mk_yuanli', cost);
+            lib.bts.api.removeMark(player, 'bts_mk_yuanli', cost);
             // 此刻：立即视为使用【欢愉万相】
             await lib.bts.api.useHuanjuWanxiang(player);
             // 之后的两个出牌阶段开始时各再放一次（计数待发；重复发动叠加——用户定夺）
-            player.addMark('bts_mk_aha_pending', 2);
+            lib.bts.api.addMark(player, 'bts_mk_aha_pending', 2);
         },
         group: ['bts_sk_aha_after', 'bts_sk_aha_rule'],
         subSkill: {
@@ -55,7 +55,7 @@ export const skill = {
                     return player.countMark('bts_mk_aha_pending') > 0;
                 },
                 async content(event, trigger, player) {
-                    player.removeMark('bts_mk_aha_pending', 1);
+                    lib.bts.api.removeMark(player, 'bts_mk_aha_pending', 1);
                     await lib.bts.api.useHuanjuWanxiang(player);
                 },
             },
@@ -143,13 +143,13 @@ export const skill = {
                 [],
                 true,
             )) {
-                p.removeMark(
+                lib.bts.api.removeMark(p, 
                     'bts_mk_huanju_lingshi',
                     p.countMark('bts_mk_huanju_lingshi'),
                 );
             }
             const target = event.targets[0];
-            target.addMark('bts_mk_huanju_lingshi', 1);
+            lib.bts.api.addMark(target, 'bts_mk_huanju_lingshi', 1);
             // 源 st_yushiCard.on_use 尾段（V2.5 L12417-12424）：令使视为对你选中的另一名其他角色使用【杀】。
             // 候选＝其他角色中排除令使者，且以令使视角合法可用（含距离/禁手）——源只判 isProhibited，
             // 无名杀把「视为使用」的合法性统一按 canUse 处理（更严格，避免出现非法【杀】）。
@@ -194,7 +194,7 @@ export const skill = {
                     return event.player.countMark('bts_mk_huanju_lingshi') > 0;
                 },
                 async content(event, trigger, player) {
-                    player.addMark('bts_mk_yuanli', 1);
+                    lib.bts.api.addMark(player, 'bts_mk_yuanli', 1);
                 },
             },
         },
@@ -240,7 +240,7 @@ export const skill = {
             return ['sha', 'bts_cd_huanju_wanxiang'].includes(event.card?.name);
         },
         async content(event, trigger, player) {
-            player.addMark('bts_mk_yuanli', 1);
+            lib.bts.api.addMark(player, 'bts_mk_yuanli', 1);
         },
         ai: {
             // AI 口径：使用【杀】/【欢愉万相】+1 愿力（与本技能 filter 的 useCard 判据同源）——计入
@@ -315,8 +315,9 @@ export const glossary = [
 
 export const translate = {
     bts_ch_aha: '阿哈',
-    bts_sk_aha: '阿哈！',
-    bts_sk_aha_info: `${get.poptip('bts_glossary_bisha_faq')}，${get.poptip('bts_glossary_funny_skill_faq')}，出牌阶段，你可以弃8枚${get.poptip('bts_glossary_yuanli_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}则首次只需4枚），`
+    bts_sk_aha: '啊哈！宇宙笑点大爆炸',
+    bts_sk_aha_ab: '阿哈',
+    bts_sk_aha_info: `${get.poptip('bts_glossary_ultimate_faq')}，${get.poptip('bts_glossary_funny_skill_faq')}，出牌阶段，你可以弃8枚${get.poptip('bts_glossary_yuanli_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}则首次只需4枚），`
         + `此刻以及之后的两个出牌阶段开始时，你视为使用【${get.poptip('bts_glossary_huanju_wanxiang_faq')}】。`,
     bts_sk_yushi: '愉使',
     bts_sk_yushi_info: `出牌阶段（不限次），你可以弃置一张【杀】并选择一名其他角色，其于你下次发动此技能前视为${get.poptip('bts_glossary_huanju_lingshi_faq')}：其回合开始时，你获得1枚${get.poptip('bts_glossary_yuanli_faq')}。然后其视为对你选择的另一名其他角色使用【杀】。`,
@@ -331,7 +332,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_aha_info: `${get.poptip('bts_glossary_bisha_faq')}；${get.poptip('bts_glossary_funny_skill_faq')}；-8${get.poptip('bts_glossary_yuanli_faq')}（${get.poptip('bts_glossary_xingqi_faq')}首发4），`
+    bts_sk_aha_info: `${get.poptip('bts_glossary_ultimate_faq')}；${get.poptip('bts_glossary_funny_skill_faq')}；-8${get.poptip('bts_glossary_yuanli_faq')}（${get.poptip('bts_glossary_xingqi_faq')}首发4），`
         + `此刻与之后2个出牌阶段开始时视为用欢愉万相`,
     bts_sk_yushi_info: `不限次；-1杀选一名其他角色为${get.poptip('bts_glossary_huanju_lingshi_faq')}（唯一）；其回合开始时你+1愿力；然后其视为对你选的另一名其他角色用杀`,
     bts_sk_gongyan_info: `锁；使用/弃置杀或执行${get.poptip('bts_glossary_funny_act_faq')}后+1${get.poptip('bts_glossary_yuanli_faq')}`,

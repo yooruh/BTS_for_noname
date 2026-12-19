@@ -1,5 +1,5 @@
 // 火花（源 animal.lua L11263-11323，V2.2 欢愉子系统）—— 狂欢、连线与花手。
-// 技能：狂欢（必杀技·随机失体）、连线（出牌阶段欢愉行动+补手）、花手（欢愉行动后弃牌堆底5张）。
+// 技能：狂欢（终结技·随机失体）、连线（出牌阶段欢愉行动+补手）、花手（欢愉行动后弃牌堆底5张）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'erxiangleyuan';
 export const title = '火·欢愉·狂欢企划'; // 称号
@@ -25,11 +25,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·狂欢（源 max_kuanghuan = SkillCard + ZeroCardViewAsSkill，L11264-11288）──
+    // ── 终结技·狂欢（源 max_kuanghuan = SkillCard + ZeroCardViewAsSkill，L11264-11288）──
     // 出牌阶段，失5怒气并选择至少一名其他角色，各以 14.4%+（欢愉祝福×10%）令其失去4点体力。
     bts_sk_kuanghuan: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L11285）：怒气≥5
@@ -54,12 +54,7 @@ export const skill = {
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_kuanghuan')) return -1;
                 if (
-                    !game.hasPlayer(
-                        (t) =>
-                            t.isAlive() &&
-                            t !== player &&
-                            get.attitude(player, t) < 0,
-                    )
+                    !lib.bts.aiHelpers.hasEnemy(player)
                 )
                     return -1;
                 return lib.bts.api.getBless(player, 'funny', -1) >= 3 ? 9 : 8;
@@ -200,21 +195,21 @@ export const skill = {
     },
 
     // ── 锁定技·炫目（源 #st_xuanmu = TriggerSkill Compulsory CardUsed，V2.5 L11950-11965）──
-    // 当你发动必杀技后，若你拥有欢愉升格标记，获得13枚笑点并摸四张牌（V2.3 为 8 枚）。
+    // 当你发动终结技后，若你拥有欢愉升格标记，获得13枚笑点并摸四张牌（V2.3 为 8 枚）。
     bts_sk_xuanmu: {
         trigger: { player: 'useSkillAfter' },
         forced: true,
         filter(event, player) {
-            // 源 L11957：牌技能名含 "max_"（必杀技）且拥有升格标记；以 bts_bisha 标签判定
+            // 源 L11957：牌技能名含 "max_"（终结技）且拥有升格标记；以 bts_ultimate 标签判定
             //（勿子串匹配，同真珠·艺垒先例）；升格 = bts_mk_huanju_shengge-clear。
             return (
                 event.player === player &&
-                lib.skill[event.skill]?.bts_bisha === true &&
+                lib.skill[event.skill]?.bts_ultimate === true &&
                 player.countMark('bts_mk_huanju_shengge-clear') > 0
             );
         },
         async content(event, trigger, player) {
-            player.addMark('bts_mk_funnypoint', 13); // 源 L11959：gainMark("@funnypoint", 13)
+            lib.bts.api.addMark(player, 'bts_mk_funnypoint', 13); // 源 L11959：gainMark("@funnypoint", 13)
             await player.draw(player, 4); // 源 L11960：drawCards(4)
         },
     },
@@ -280,8 +275,9 @@ export const translate = {
     // 可选皮肤显示名（皮肤N；scripts/migrate.mjs --skins 维护，图经 image/skin 目录扫描发现）。
     'bts_ch_huohua_skin1': '皮肤1',
     bts_ch_huohua: '火花',
-    bts_sk_kuanghuan: '狂欢',
-    bts_sk_kuanghuan_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_kuanghuan: '万我狂欢，镜头不要停',
+    bts_sk_kuanghuan_ab: '狂欢',
+    bts_sk_kuanghuan_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `这些角色各以 14.4%+（${get.poptip('bts_glossary_bless_funny_faq')}每层+10%）的概率失去4点体力。`,
     bts_sk_lianxian_funny: '连线',
     bts_sk_lianxian_funny_info: `${get.poptip('bts_glossary_funny_skill_faq')}，出牌阶段限两次，你可以执行${get.poptip('bts_glossary_funny_act_faq')}，`
@@ -290,7 +286,7 @@ export const translate = {
     bts_sk_huashou: '花手',
     bts_sk_huashou_info: `锁定技，当你执行${get.poptip('bts_glossary_funny_act_faq')}后，弃置牌堆底五张牌。`,
     bts_sk_xuanmu: '炫目',
-    bts_sk_xuanmu_info: `锁定技，当你发动${get.poptip('bts_glossary_bisha_faq')}后，若你拥有${get.poptip('bts_glossary_huanju_shengge_faq')}标记，你获得13枚${get.poptip('bts_glossary_funnypoint_faq')}并摸四张牌。`,
+    bts_sk_xuanmu_info: `锁定技，当你发动${get.poptip('bts_glossary_ultimate_faq')}后，若你拥有${get.poptip('bts_glossary_huanju_shengge_faq')}标记，你获得13枚${get.poptip('bts_glossary_funnypoint_faq')}并摸四张牌。`,
     bts_sk_feiteng: '沸腾',
     bts_sk_feiteng_info: `锁定技，当其他角色失去体力时，若你拥有至少10枚${get.poptip('bts_glossary_funnypoint_faq')}且拥有${get.poptip('bts_glossary_huanju_shengge_faq')}标记，其此次失去的体力值+1。`,
     bts_sk_tianmi: '甜蜜',
@@ -308,10 +304,10 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_kuanghuan_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令目标各以14.4%+${get.poptip('bts_glossary_bless_faq')}每层10%的概率-4体力`,
+    bts_sk_kuanghuan_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令目标各以14.4%+${get.poptip('bts_glossary_bless_faq')}每层10%的概率-4体力`,
     bts_sk_lianxian_funny_info: `${get.poptip('bts_glossary_funny_skill_faq')}；出牌阶段限两次，可执行${get.poptip('bts_glossary_funny_act_faq')}（-1杀），手牌不足5张则补至5张`,
     bts_sk_huashou_info: `执行${get.poptip('bts_glossary_funny_act_faq')}后弃牌堆底5张`,
-    bts_sk_xuanmu_info: `锁；发动${get.poptip('bts_glossary_bisha_faq')}后若有${get.poptip('bts_glossary_huanju_shengge_faq')}，+13${get.poptip('bts_glossary_funnypoint_faq')}并+4牌`,
+    bts_sk_xuanmu_info: `锁；发动${get.poptip('bts_glossary_ultimate_faq')}后若有${get.poptip('bts_glossary_huanju_shengge_faq')}，+13${get.poptip('bts_glossary_funnypoint_faq')}并+4牌`,
     bts_sk_feiteng_info: `锁；他人-体力时，笑点≥10且有${get.poptip('bts_glossary_huanju_shengge_faq')}则失去值+1`,
     bts_sk_tianmi_info: `锁；他人-体力时，手牌≥5且有${get.poptip('bts_glossary_huanju_shengge_faq')}则失去值+1`,
 };

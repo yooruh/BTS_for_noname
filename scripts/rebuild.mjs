@@ -61,6 +61,8 @@ const EXCLUDES = new Set([
     'jsconfig.json',
     '.update_state.json',
     'version.json',
+    // 终结技演出动画：素材只进拓展包（pack.mjs 注入），仓库内不保存、Directory.json 不收录
+    'anim',
 ]);
 
 let crlfTextFiles = new Map();
@@ -171,12 +173,28 @@ function updateRoleIndex(pack, checkOnly) {
 function updateManifest(checkOnly) {
     const source = readText(manifestPath);
     const packList = PACKS.map((pack) => `'${pack.dir}/index'`).join(', ');
-    const next = source
-        .replace(
-            /(CHARACTER_PACK_FILES\s*=\s*)\[[^\]]*\]/,
-            `$1[${packList}]`,
+    // 卡包清单按磁盘 source/card/<包>/index.js 派生，避免硬编码与磁盘漂移。
+    const cardDir = resolve(ROOT, 'source', 'card');
+    const cardPackList = readdirSync(cardDir, { withFileTypes: true })
+        .filter(
+            (entry) =>
+                entry.isDirectory() &&
+                !entry.name.startsWith('_') &&
+                !entry.name.startsWith('.') &&
+                existsSync(resolve(cardDir, entry.name, 'index.js')),
         )
-        .replace(/(CARD_PACK_FILES\s*=\s*)\[[^\]]*\]/, "$1['bts_cd/index']");
+        .map((entry) => entry.name)
+        .sort()
+        .map((name) => `'${name}/index'`)
+        .join(', ');
+    const charRe = /(CHARACTER_PACK_FILES\s*=\s*)\[[^\]]*\]/;
+    const cardRe = /(CARD_PACK_FILES\s*=\s*)\[[^\]]*\]/;
+    if (!charRe.test(source) || !cardRe.test(source)) {
+        throw new Error('manifest.js 缺少 CHARACTER_PACK_FILES 或 CARD_PACK_FILES 定义');
+    }
+    const next = source
+        .replace(charRe, `$1[${packList}]`)
+        .replace(cardRe, `$1[${cardPackList}]`);
     return replaceIfChanged(manifestPath, next, checkOnly);
 }
 

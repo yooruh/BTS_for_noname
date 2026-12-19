@@ -1,8 +1,8 @@
-// 刃（源 animal.lua L2559-2641）—— 万死必杀技压血+暴击风伤、倏忽锁定不死祝福、狱变弃杀入地狱。
+// 刃（源 animal.lua L2559-2641）—— 万死终结技压血+暴击风伤、倏忽锁定不死祝福、狱变弃杀入地狱。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'xinghelieshou';
 export const title = '风·毁灭·业途游魂'; // 属性·命途
 export const intro =
-    `${B('刃')}是自损爆发：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_wansi'))}把体力压到上限一半并对目标造成${get.poptip('bts_glossary_bless_critical_faq')}风伤，${B(get.poptip('bts_sk_shuhu'))}掉血叠${get.poptip('bts_glossary_bless_busi_faq')}、满5层回血并反杀，${B(get.poptip('bts_sk_yubian'))}弃【杀】入${get.poptip('bts_glossary_abnormal_diyu_faq')}把手牌当【决斗】。` +
+    `${B('刃')}是自损爆发：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_wansi'))}把体力压到上限一半并对目标造成${get.poptip('bts_glossary_bless_critical_faq')}风伤，${B(get.poptip('bts_sk_shuhu'))}掉血叠${get.poptip('bts_glossary_bless_busi_faq')}、满5层回血并反杀，${B(get.poptip('bts_sk_yubian'))}弃【杀】入${get.poptip('bts_glossary_abnormal_diyu_faq')}把手牌当【决斗】。` +
     `<li>${get.poptip('bts_glossary_bless_busi_faq')}满5层会移除并回复2体力、对上个伤害你的角色使用【杀】`;
 
 export const character = {
@@ -19,10 +19,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·万死（源 st_wansi = ZeroCardViewAsSkill，L2560-2585）──
+    // ── 终结技·万死（源 st_wansi = ZeroCardViewAsSkill，L2560-2585）──
     bts_sk_wansi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        bts_nature_player: { angry: 5 },
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 5);
@@ -104,13 +105,10 @@ export const skill = {
             await player.recover(player, 2); // 源 recover 2（先回血，原版 L2604）
             await lib.bts.api.removeBless(player, 'busi', -1); // 再移除全部不死祝福（原版 L2605，归0时hp>0不触发濒死）
             // 源 L2696-2700：LastDamagedLink 单槽标记=最近一次来源，只对「上个伤害你的存活
-            // 角色」用一张【杀】（同风堇·走开 / 长夜月 / 青歌·合颂范式：取 .pop().source）。
-            const last = player
-                .getAllHistory('damage')
-                .filter((ev) => ev.source)
-                .pop();
-            const target = last?.source;
-            if (!target || !target.isAlive()) return;
+            // 角色」用一张【杀】。
+            const target = lib.bts.api.lastDamageSource(player);
+            // isIn()：目标取自历史，需排除已离场（out/removed）者，否则会白扔一张虚拟【杀】（B23）
+            if (!target || !target.isIn()) return;
             const use = player.useCard(
                 { name: 'sha', isCard: true },
                 target,
@@ -145,12 +143,7 @@ export const skill = {
                     return -1;
                 if (player.hp <= 1) return -1; // 再失1体力即濒死
                 if (
-                    !game.hasPlayer(
-                        (t) =>
-                            t.isAlive() &&
-                            t !== player &&
-                            get.attitude(player, t) < 0,
-                    )
+                    !lib.bts.aiHelpers.hasEnemy(player)
                 )
                     return -1; // 无敌方目标时【决斗】无处可用
                 const fuel = Math.max(0, player.countCards('h') - 1); // 扣除弃置的1张【杀】
@@ -168,8 +161,9 @@ export const skill = {
 
 export const translate = {
     bts_ch_ren: '刃',
-    bts_sk_wansi: '万死',
-    bts_sk_wansi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择攻击范围内的一名角色，`
+    bts_sk_wansi: '大辟万死',
+    bts_sk_wansi_ab: '万死',
+    bts_sk_wansi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择攻击范围内的一名角色，`
         + `你将体力值调整至你的${get.poptip('bts_glossary_bless_maxhp_faq')}的一半，然后对其造成1点${get.poptip('bts_glossary_nature_wind_dmg_faq')}${get.poptip('bts_glossary_bless_critical_faq')}伤害。`,
     bts_sk_shuhu: '倏忽',
     bts_sk_shuhu_info: `锁定技，当你扣减体力后，附加1层${get.poptip('bts_glossary_bless_busi_faq')}，然后若拥有至少5层${get.poptip('bts_glossary_bless_busi_faq')}，`
@@ -187,7 +181,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_wansi_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内1名角色造成1点${get.poptip('bts_glossary_nature_wind_dmg_faq')}${get.poptip('bts_glossary_bless_critical_faq')}伤害，`
+    bts_sk_wansi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内1名角色造成1点${get.poptip('bts_glossary_nature_wind_dmg_faq')}${get.poptip('bts_glossary_bless_critical_faq')}伤害，`
         + `并将体力调整至${get.poptip('bts_glossary_bless_maxhp_faq')}的一半`,
     bts_sk_shuhu_info: `锁；-体力后+1${get.poptip('bts_glossary_bless_busi_faq')}；≥5层时移除全部，+2体力，对上个伤害你的角色使用杀`,
     bts_sk_yubian_info: `出牌阶段，-1杀-1体力，+3层${get.poptip('bts_glossary_abnormal_diyu_faq')}`,

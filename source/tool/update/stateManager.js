@@ -8,7 +8,6 @@ class StateManager {
         this.data = null;
         this.saveTimer = null;
         this.pendingSave = false;
-        this.syncSaveQueue = []; // 同步保存队列
     }
 
     async load() {
@@ -233,19 +232,9 @@ class StateManager {
         return this.data.files.filter(f => f.status === 'pending');
     }
 
-    getDownloading() {
-        if (!this.data) return [];
-        return this.data.files.filter(f => f.status === 'downloading');
-    }
-
     getFailed() {
         if (!this.data) return [];
         return this.data.files.filter(f => f.status === 'failed');
-    }
-
-    getSkipped() {
-        if (!this.data) return [];
-        return this.data.files.filter(f => f.status === 'skipped');
     }
 
     canResume() {
@@ -261,13 +250,6 @@ class StateManager {
 
     isCompletedWithFailures() {
         return this.data?.completed === true && this.data?.hasFailures === true;
-    }
-
-    async clear() {
-        try {
-            await game.promises.removeFile(this.path);
-        } catch (e) { }
-        this.data = null;
     }
 
     complete(hasFailures = false) {

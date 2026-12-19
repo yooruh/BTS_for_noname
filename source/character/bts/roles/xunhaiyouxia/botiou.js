@@ -1,5 +1,5 @@
 // 波提欧（源 animal.lua L5157-5263）—— 物理属性决斗与口袋契约。
-// 技能：日落（必杀技·弃牌附物理+翻面+决斗）、炽烁（弃杀获口袋标记并缔约）、装填（决斗伤害时目标弃牌）。
+// 技能：日落（终结技·弃牌附物理+翻面+决斗）、炽烁（弃杀获口袋标记并缔约）、装填（决斗伤害时目标弃牌）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xunhaiyouxia';
 export const title = '物理·巡猎·扬尘孤星'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·日落（源 st_riluo = OneCardViewAsSkill + SkillCard，L5158-5183）──
+    // ── 终结技·日落（源 st_riluo = OneCardViewAsSkill + SkillCard，L5158-5183）──
     // 出牌阶段，失5怒气并弃置一张牌，令一名其他角色附加物理属性、翻面，然后视为对其使用【决斗】。
     bts_sk_riluo: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L5181）：怒气≥5 且可弃手牌
@@ -105,15 +105,16 @@ export const skill = {
             const target = event.targets[0];
             await player.discard(event.cards); // 源 L5201-5202：addSubcard 弃【杀】
             // 源 L5191：player:gainMark("@koudai") —— 获得1枚口袋标记
-            player.addMark('bts_mk_koudai', 1);
+            lib.bts.api.addMark(player, 'bts_mk_koudai', 1);
             // 源 L5192：addPlayerMark(targets[1], "duizxhi"..id) —— 记录契约目标
             // 动态键（含来源 playerid）运行时注册：引擎 addMark/removeMark 在 log!==false 时
             // 会 get.info(key)，未注册即告警「孩子，你的技能…」（同上文解契移除路径）。
             const contractMark = `bts_mk_botiou_target_${player.playerid}`;
             lib.skill[contractMark] ??= { markKind: 'record' };
             lib.translate[contractMark] ??= '炽烁契约';
-            target.addMark(contractMark, 1);
+            lib.bts.api.addMark(target, contractMark, 1);
             // 源 L5193-5194：acquireSkill("#st_chishuo") + filterCards —— 挂载【杀】→【决斗】转化
+            // 内部子技能，不触发 changeSkills 事件
             await player.addSkill('bts_sk_chishuo_buff');
         },
         subSkill: {
@@ -136,8 +137,9 @@ export const skill = {
                 async content(event, trigger, player) {
                     const mark = `bts_mk_botiou_target_${player.playerid}`;
                     // 源 L5506-5508：removePlayerMark + detachSkill("#st_chishuo") + filterCards
-                    trigger.player.removeMark(mark, trigger.player.countMark(mark));
+                    lib.bts.api.removeMark(trigger.player, mark, trigger.player.countMark(mark));
                     if (player.hasSkill('bts_sk_chishuo_buff'))
+                        // 内部子技能，不触发 changeSkills 事件
                         player.removeSkill('bts_sk_chishuo_buff');
                 },
             },
@@ -261,8 +263,9 @@ export const marks = {
 
 export const translate = {
     bts_ch_botiou: '波提欧',
-    bts_sk_riluo: '日落',
-    bts_sk_riluo_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并弃置一张牌，令一名其他角色获得${get.poptip('bts_glossary_nature_earth_faq')}、翻面，然后视为对其使用【决斗】。`,
+    bts_sk_riluo: '尘魔舞者的日落秀',
+    bts_sk_riluo_ab: '日落',
+    bts_sk_riluo_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并弃置一张牌，令一名其他角色获得${get.poptip('bts_glossary_nature_earth_faq')}、翻面，然后视为对其使用【决斗】。`,
     bts_sk_chishuo: '炽烁',
     bts_sk_chishuo_info: `出牌阶段，你可以弃置一张【杀】并选择一名其他角色，你获得1枚${get.poptip('bts_glossary_koudai_faq')}。其下次进入濒死或失去所有手牌前：你的【杀】视为【决斗】；除其与你自己外，其他角色不是你使用牌的合法目标。`,
     bts_sk_zhuangtian: '装填',
@@ -280,7 +283,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_riluo_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}并-1牌，令一名其他角色获得${get.poptip('bts_glossary_nature_earth_faq')}、翻面，然后视为对其用决斗`,
+    bts_sk_riluo_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}并-1牌，令一名其他角色获得${get.poptip('bts_glossary_nature_earth_faq')}、翻面，然后视为对其用决斗`,
     bts_sk_chishuo_info: `出牌阶段，可-1杀选择一名其他角色，你+1${get.poptip('bts_glossary_koudai_faq')}；其下次进入濒死或失去所有手牌前，你的杀视为决斗，且除其与你外，其他角色不是你使用牌的合法目标`,
     bts_sk_zhuangtian_info: `锁；你以决斗造成伤害时，目标-至多3手牌（不超过你的${get.poptip('bts_glossary_koudai_faq')}数）`,
 };

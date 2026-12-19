@@ -1,10 +1,10 @@
-// 杰帕德（源 animal.lua L3908-3961）—— 永屹必杀技护盾、震慑弃杀反击冻结、刚正濒死回血。
+// 杰帕德（源 animal.lua L3908-3961）—— 永屹终结技护盾、震慑弃杀反击冻结、刚正濒死回血。
 import { lib, game, ui, get, ai, _status, styleText, B, O } from '../../shared.js';import { extensionPath } from '../../../../tool/utils/paths.js';
 
 export const sort = 'yaliluo';
 export const title = '冰·存护·以朗道之名'; // 属性·命途
 export const intro =
-    `${B('杰帕德')}是防守反击：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_yongyi'))}给自己和队友加${get.poptip('bts_glossary_hudun_faq')}，${B(get.poptip('bts_sk_zhenshe'))}被【杀】指定时弃杀反击${get.poptip('bts_glossary_abnormal_freeze_faq')}，${B(get.poptip('bts_sk_gangzheng'))}濒死时回血。` +
+    `${B('杰帕德')}是防守反击：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_yongyi'))}给自己和队友加${get.poptip('bts_glossary_hudun_faq')}，${B(get.poptip('bts_sk_zhenshe'))}被【杀】指定时弃杀反击${get.poptip('bts_glossary_abnormal_freeze_faq')}，${B(get.poptip('bts_sk_gangzheng'))}濒死时回血。` +
     `<li>${get.poptip('bts_glossary_abnormal_freeze_faq')}会让目标不能使用装备牌`;
 
 export const character = {
@@ -17,11 +17,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·永屹（源 st_yongyi = SkillCard + ZeroCardViewAsSkill，L3909-3931）──
+    // ── 终结技·永屹（源 st_yongyi = SkillCard + ZeroCardViewAsSkill，L3909-3931）──
     // 出牌阶段，失4怒气并选择至少一名其他角色，你与这些角色各附加1层护盾。
     bts_sk_yongyi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L3929）：怒气≥4
@@ -127,7 +127,7 @@ export const skill = {
             return player.countMark('bts_sk_gangzheng') === 0;
         },
         async content(event, trigger, player) {
-            player.addMark('bts_sk_gangzheng', 1); // 源 L3956：setPlayerMark 觉醒标记
+            lib.bts.api.addMark(player, 'bts_sk_gangzheng', 1); // 源 L3956：setPlayerMark 觉醒标记
             // 源 L3957：recover(min(1, maxHp/2) - hp)
             const target = Math.min(1, Math.floor(player.maxHp / 2));
             if (player.hp < target) await player.recover(player, target - player.hp);
@@ -150,8 +150,9 @@ export const translate = {
     'bts_ch_jiepade_skin1': '皮肤1',
     'bts_ch_jiepade_skin2': '皮肤2',
     bts_ch_jiepade: '杰帕德',
-    bts_sk_yongyi: '永屹',
-    bts_sk_yongyi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，你与这些角色各附加1层${get.poptip('bts_glossary_hudun_faq')}。`,
+    bts_sk_yongyi: '永屹之壁',
+    bts_sk_yongyi_ab: '永屹',
+    bts_sk_yongyi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，你与这些角色各附加1层${get.poptip('bts_glossary_hudun_faq')}。`,
     bts_sk_zhenshe: '震慑',
     bts_sk_zhenshe_info: `当其他角色使用【杀】指定你为目标后，你可以弃置一张【杀】，令其附加1层${get.poptip('bts_glossary_abnormal_freeze_faq')}。`,
     bts_sk_gangzheng: '刚正',
@@ -167,7 +168,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_yongyi_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}与至少1名其他角色各+1${get.poptip('bts_glossary_hudun_faq')}`,
+    bts_sk_yongyi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}与至少1名其他角色各+1${get.poptip('bts_glossary_hudun_faq')}`,
     bts_sk_zhenshe_info: `被他人用杀指定后，-1杀令其+1${get.poptip('bts_glossary_abnormal_freeze_faq')}`,
     bts_sk_gangzheng_info: `觉；濒死时回复至${get.poptip('bts_glossary_bless_maxhp_faq')}的一半（至多1点，限一次）`,
 };

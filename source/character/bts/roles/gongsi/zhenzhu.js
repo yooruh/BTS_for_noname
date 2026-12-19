@@ -1,5 +1,5 @@
 // 真珠（源 animal.lua L12182-12334，二相乐园·BOSS 包）—— 鉴映、补缀、吞纳与「升格」三连。
-// 技能：鉴映（必杀技·按欢愉角色数为目标铺开额外阶段）、补缀（他人受伤后弃【杀】回血，兼为欢愉行动注册项）、
+// 技能：鉴映（终结技·按欢愉角色数为目标铺开额外阶段）、补缀（他人受伤后弃【杀】回血，兼为欢愉行动注册项）、
 //       吞纳（耗欢愉祝福抵消伤害）；艺垒 / 容差 / 洞察（锁定技·「欢愉升格」状态下回怒 / 增疗 / 叠祝福——
 //       源为 # 前缀隐藏副技，本移植列入技能表以使触发有据可查）。
 import { lib, game, ui, get, _status, B } from '../../shared.js';
@@ -29,46 +29,35 @@ export const character = {
 // ── 吞纳 AI 共用口径（cost 内联 chooseBool=发动决策；顶层 check 供 frequent 自动确认）──
 // 受伤者为友（含自己，attitude 对己为正值）才消耗欢愉祝福。源 AI ai_skill_invoke.st_tunna
 // = asFriend(受伤者)（StarRail-ai.lua L4167-4170；asFriend 无 mid 参即严格 isFriend，见 L1-8）。
-export function tunnaWorth(player, target) {
-    if (!target || !target.isAlive()) return false;
-    return get.attitude(player, target) > 0;
-}
-
 // ── 鉴映·赠礼回收（源 L12200-12201 赠 / L12214-12215 收，礼包包住四个额外阶段）──
 // 源 ExtraPhase 为同步嵌套，四个阶段跑完即回收赠礼；无名杀阶段只能入队（不可嵌套），故赠礼先记，
 // 回收步骤排进伪回合同队 FIFO 之后再执行（白厄·燔世 pushFanshiEvent 范式，勿依赖阶段结束事件——
 // 阶段可能被跳过，队列步骤仍会到达）。
 export function pushJianyingCleanup(target, x) {
-    const current = _status.event?.getParent?.('phase');
-    let host = null;
-    if (current && current.parent && current.parent.next) host = current.parent;
-    else if (_status.event?.parent && _status.event.parent.next)
-        host = _status.event.parent;
-    if (!host) {
+    if (!lib.bts.api.phaseQueueHost()) {
         // 非预期路径（无宿主队列，如控制台直调）：立即回收全部赠礼——宁少给不滞留
-        target.removeMark('bts_mk_funnypoint', x * 20);
+        lib.bts.api.removeMark(target, 'bts_mk_funnypoint', x * 20);
         return lib.bts.api.removeBless(target, 'funny', x);
     }
-    const next = game.createEvent('bts_sk_jianying_cleanup', false, host);
-    next.player = target;
-    next.forceDie = true;
-    next.includeOut = true;
-    next._bts_jianying_gift = x; // 赠礼层数随事件携带（x*20 枚笑点 + x 层欢愉祝福）
-    next.setContent(async (event, trigger, owner) => {
-        owner.removeMark('bts_mk_funnypoint', event._bts_jianying_gift * 20);
-        await lib.bts.api.removeBless(owner, 'funny', event._bts_jianying_gift);
-    });
-    return next;
+    return lib.bts.api.queuePhaseEvent(
+        target,
+        'bts_sk_jianying_cleanup',
+        async (event, trigger, owner) => {
+            lib.bts.api.removeMark(owner, 'bts_mk_funnypoint', event._bts_jianying_gift * 20);
+            await lib.bts.api.removeBless(owner, 'funny', event._bts_jianying_gift);
+        },
+        { _bts_jianying_gift: x }, // 赠礼层数随事件携带（x*20 枚笑点 + x 层欢愉祝福）
+    );
 }
 
 export const skill = {
-    // ── 必杀技·鉴映（源 max_jianying = SkillCard + ZeroCardViewAsSkill，L12183-12237）──
+    // ── 终结技·鉴映（源 max_jianying = SkillCard + ZeroCardViewAsSkill，L12183-12237）──
     // 出牌阶段，失5怒气：自身+2层欢愉祝福；按存活欢愉角色数 n，令首目标执行额外准备/摸牌/出牌/弃牌阶段
     //（n≥1/2/3/4 依次点亮弃牌/出牌/摸牌/准备）；n≥4 时先赠 60枚笑点+3层祝福、阶段完毕回收；
     // 星启：赠礼翻倍、且可追加任选欢愉角色为目标。
     bts_sk_jianying: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L12232）：怒气≥5
@@ -97,7 +86,7 @@ export const skill = {
             // 礼包（n≥4）：先获得 60(x*20) 枚笑点与 3(x) 层欢愉祝福——阶段完毕由 pushJianyingCleanup 回收
             const gift = n >= 4;
             if (gift) {
-                target.addMark('bts_mk_funnypoint', x * 20); // 源 L12200：gainMark("@funnypoint", x*20)
+                lib.bts.api.addMark(target, 'bts_mk_funnypoint', x * 20); // 源 L12200：gainMark("@funnypoint", x*20)
                 await lib.bts.api.addBless(target, 'funny', x, player); // 源 L12201：AddBless(targets[1], "@bless_funny", x)
             }
             // 源 L12198-12211：n≥4/3/2/1 → 额外准备/摸牌/出牌/弃牌阶段（源逐条 ExtraPhase，按序执行）
@@ -253,10 +242,10 @@ export const skill = {
         // 受方减免槽（源 DamageInflicted = damageBegin4，见流萤·中枢注；damageBegin2 为造成方减免槽，勿互换）
         trigger: { global: 'damageBegin4' },
         logTarget: 'player',
-        // frequent:'check'：每次伤害都会触发，tunnaWorth 成立（受伤者为友方）时引擎自动确认，
-        // 免去每次手点；不成立时照常弹询问。check 与 cost 内联 ai 共用 tunnaWorth。
+        // frequent:'check'：每次伤害都会触发，lib.bts.aiHelpers.isAllyTarget(..., { alive: true, excludeSelf: false }) 成立（受伤者为友方）时引擎自动确认，
+        // 免去每次手点；不成立时照常弹询问。check 与 cost 内联 ai 共用该判断。
         check(trigger, player) {
-            return tunnaWorth(player, trigger.player);
+            return lib.bts.aiHelpers.isAllyTarget(player, trigger.player, { alive: true, excludeSelf: false });
         },
         frequent: 'check',
         filter(event, player) {
@@ -271,7 +260,7 @@ export const skill = {
             if (event.frequentSkill) ask.set('frequentSkill', event.skill);
             event.result = await ask
                 // AI 口径：受伤者为友（含自己）才消耗祝福，即 attitude>0——不替中立角色白耗祝福
-                .set('ai', () => tunnaWorth(player, trigger.player))
+                .set('ai', () => lib.bts.aiHelpers.isAllyTarget(player, trigger.player, { alive: true, excludeSelf: false }))
                 .forResult();
         },
         async content(event, trigger, player) {
@@ -303,17 +292,17 @@ export const skill = {
     },
 
     // ── 锁定技·艺垒（源 #st_yilei，L12278-12292；源为隐藏副技）──
-    // 当你发动必杀技后，若你拥有「欢愉升格」标记，回复2点怒气。
+    // 当你发动终结技后，若你拥有「欢愉升格」标记，回复2点怒气。
     bts_sk_yilei: {
         trigger: { player: 'useSkillAfter' },
         forced: true,
         filter(event, player) {
-            // 源 L12284：使用牌技能名含 "max_"（必杀技）且拥有升格标记；以 bts_bisha 标签判定
+            // 源 L12284：使用牌技能名含 "max_"（终结技）且拥有升格标记；以 bts_ultimate 标签判定
             //（勿子串匹配，同增幅祝福 useSkillAfter 先例）；升格 = bts_mk_huanju_shengge-clear
             //（阿哈·欢愉万相授予，-clear 后缀由 bts_gamerule_phase 于其回合结束清理）。
             return (
                 event.player === player &&
-                lib.skill[event.skill]?.bts_bisha === true &&
+                lib.skill[event.skill]?.bts_ultimate === true &&
                 player.countMark('bts_mk_huanju_shengge-clear') > 0
             );
         },
@@ -365,8 +354,9 @@ export const skill = {
 
 export const translate = {
     bts_ch_zhenzhu: '真珠',
-    bts_sk_jianying: '鉴映',
-    bts_sk_jianying_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
+    bts_sk_jianying: '鉴映灵魂的底色',
+    bts_sk_jianying_ab: '鉴映',
+    bts_sk_jianying_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
         + `你附加2层${get.poptip('bts_glossary_bless_funny_faq')}，若拥有欢愉行动的角色数不小于4/3/2/1，其执行一个额外的准备/摸牌/出牌/弃牌阶段（若不小于4，`
         + `其先获得60枚${get.poptip('bts_glossary_funnypoint_faq')}并附加3层${get.poptip('bts_glossary_bless_funny_faq')}再执行这些阶段且阶段执行完毕后均移除）。`
         + `若你为${get.poptip('bts_glossary_xingqi_faq')}，以此法获得的${get.poptip('bts_glossary_funnypoint_faq')}和${get.poptip('bts_glossary_bless_funny_faq')}翻倍，`
@@ -379,7 +369,7 @@ export const translate = {
     bts_sk_tunna: '吞纳',
     bts_sk_tunna_info: `当一名角色受到伤害时，你可以移除1层${get.poptip('bts_glossary_bless_funny_faq')}，伤害值-1。`,
     bts_sk_yilei: '艺垒',
-    bts_sk_yilei_info: `锁定技，当你发动${get.poptip('bts_glossary_bisha_faq')}后，若你拥有${get.poptip('bts_glossary_huanju_shengge_faq')}标记，回复2点${get.poptip('bts_glossary_nuqi_faq')}。`,
+    bts_sk_yilei_info: `锁定技，当你发动${get.poptip('bts_glossary_ultimate_faq')}后，若你拥有${get.poptip('bts_glossary_huanju_shengge_faq')}标记，回复2点${get.poptip('bts_glossary_nuqi_faq')}。`,
     bts_sk_rongcha: '容差',
     bts_sk_rongcha_info: `锁定技，若你拥有至少5层${get.poptip('bts_glossary_bless_funny_faq')}且拥有${get.poptip('bts_glossary_huanju_shengge_faq')}标记，你令其他角色回复的体力值+1。`,
     bts_sk_dongcha: '洞察',
@@ -387,21 +377,25 @@ export const translate = {
     // ── 语音台词按素材文件名定稿，键格式见《语音音频规范》§二 ──
     '$bts_sk_jianying1': "我欲入深海，打捞遗珠——",
     '$bts_sk_jianying2': "解析，描摹，复原…重塑完美",
-    '$bts_sk_buzhui_funny1': "信笔由疆，点染星月",
-    '$bts_sk_buzhui_funny2': "着墨繁星，徜徉漫步",
+    '$bts_sk_buzhui_funny1': "以此笔触，珠玉长存。",
+    '$bts_sk_buzhui_funny2': "浮世易朽，入画如初。",
+    '$bts_sk_buzhui_funny3': "信笔由疆，点染星月",
+    '$bts_sk_buzhui_funny4': "着墨繁星，徜徉漫步",
     '$bts_sk_tunna1': "投资的艺术，在于洞察本质",
     '$bts_sk_tunna2': "灵感，正如浪花般跃动",
+    '$bts_sk_tunna3': "喧嚣，落笔封存。",
+    '$bts_sk_tunna4': "灵韵，定格此刻。",
     '~bts_ch_zhenzhu': "「作品」…尚未完成……",
 };
 
 export const simpleTranslate = {
-    bts_sk_jianying_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}：自身+2层${get.poptip('bts_glossary_bless_funny_faq')}，`
+    bts_sk_jianying_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}：自身+2层${get.poptip('bts_glossary_bless_funny_faq')}，`
         + `欢愉角色数≥4/3/2/1时令目标执行额外准备/摸牌/出牌/弃牌阶段，≥4另+60${get.poptip('bts_glossary_funnypoint_faq')}与3层祝福（阶段完毕回收）；${get.poptip('bts_glossary_xingqi_faq')}翻倍且可追加欢愉角色`,
     bts_sk_buzhui_funny_info: `${get.poptip('bts_glossary_funny_skill_faq')}；其他角色受伤后，你可-1杀并+1层${get.poptip('bts_glossary_bless_funny_faq')}，`
         + `其+1体力（其有${get.poptip('bts_glossary_huanju_shengge_faq')}则再+2层${get.poptip('bts_glossary_bless_busi_faq')}）；`
         + `你回复体力后+1枚${get.poptip('bts_glossary_funnypoint_faq')}`,
     bts_sk_tunna_info: `任意角色受伤时可移除1层${get.poptip('bts_glossary_bless_funny_faq')}，令伤害-1`,
-    bts_sk_yilei_info: `锁；发动${get.poptip('bts_glossary_bisha_faq')}后若拥有${get.poptip('bts_glossary_huanju_shengge_faq')}，+2${get.poptip('bts_glossary_nuqi_faq')}`,
+    bts_sk_yilei_info: `锁；发动${get.poptip('bts_glossary_ultimate_faq')}后若拥有${get.poptip('bts_glossary_huanju_shengge_faq')}，+2${get.poptip('bts_glossary_nuqi_faq')}`,
     bts_sk_rongcha_info: `锁；≥5层${get.poptip('bts_glossary_bless_funny_faq')}且拥有${get.poptip('bts_glossary_huanju_shengge_faq')}时，你令其他角色回复的体力值+1`,
     bts_sk_dongcha_info: `锁；欢愉角色准备阶段开始时，若拥有${get.poptip('bts_glossary_huanju_shengge_faq')}则+1层${get.poptip('bts_glossary_bless_funny_faq')}`,
 };

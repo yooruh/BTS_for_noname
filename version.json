@@ -13,9 +13,15 @@
       ],
       "zip": {
         "filename": "26.11.26.0-code.zip",
-        "size": 781245,
-        "md5": "a3fb5e74fd8bc580e347c41d994d236c",
-        "branch": "zips",
+        "size": 830149,
+        "md5": "3d893ef3fa890cc71020ef990aaadc3b",
+        "tag": "v26.11.26.0-code-zip",
+        "branch": "zips"
+      },
+      "package": {
+        "filename": "26.11.26.0崩铁杀.zip",
+        "size": 264782828,
+        "md5": "5740848fc92c9731fd97f2c4e188e73b",
         "tag": "v26.11.26.0-code-zip"
       }
     }

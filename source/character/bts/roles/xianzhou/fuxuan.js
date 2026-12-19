@@ -1,5 +1,5 @@
 // 符玄（源 animal.lua L6628-6715）—— 穷观分担与否极。
-// 技能：天律（必杀技·清空否极）、穷观（弃杀标记他角色代伤）、否极（濒死时恢复至仅失1体力并得否极标记）。
+// 技能：天律（终结技·清空否极）、穷观（弃杀标记他角色代伤）、否极（濒死时恢复至仅失1体力并得否极标记）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '量子·存护·太卜司太卜'; // 属性·命途
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·天律（源 st_tianlv = SkillCard + ZeroCardViewAsSkill，L6629-6646）──
+    // ── 终结技·天律（源 st_tianlv = SkillCard + ZeroCardViewAsSkill，L6629-6646）──
     // 出牌阶段，若拥有否极标记，失5怒气并移除全部否极标记。
     bts_sk_tianlv: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L6644）：怒气≥5 且有否极标记
@@ -30,7 +30,7 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_tianlv');
             lib.bts.api.loseAngry(player, 5); // 源 L6633：LoseAngry(player, 5)
             // 源 L6634：setPlayerMark("@st_piji", 0)
-            player.removeMark('bts_sk_piji', player.countMark('bts_sk_piji'));
+            lib.bts.api.removeMark(player, 'bts_sk_piji', player.countMark('bts_sk_piji'));
         },
         ai: {
             // AI 口径：怒气≥5且有否极标记（filter 同门）；收益=清空标记重新武装否极——再买一次
@@ -103,11 +103,12 @@ export const skill = {
             // 本回合刚添加的标记；原 clear 子技同优先级随后执行，会把新标记当场抹掉（E-03）。
             // ③动态键（含目标 playerid）运行时注册：addMark/removeMark 在 log!==false 时会 get.info(key)，
             // 未注册即告警「孩子，你的技能…」；clearSuffixMarks 的移除走同一告警路径，故注册为记录型标记。
+            // ④这些标记是目标保护状态的持续期记录，不是技能失效自判，按 A19 说明保留而非迁 skillBlocker。
             for (const target of event.targets) {
                 const key = `bts_mk_qiongguan_${target.playerid}-start`;
                 lib.skill[key] ??= { markKind: 'record' };
                 lib.translate[key] ??= '穷观庇护';
-                player.addMark(key, 1);
+                lib.bts.api.addMark(player, key, 1);
             }
         },
         group: ['bts_sk_qiongguan_transfer'],
@@ -160,7 +161,7 @@ export const marks = {
         },
         async content(event, trigger, player) {
             // 源 L6710：addPlayerMark("@st_piji")
-            player.addMark('bts_sk_piji', 1);
+            lib.bts.api.addMark(player, 'bts_sk_piji', 1);
             // 源 L6711：recover(getLostHp() - 1) —— 回复至仅失1体力
             const amount = Math.max(0, player.maxHp - player.hp - 1);
             if (amount) await player.recover(player, amount);
@@ -170,8 +171,9 @@ export const marks = {
 
 export const translate = {
     bts_ch_fuxuan: '符玄',
-    bts_sk_tianlv: '天律',
-    bts_sk_tianlv_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，若你拥有${get.poptip('bts_glossary_st_piji_faq')}标记，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并移除全部${get.poptip('bts_glossary_st_piji_faq')}标记。`,
+    bts_sk_tianlv: '天律大衍，历劫归一',
+    bts_sk_tianlv_ab: '天律',
+    bts_sk_tianlv_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，若你拥有${get.poptip('bts_glossary_st_piji_faq')}标记，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并移除全部${get.poptip('bts_glossary_st_piji_faq')}标记。`,
     bts_sk_qiongguan: '穷观',
     // 源描述 L12020：「这些角色于你的下个回合开始前受到伤害时，伤害转移给你。」
     // 原写「本回合」与实际窗口（-start 标记于下个准备阶段清理）不符，改按源口径。
@@ -189,7 +191,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_tianlv_info: `${get.poptip('bts_glossary_bisha_faq')}；有${get.poptip('bts_glossary_st_piji_faq')}时-5${get.poptip('bts_glossary_nuqi_faq')}并清空${get.poptip('bts_glossary_st_piji_faq')}`,
+    bts_sk_tianlv_info: `${get.poptip('bts_glossary_ultimate_faq')}；有${get.poptip('bts_glossary_st_piji_faq')}时-5${get.poptip('bts_glossary_nuqi_faq')}并清空${get.poptip('bts_glossary_st_piji_faq')}`,
     bts_sk_qiongguan_info: '准备阶段可-1杀标记其他角色，其于你的下个回合开始前受伤害时由你承伤',
 };
 

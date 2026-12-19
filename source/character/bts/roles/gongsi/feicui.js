@@ -1,5 +1,5 @@
 // 翡翠（源 animal.lua L4797-4899）—— BOSS/高数值示例
-// 狱契必杀技消耗怒气打量子属性通常伤害并积累狱契；肆保给无契约者附加契约祝福；
+// 狱契终结技消耗怒气打量子属性通常伤害并积累狱契；肆保给无契约者附加契约祝福；
 // 烁牙在你或契约者造成伤害后累计烁牙，攒满8枚对全部受害者挥出量子【杀】。
 import {
     lib,
@@ -20,7 +20,7 @@ import { extensionPath } from '../../../../tool/utils/paths.js';
 export const sort = 'gongsi';
 export const title = '量子·智识·慈玉女士'; // 属性·命途
 export const intro =
-    `${B('翡翠')}是${get.poptip('bts_glossary_hudun_faq')}/${get.poptip('bts_glossary_bless_yingzi_faq')}流BOSS：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_yuqi'))}以${get.poptip('bts_glossary_nuqi_faq')}换取群体${get.poptip('bts_glossary_nature_dark_dmg_faq')}伤害并积攒${get.poptip('bts_sk_yuqi')}标记，` +
+    `${B('翡翠')}是${get.poptip('bts_glossary_hudun_faq')}/${get.poptip('bts_glossary_bless_yingzi_faq')}流BOSS：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_yuqi'))}以${get.poptip('bts_glossary_nuqi_faq')}换取群体${get.poptip('bts_glossary_nature_dark_dmg_faq')}伤害并积攒${get.poptip('bts_sk_yuqi')}标记，` +
     `${B(get.poptip('bts_sk_sibao'))}为无${get.poptip('bts_glossary_bless_yingzi_faq')}角色附加${get.poptip('bts_glossary_bless_yingzi_faq')}，${B(get.poptip('bts_sk_shuoya'))}随伤害积累层数，攒满后对全体受害者挥出量子【杀】。` +
     `<li>适合作为单机BOSS局主公开局（配合 customScenes 起始${get.poptip('bts_glossary_hudun_faq')}/${get.poptip('bts_glossary_nuqi_faq')}）`;
 
@@ -34,10 +34,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·狱契（源 st_yuqi，L4799-4818）──
+    // ── 终结技·狱契（源 st_yuqi，L4799-4818）──
     bts_sk_yuqi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        bts_nature_player: { angry: 5 },
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // enabled_at_play：怒气≥5
@@ -146,6 +147,7 @@ export const skill = {
 
     // ── 锁定技·烁牙（源 st_shuoya，L4854-4899）──
     bts_sk_shuoya: {
+        bts_nature_player: { mark: 'bts_sk_shuoya', above: 4 },
         trigger: { global: 'damageEnd' },
         forced: true,
         filter(event, player) {
@@ -160,10 +162,10 @@ export const skill = {
             if (!player.storage.bts_damagedBy.includes(trigger.player)) {
                 player.storage.bts_damagedBy.push(trigger.player);
             }
-            player.addMark('bts_sk_shuoya', 1); // 获得1枚烁牙标记（源 L4869）
+            lib.bts.api.addMark(player, 'bts_sk_shuoya', 1); // 获得1枚烁牙标记（源 L4869）
             if (player.countMark('bts_sk_shuoya') < 8) return;
             // 攒满8枚：弃8枚烁牙，视为对所有受到过由你造成的伤害的角色使用量子【杀】
-            player.removeMark('bts_sk_shuoya', 8);
+            lib.bts.api.removeMark(player, 'bts_sk_shuoya', 8);
             // 源 L5406：量子【杀】目标须在你的攻击范围内（canSlash 范围判定）
             const targets = (player.storage.bts_damagedBy || []).filter(
                 (p) => p.isAlive() && player.inRange(p),
@@ -175,7 +177,7 @@ export const skill = {
             );
             // 有狱契时，本体 directHit 集合会让此次【杀】无法被目标响应。
             if (player.countMark('bts_sk_yuqi') > 0) {
-                player.removeMark('bts_sk_yuqi', 1);
+                lib.bts.api.removeMark(player, 'bts_sk_yuqi', 1);
                 // 事件刚创建、未开始结算：本体还没在 useCard 内容里把 directHit 转成数组，
                 // 此刻不能 addArray；直接以数组赋值——本体的初始化只对“非数组”补空数组，
                 // 该值会被保留并在此【杀】的逐目标结算中生效。slice 断开与事件 targets 的引用。
@@ -197,8 +199,9 @@ export const skill = {
 
 export const translate = {
     bts_ch_feicui: '翡翠',
-    bts_sk_yuqi: '狱契',
-    bts_sk_yuqi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并对至少一名其他角色造成1点${get.poptip('bts_glossary_nature_dark_dmg_faq')}通常伤害，`
+    bts_sk_yuqi: '堕此欲渊，立此狱契',
+    bts_sk_yuqi_ab: '狱契',
+    bts_sk_yuqi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并对至少一名其他角色造成1点${get.poptip('bts_glossary_nature_dark_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}，`
         + `获得2枚${get.poptip('bts_sk_yuqi')}标记。`,
     bts_sk_sibao: '肆保',
     bts_sk_sibao_info: `出牌阶段开始时，若没有角色拥有${get.poptip('bts_glossary_bless_yingzi_faq')}，你可以弃置一张【杀】并选择一名其他角色，令其附加3层${get.poptip('bts_glossary_bless_yingzi_faq')}。`,
@@ -217,7 +220,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_yuqi_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色造成1点${get.poptip('bts_glossary_nature_dark_dmg_faq')}通常伤害，`
+    bts_sk_yuqi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色造成1点${get.poptip('bts_glossary_nature_dark_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}，`
         + `+2${get.poptip('bts_sk_yuqi')}`,
     bts_sk_sibao_info: `出牌阶段开始时，若无人拥有${get.poptip('bts_glossary_bless_yingzi_faq')}，可-1杀令1名其他角色+3层${get.poptip('bts_glossary_bless_yingzi_faq')}`,
     bts_sk_shuoya_info: `锁；你或拥有${get.poptip('bts_glossary_bless_yingzi_faq')}的角色造成伤害后，你+1枚${get.poptip('bts_sk_shuoya')}；达到8枚时-8枚，视为对所有受到过你伤害的角色使用量子杀；若你有${get.poptip('bts_sk_yuqi')}，可-1枚令此杀不能被响应`,

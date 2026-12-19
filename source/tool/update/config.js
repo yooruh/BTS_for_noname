@@ -3,8 +3,8 @@
 // ==================== 配置与常量 ====================
 
 // 更新模式：auto 代码包+媒体 md5 比对；code 仅代码；full 全覆盖；
-// retry_failed 仅重试失败文件（非独立模式，见 index.js isRetryMode）。
-const MODES = ['auto', 'code', 'full', 'retry_failed'];
+// package 整包覆盖（下载完整安装包，仅 PC 端可选）；retry_failed 仅重试失败文件（非独立模式，见 index.js isRetryMode）。
+const MODES = ['auto', 'code', 'full', 'package', 'retry_failed'];
 const DEFAULT_MODE = 'auto';
 
 export function normalizeMode(mode) {
@@ -29,7 +29,7 @@ const CONFIG = {
     },
     // 不属于扩展包内容、需在备份/清理/遍历中忽略的条目
     // （开发机上的 .git/scripts 等 + 运行时临时项，与 scripts/rebuild.mjs 的 EXCLUDES 对齐）
-    ignoredDirs: ['.git', '.vscode', 'node_modules', 'scripts', 'release', '.claude', '_temp_downloading', '_temp_update'],
+    ignoredDirs: ['.git', '.vscode', 'node_modules', 'scripts', 'release', '.claude', '_temp_downloading', '_temp_update', '_temp_optional'],
     ignoredFiles: ['.update_state.json', '.md5_cache.json', 'package.json', 'package-lock.json', 'jsconfig.json', '.gitignore', '.gitattributes'],
     previewBranch: 'main',              // 预览版固定使用的分支（main 最新代码，非已发布版）
     limits: {

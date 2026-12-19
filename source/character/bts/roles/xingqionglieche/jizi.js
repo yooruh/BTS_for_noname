@@ -1,8 +1,8 @@
-// 姬子（源 animal.lua L2223-2327）—— 天坠必杀技火属性群体通常伤害、乘胜攒标记炎杀、熔核点杀烧伤目标。
+// 姬子（源 animal.lua L2223-2327）—— 天坠终结技火属性群体通常伤害、乘胜攒标记炎杀、熔核点杀烧伤目标。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'xingqionglieche';
 export const title = '火·智识·群星的探险家'; // 属性·命途
 export const intro =
-    `${B('姬子')}是${get.poptip('bts_glossary_nature_flame_dmg_faq')}输出：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_tianzhui'))}用${get.poptip('bts_glossary_nuqi_faq')}对多名角色造成${get.poptip('bts_glossary_nature_flame_dmg_faq')}通常伤害，${get.poptip('bts_glossary_xingqi_faq')}时再给体力最高者附加${get.poptip('bts_glossary_nature_flame_faq')}；${B(get.poptip('bts_sk_chengsheng'))}别人获得附加时攒标记，攒够挥出炎杀；${B(get.poptip('bts_sk_ronghe'))}点杀${get.poptip('bts_glossary_abnormal_burn_faq')}目标。` +
+    `${B('姬子')}是${get.poptip('bts_glossary_nature_flame_dmg_faq')}输出：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_tianzhui'))}用${get.poptip('bts_glossary_nuqi_faq')}对多名角色造成${get.poptip('bts_glossary_nature_flame_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}，${get.poptip('bts_glossary_xingqi_faq')}时再给体力最高者附加${get.poptip('bts_glossary_nature_flame_faq')}；${B(get.poptip('bts_sk_chengsheng'))}别人获得附加时攒标记，攒够挥出炎杀；${B(get.poptip('bts_sk_ronghe'))}点杀${get.poptip('bts_glossary_abnormal_burn_faq')}目标。` +
     `<li>${get.poptip('bts_glossary_nature_flame_dmg_faq')}伤害对无附加目标附加炎、对${get.poptip('bts_glossary_nature_flame_faq')}目标触发${get.poptip('bts_glossary_abnormal_burn_faq')}、对其他附加目标移除并增伤`;
 
 export const character = {
@@ -15,10 +15,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·天坠（源 st_tianzhui = ZeroCardViewAsSkill + Death 触发，L2224-2264）──
+    // ── 终结技·天坠（源 st_tianzhui = ZeroCardViewAsSkill + Death 触发，L2224-2264）──
     bts_sk_tianzhui: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        bts_nature_player: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // enabled_at_play：怒气≥4
@@ -98,7 +99,7 @@ export const skill = {
     // ── 锁定技·乘胜（源 st_chengsheng = TriggerSkill Compulsory MarkChanged，V2.5 L3047）──
     bts_sk_chengsheng: {
         // 源 V2.5 把 `mark.gain > 0`（获得属性）改为 `< 0`（**失去**属性）→ 监听标记移除事件
-        trigger: { global: 'bts_mark_remove' },
+        trigger: { global: 'removeMark' },
         forced: true,
         // 计数展示（源用可见标记 @st_chengsheng + 图标）：mark+intro 使攒标进度在头像可见（参照 kuangxiang_buff 范式）
         mark: true,
@@ -118,9 +119,9 @@ export const skill = {
             );
         },
         async content(event, trigger, player) {
-            player.addMark('bts_sk_chengsheng', 1); // 发动由引擎自动记录
+            lib.bts.api.addMark(player, 'bts_sk_chengsheng', 1); // 发动由引擎自动记录
             if (player.countMark('bts_sk_chengsheng') < 3) return;
-            player.removeMark(
+            lib.bts.api.removeMark(player, 
                 'bts_sk_chengsheng',
                 player.countMark('bts_sk_chengsheng'),
             );
@@ -180,7 +181,7 @@ export const skill = {
                     if (!lib.bts.api.getAbnor(t, 'burn')) continue;
                     const nature = lib.bts.api.getNature(null, t);
                     const dmg =
-                        1 + (nature && nature !== 'flame' ? 1 : 0); // 相克+1（非必杀技，无星启+1）
+                        1 + (nature && nature !== 'flame' ? 1 : 0); // 相克+1（非终结技，无星启+1）
                     best = Math.max(best, dmg + (t.hp <= dmg ? 1 : 0));
                 }
                 if (!best) return -1;
@@ -216,9 +217,10 @@ export const translate = {
     'bts_ch_jizi_skin8': '皮肤8',
     'bts_ch_jizi_skin9': '皮肤9',
     bts_ch_jizi: '姬子',
-    bts_sk_tianzhui: '天坠',
-    bts_sk_tianzhui_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
-        + `对这些角色各造成1点${get.poptip('bts_glossary_nature_flame_dmg_faq')}通常伤害，然后若你为${get.poptip('bts_glossary_xingqi_faq')}，`
+    bts_sk_tianzhui: '天坠之火',
+    bts_sk_tianzhui_ab: '天坠',
+    bts_sk_tianzhui_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+        + `对这些角色各造成1点${get.poptip('bts_glossary_nature_flame_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}，然后若你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `你令其中体力值最多的角色各附加${get.poptip('bts_glossary_nature_flame_faq')}。当你以此法杀死一名角色后，你回复1点${get.poptip('bts_glossary_nuqi_faq')}。`,
     bts_sk_chengsheng: '乘胜',
     bts_sk_chengsheng_info: `锁定技，当其他角色失去属性后，你获得1枚${get.poptip('bts_sk_chengsheng')}标记，若标记数不小于3，移除这些标记，视为对所有受到过由你造成伤害的角色使用炎【杀】。`,
@@ -235,7 +237,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_tianzhui_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色各造成1点${get.poptip('bts_glossary_nature_flame_dmg_faq')}通常伤害；`
+    bts_sk_tianzhui_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色各造成1点${get.poptip('bts_glossary_nature_flame_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}；`
         + `${get.poptip('bts_glossary_xingqi_faq')}则令其中体力值最多的角色各附加炎属性；当你以此法杀死一名角色后，+1${get.poptip('bts_glossary_nuqi_faq')}`,
     bts_sk_chengsheng_info: `锁；其他角色失去属性后，你+1枚${get.poptip('bts_sk_chengsheng')}；达到3枚时移除全部，视为对所有受到过你伤害的角色使用炎杀`,
     bts_sk_ronghe_info: `出牌阶段，-1杀对1名${get.poptip('bts_glossary_abnormal_burn_faq')}角色造成1点${get.poptip('bts_glossary_nature_flame_dmg_faq')}伤害`,

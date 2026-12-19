@@ -1,8 +1,8 @@
-// 真理医生（源 animal.lua L3164-3250）—— 悖论必杀技短见、推理锁定追击、助产结束阶段判定。
+// 真理医生（源 animal.lua L3164-3250）—— 悖论终结技短见、推理锁定追击、助产结束阶段判定。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yinhe';
 export const title = '虚数·巡猎·万物皆流'; // 属性·命途
 export const intro =
-    `${B('真理医生')}是追击控制：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_beilun'))}令目标附加${get.poptip('bts_glossary_abnormal_duanjian_faq')}并造成伤害，${B(get.poptip('bts_sk_tuili'))}锁定追击受伤的${get.poptip('bts_glossary_abnormal_duanjian_faq')}目标，${B(get.poptip('bts_sk_zhuchan'))}在结束阶段弃【杀】判定追击。` +
+    `${B('真理医生')}是追击控制：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_beilun'))}令目标附加${get.poptip('bts_glossary_abnormal_duanjian_faq')}并造成伤害，${B(get.poptip('bts_sk_tuili'))}锁定追击受伤的${get.poptip('bts_glossary_abnormal_duanjian_faq')}目标，${B(get.poptip('bts_sk_zhuchan'))}在结束阶段弃【杀】判定追击。` +
     `<li>${get.poptip('bts_glossary_abnormal_duanjian_faq')}角色被他人伤害时你会自动对其使用【杀】`;
 
 export const character = {
@@ -15,10 +15,10 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·悖论（源 st_beilun = ZeroCardViewAsSkill，L3165-3187）──
+    // ── 终结技·悖论（源 st_beilun = ZeroCardViewAsSkill，L3165-3187）──
     bts_sk_beilun: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 5);
@@ -49,7 +49,7 @@ export const skill = {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_beilun')) return -1;
                 const isGod = lib.bts.api.god(player);
                 const layers = isGod ? 3 : 2; // 短见层数（描述：星启改3）
-                const d = isGod ? 2 : 1; // 星启：必杀技伤害+1（rules/globalrules.js L54-55）
+                const d = isGod ? 2 : 1; // 星启：终结技伤害+1（rules/globalrules.js L54-55）
                 let best = 0;
                 for (const t of game.players) {
                     if (!t.isAlive() || t === player) continue;
@@ -191,8 +191,9 @@ export const skill = {
 
 export const translate = {
     bts_ch_zhenliyisheng: '真理医生',
-    bts_sk_beilun: '悖论',
-    bts_sk_beilun_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
+    bts_sk_beilun: '三段悖论',
+    bts_sk_beilun_ab: '悖论',
+    bts_sk_beilun_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
         + `令其附加2层${get.poptip('bts_glossary_abnormal_duanjian_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}则改为3层），`
         + `对其造成1点伤害。`,
     bts_sk_tuili: '推理',
@@ -211,7 +212,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_beilun_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+2层${get.poptip('bts_glossary_abnormal_duanjian_faq')}并造成1点伤害（${get.poptip('bts_glossary_xingqi_faq')}改3）`,
+    bts_sk_beilun_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+2层${get.poptip('bts_glossary_abnormal_duanjian_faq')}并造成1点伤害（${get.poptip('bts_glossary_xingqi_faq')}改3）`,
     bts_sk_tuili_info: `锁；${get.poptip('bts_glossary_abnormal_duanjian_faq')}角色受到非你的伤害时，移除1层${get.poptip('bts_glossary_abnormal_duanjian_faq')}并视为对其用杀`,
     bts_sk_zhuchan_info: '结束阶段，-1杀选1名其他角色弃其1手牌，判定点数≤其异常种类数×3则视为对其用杀',
 };

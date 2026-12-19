@@ -1,5 +1,5 @@
 // 赛飞儿（源 animal.lua L8111-8222）—— 主顾、欺诈与顺手牵羊追击。
-// 技能：敬上（必杀技·顺手+诅咒）、热情（顺手标主顾/主顾受伤积欺诈+追杀）、套银（结束阶段顺手+混乱）。
+// 技能：敬上（终结技·顺手+诅咒）、热情（顺手标主顾/主顾受伤积欺诈+追杀）、套银（结束阶段顺手+混乱）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'huangjinyi';
 export const title = '量子·虚无·捷足的羁客'; // 属性·命途
@@ -16,12 +16,12 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·敬上（源 st_jingshang = SkillCard + ZeroCardViewAsSkill，L8112-8139）──
+    // ── 终结技·敬上（源 st_jingshang = SkillCard + ZeroCardViewAsSkill，L8112-8139）──
     // 出牌阶段，失5怒气，对攻击范围内一名区域有牌的角色视为使用【顺手牵羊】；
     // 弃置全部欺诈标记，其附加 欺诈数/4（星启为3） 层诅咒。
     bts_sk_jingshang: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L8137）：怒气≥5（无名杀把选目标条件并入 filter 可行性）
@@ -50,7 +50,7 @@ export const skill = {
             lib.bts.api.loseAngry(player, 5); // 源 L8121：LoseAngry(player, 5)
             // 源 L8122：ViewAsCardOnly "snatch" —— 视为使用【顺手牵羊】
             const fraud = player.countMark('bts_mk_qizha');
-            player.removeMark('bts_mk_qizha', fraud); // 源 L8126：loseAllMarks(@qizha)
+            lib.bts.api.removeMark(player, 'bts_mk_qizha', fraud); // 源 L8126：loseAllMarks(@qizha)
             await player.useCard(
                 {
                     name: 'shunshou',
@@ -121,14 +121,14 @@ export const skill = {
                         true,
                     ),
                 )) {
-                    current.removeMark('bts_mk_zhugu', current.countMark('bts_mk_zhugu'));
+                    lib.bts.api.removeMark(current, 'bts_mk_zhugu', current.countMark('bts_mk_zhugu'));
                 }
-                target.addMark('bts_mk_zhugu', 1);
+                lib.bts.api.addMark(target, 'bts_mk_zhugu', 1);
                 return;
             }
             // 源 L8159：p:gainMark("@qizha", damage.damage)（trigger=damageEnd 事件）
             const target = trigger.player;
-            player.addMark('bts_mk_qizha', trigger.num);
+            lib.bts.api.addMark(player, 'bts_mk_qizha', trigger.num);
             // 源 L8160-8164：伤害来源不为你且每回合未用过 → 视为对受伤者使用【杀】
             if (
                 !trigger.source ||
@@ -253,8 +253,9 @@ export const translate = {
     'bts_ch_saifeier_skin8': '皮肤8',
     'bts_ch_saifeier_skin9': '皮肤9',
     bts_ch_saifeier: '赛飞儿',
-    bts_sk_jingshang: '敬上',
-    bts_sk_jingshang_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择攻击范围内一名区域里有牌的角色，`
+    bts_sk_jingshang: '猫咪怪盗，敬上！',
+    bts_sk_jingshang_ab: '敬上',
+    bts_sk_jingshang_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择攻击范围内一名区域里有牌的角色，`
         + `视为对其使用【顺手牵羊】。你弃置全部${get.poptip('bts_glossary_qizha_faq')}标记，其附加弃置数量/4层诅咒（若你为${get.poptip('bts_glossary_xingqi_faq')}则改为3）。`,
     bts_sk_reqing: '热情',
     bts_sk_reqing_info: `锁定技，当你使用【顺手牵羊】指定唯一目标后，其获得1枚${get.poptip('bts_glossary_zhugu_faq')}标记，其他角色失去全部${get.poptip('bts_glossary_zhugu_faq')}标记；`
@@ -277,7 +278,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_jingshang_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，视为对攻击范围内一名区域里有牌的角色使用顺手牵羊；-全部${get.poptip('bts_glossary_qizha_faq')}，其附加弃置数/4层诅咒`,
+    bts_sk_jingshang_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，视为对攻击范围内一名区域里有牌的角色使用顺手牵羊；-全部${get.poptip('bts_glossary_qizha_faq')}，其附加弃置数/4层诅咒`,
     bts_sk_reqing_info: `锁；使用顺手牵羊指定唯一目标后，其获得${get.poptip('bts_glossary_zhugu_faq')}；拥有${get.poptip('bts_glossary_zhugu_faq')}的角色受到伤害时，`
         + `你+等量${get.poptip('bts_glossary_qizha_faq')}，若来源不为你，可视为对其用杀（每回合限一次）`,
     bts_sk_taoyin_info: `结束阶段，可-1杀，视为对距离1以内一名区域里有牌的其他角色使用顺手牵羊，其+1层${get.poptip('bts_glossary_abnormal_confuse_faq')}`,

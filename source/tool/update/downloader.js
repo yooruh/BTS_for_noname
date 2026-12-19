@@ -10,11 +10,133 @@ import { updateLogger } from './logger.js';
 // 因此原生下到这里之后，仍可用 game.promises.readFile 按扩展内相对路径读回。
 const NATIVE_DOWNLOAD_DIRECTORY = 'EXTERNAL';
 
+// 取消与既有 ExtensionUpdater 约定的错误口径保持一致（classifyError 归类为 cancelled）
+const CANCEL_MESSAGE = '下载已取消';
+
 // 把扩展内相对路径拆成「目录 + 文件名」，供 game.promises.writeFile(data, path, name) 使用
 function splitTempPath(tempPath) {
     const index = tempPath.lastIndexOf('/');
     if (index < 0) return { dir: '', name: tempPath };
     return { dir: tempPath.slice(0, index), name: tempPath.slice(index + 1) };
+}
+
+function createCancelError(reason) {
+    const error = new Error(reason || CANCEL_MESSAGE);
+    error.cancelled = true;
+    return error;
+}
+
+function isCancelError(error) {
+    if (!error) return false;
+    if (error.cancelled) return true;
+    return String(error?.message || error).includes(CANCEL_MESSAGE);
+}
+
+// Range 续传响应不符合预期（服务器忽略 Range 或 Content-Range 不匹配）时由 download 丢弃部分文件重下
+function createRangeFallbackError(message) {
+    const error = new Error(message || '服务器未按 Range 返回部分内容');
+    error.rangeFallback = true;
+    return error;
+}
+
+function toUint8Array(data) {
+    if (!data) return new Uint8Array(0);
+    if (data instanceof Uint8Array) return data;
+    if (data instanceof ArrayBuffer) return new Uint8Array(data);
+    if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    if (typeof data === 'string') return new TextEncoder().encode(data);
+    return new Uint8Array(0);
+}
+
+function concatChunks(parts) {
+    let size = 0;
+    for (const part of parts) {
+        size += part?.byteLength || part?.length || 0;
+    }
+    const merged = new Uint8Array(size);
+    let offset = 0;
+    for (const part of parts) {
+        if (!part) continue;
+        const bytes = part instanceof Uint8Array ? part : toUint8Array(part);
+        merged.set(bytes, offset);
+        offset += bytes.byteLength;
+    }
+    return merged;
+}
+
+function exactArrayBuffer(bytes) {
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
+
+// 取消句柄：调用方持有并调用 abort()/cancel()；同时兼容浏览器标准 AbortSignal
+class DownloadCancelToken {
+    constructor() {
+        this.aborted = false;
+        this.reason = '';
+        this._listeners = new Set();
+    }
+
+    abort(reason = CANCEL_MESSAGE) {
+        if (this.aborted) return;
+        this.aborted = true;
+        this.reason = reason || CANCEL_MESSAGE;
+        const listeners = [...this._listeners];
+        this._listeners.clear();
+        for (const listener of listeners) {
+            try {
+                listener(this.reason);
+            } catch (error) {
+                console.warn('[下载取消] 监听器执行失败:', error);
+            }
+        }
+    }
+
+    cancel() {
+        this.abort(CANCEL_MESSAGE);
+    }
+
+    onAbort(listener) {
+        if (typeof listener !== 'function') return () => { };
+        if (this.aborted) {
+            listener(this.reason);
+            return () => { };
+        }
+        this._listeners.add(listener);
+        return () => { this._listeners.delete(listener); };
+    }
+
+    throwIfAborted() {
+        if (this.aborted) throw createCancelError(this.reason);
+    }
+}
+
+function normalizeCancelHandle(handle) {
+    if (!handle) return null;
+    if (typeof handle.onAbort === 'function' && typeof handle.aborted === 'boolean') return handle;
+    if (typeof handle.addEventListener === 'function' && typeof handle.aborted === 'boolean') {
+        const token = new DownloadCancelToken();
+        if (handle.aborted) token.abort(CANCEL_MESSAGE);
+        else handle.addEventListener('abort', () => token.abort(CANCEL_MESSAGE), { once: true });
+        return token;
+    }
+    return null;
+}
+
+// 续传元数据必须与本次清单声明的组件版本、归档与 MD5 完全一致，否则不得复用旧部分文件
+function isResumeMetaValid(meta, identity) {
+    if (!meta || typeof meta !== 'object' || meta.schema !== 1) return false;
+    if (!identity || !identity.md5) return false;
+    const saved = meta.identity;
+    if (!saved || typeof saved !== 'object') return false;
+    if (String(saved.remote || '') !== String(identity.remote || '')) return false;
+    if (String(saved.md5 || '') !== String(identity.md5 || '')) return false;
+    if ((Number(saved.size) || 0) !== (Number(identity.size) || 0)) return false;
+    if (String(saved.version || '') !== String(identity.version || '')) return false;
+    if (String(saved.archive || '') !== String(identity.archive || '')) return false;
+    const received = Number(meta.received) || 0;
+    if (received <= 0) return false;
+    if (identity.size > 0 && received >= identity.size) return false;
+    return true;
 }
 
 // ==================== 下载任务实体 ====================
@@ -32,6 +154,12 @@ class DownloadTask {
         this.kind = info.kind || 'file';       // 'file' 普通文件 | 'zip' 代码包哨兵
         this.urls = Array.isArray(info.urls) && info.urls.length > 0 ? info.urls : null; // 显式下载地址列表
         this.downloadedBytes = 0;
+        this.cancelToken = normalizeCancelHandle(info.cancelToken || info.signal || null);
+        this.resume = info.resume === true;                  // 允许取消后保留部分文件并在下次续传
+        this.resumeMetaPath = info.resumeMetaPath || null;   // 续传元数据路径（默认 `${temp}.resume.json`）
+        this.resumeIdentity = info.resumeIdentity || null;   // 归属校验信息（版本/归档名等，配合 remote/md5/size 使用）
+        this.resumeOffset = 0;                               // 本次下载实际使用的续传偏移（供进度文案读取）
+        this.rangeIgnored = false;                           // 服务器忽略 Range 并回退整包重下
     }
 }
 
@@ -42,16 +170,10 @@ class SmartDownloader {
         this.tokens = tokenManager;
         this.env = Environment.getEnvironmentType();
         this.activeRequests = new Set();
-        this.isCancelled = false;
         this.lenientMd5 = false;          // 预览模式：md5 不一致仅警告，不删临时文件、不失败
         this.lenientMismatches = [];      // 宽松模式下被接受的 md5 不符文件（供汇总警告）
         this.nativeProgressBound = false; // 原生进度监听只向原生注册一次（按 url 分发，避免每个文件都注册回调）
         this.nativeProgressByUrl = new Map();
-    }
-
-    cancelAll() {
-        this.isCancelled = true;
-        this.activeRequests.clear();
     }
 
     // 将 AggregateError/cause 中的底层网络错误展开，保留可用于分类和展示的信息
@@ -113,11 +235,27 @@ class SmartDownloader {
         try {
             await onProgress(received, total);
         } catch (error) {
+            // 取消错误必须向上传播，其余界面回调异常保持只告警
+            if (error && error.cancelled) throw error;
             console.warn('[下载进度] 回调失败:', error);
         }
     }
 
-    async downloadViaNode(url, tempPath, onProgress, redirectsLeft = 5, relaxTls = false) {
+    // 当前环境实际使用的下载通道及能力：Node/Fetch 可按 Range 续传并硬中断，原生与 game.download 仅能边界停止
+    getChannelCapabilities() {
+        if (this.env === 'node' || this.env === 'electron-renderer') {
+            return { name: this.env, resumable: true, interruptible: true };
+        }
+        if (typeof game.download === 'function') {
+            return { name: 'game', resumable: false, interruptible: false };
+        }
+        if (this.getNativeBridge()) {
+            return { name: 'capacitor', resumable: false, interruptible: false };
+        }
+        return { name: 'fetch', resumable: true, interruptible: true };
+    }
+
+    async downloadViaNode(url, tempPath, onProgress, redirectsLeft = 5, relaxTls = false, options = {}) {
         const require = window.require;
         const fs = require('fs');
         const path = require('path');
@@ -125,31 +263,104 @@ class SmartDownloader {
         const targetPath = path.resolve(window.__dirname, tempPath);
         await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
 
+        const cancelToken = options.cancelToken || null;
+        const resumeOffset = Math.max(0, Number(options.resumeOffset) || 0);
+        const expectedSize = Number(options.expectedSize) || 0;
+        const keepPartial = options.keepPartial === true;
+
+        // 续传前核对本地部分文件长度，与元数据不一致时交给 download 丢弃缓存整包重下
+        if (resumeOffset > 0) {
+            try {
+                const stat = await fs.promises.stat(targetPath);
+                if (stat.size !== resumeOffset) {
+                    throw createRangeFallbackError(`本地部分文件大小不一致：${stat.size} != ${resumeOffset}`);
+                }
+            } catch (error) {
+                if (error?.rangeFallback) throw error;
+                throw createRangeFallbackError(`本地部分文件不可续传：${String(error?.message || error)}`);
+            }
+        }
+
         return await new Promise((resolve, reject) => {
             let request = null;
+            let response = null;
             let file = null;
             let settled = false;
-            let received = 0;
+            let cancelled = false;
+            let writtenBytes = 0;
+            let total = 0;
+            let rangeIgnored = false;
+            let writeChain = Promise.resolve();
+            let removeCancelListener = () => { };
 
             const cleanupFile = async () => {
                 try {
                     await fs.promises.rm(targetPath, { force: true });
                 } catch (e) { }
             };
-            const fail = (error) => {
+
+            const closeFile = async () => {
+                if (!file || file.closed || file.destroyed) return;
+                await new Promise((resolveClose) => {
+                    let done = false;
+                    let timer = null;
+                    const finish = () => {
+                        if (done) return;
+                        done = true;
+                        if (timer) clearTimeout(timer);
+                        resolveClose();
+                    };
+                    file.once('close', finish);
+                    file.once('error', finish);
+                    try {
+                        file.end();
+                    } catch (e) {
+                        finish();
+                        return;
+                    }
+                    timer = setTimeout(finish, 3000);
+                });
+            };
+
+            const fail = async (error) => {
                 if (settled) return;
                 settled = true;
+                removeCancelListener();
+                const wrapped = error instanceof Error ? error : new Error(String(error));
+                const cancelError = isCancelError(wrapped);
+                if (response && !response.destroyed) response.destroy();
                 if (request && !request.destroyed) request.destroy();
-                if (file && !file.destroyed) file.destroy();
-                cleanupFile().finally(() => reject(error instanceof Error ? error : new Error(String(error))));
+                await closeFile();
+                let partialBytes = writtenBytes;
+                if (cancelError) {
+                    try {
+                        const stat = await fs.promises.stat(targetPath);
+                        partialBytes = Math.max(0, Number(stat.size) || 0);
+                    } catch (e) { }
+                    wrapped.partialBytes = partialBytes;
+                }
+                if (!(cancelError && keepPartial && partialBytes > 0)) {
+                    await cleanupFile();
+                }
+                reject(wrapped);
+            };
+
+            const handleCancel = () => {
+                if (settled || cancelled) return;
+                cancelled = true;
+                if (response && !response.destroyed) response.destroy();
+                if (request && !request.destroyed) request.destroy();
+                fail(createCancelError(cancelToken?.reason));
             };
 
             let parsed;
             try {
                 parsed = new URL(url);
                 const transport = parsed.protocol === 'https:' ? require('https') : require('http');
+                const headers = { 'User-Agent': 'AppleWebkit' };
+                if (resumeOffset > 0) headers.Range = `bytes=${resumeOffset}-`;
                 request = transport.get(parsed, {
-                    headers: { 'User-Agent': 'AppleWebkit' },
+                    headers,
                     // 默认严格校验证书；relaxTls（证书错误降级）时关闭，保证国内网络/代理下仍可下载
                     ...(parsed.protocol === 'https:' ? { rejectUnauthorized: !relaxTls } : {})
                 });
@@ -158,13 +369,29 @@ class SmartDownloader {
                 return;
             }
 
+            if (cancelToken) {
+                if (cancelToken.aborted) {
+                    fail(createCancelError(cancelToken.reason));
+                    return;
+                }
+                removeCancelListener = cancelToken.onAbort(handleCancel);
+            }
+
             request.once('error', (error) => {
+                if (settled) return;
+                if (cancelled || cancelToken?.aborted) {
+                    fail(createCancelError(cancelToken?.reason));
+                    return;
+                }
                 // TLS 证书校验失败 → 清理后以宽松校验对该 URL 重试一次
                 if (!relaxTls && this.isCertError(error)) {
                     updateLogger.warn('下载', `证书校验失败，自动降级为宽松校验重试: ${url}`);
+                    settled = true;
+                    removeCancelListener();
                     if (request && !request.destroyed) request.destroy();
-                    cleanupFile().then(() => {
-                        this.downloadViaNode(url, tempPath, onProgress, redirectsLeft, true)
+                    const cleanupFirst = resumeOffset > 0 ? Promise.resolve() : cleanupFile();
+                    cleanupFirst.then(() => {
+                        this.downloadViaNode(url, tempPath, onProgress, redirectsLeft, true, options)
                             .then(resolve, reject);
                     });
                     return;
@@ -172,79 +399,150 @@ class SmartDownloader {
                 fail(error);
             });
             request.setTimeout(CONFIG.limits.timeout, () => {
+                if (settled || cancelled) return;
                 const error = new Error(`下载超时: ${url}`);
                 error.code = 'ETIMEDOUT';
                 fail(error);
             });
 
-            request.once('response', (response) => {
-                const status = response.statusCode || 0;
-                const location = response.headers.location;
+            request.once('response', (res) => {
+                response = res;
+                if (settled || cancelled) {
+                    res.resume();
+                    return;
+                }
+                const status = res.statusCode || 0;
+                const location = res.headers.location;
                 if ([301, 302, 303, 307, 308].includes(status) && location) {
-                    response.resume();
+                    res.resume();
                     if (redirectsLeft <= 0) {
                         fail(new Error(`重定向次数过多: ${url}`));
                         return;
                     }
                     settled = true;
+                    removeCancelListener();
                     request.destroy();
-                    cleanupFile()
-                        .then(() => this.downloadViaNode(new URL(location, parsed).href, tempPath, onProgress, redirectsLeft - 1, relaxTls))
+                    // 续传时已有部分文件，重定向前不得删除
+                    const cleanupFirst = resumeOffset > 0 ? Promise.resolve() : cleanupFile();
+                    cleanupFirst
+                        .then(() => this.downloadViaNode(new URL(location, parsed).href, tempPath, onProgress, redirectsLeft - 1, relaxTls, options))
                         .then(resolve, reject);
                     return;
                 }
-                if (status < 200 || status >= 300) {
-                    response.resume();
-                    const error = new Error(`HTTP ${status}: ${url}`);
-                    error.code = `HTTP_${status}`;
-                    fail(error);
-                    return;
-                }
 
-                const total = Number(response.headers['content-length']) || 0;
-                try {
-                    file = fs.createWriteStream(targetPath);
-                } catch (error) {
-                    response.destroy();
-                    fail(error);
-                    return;
-                }
-
-                response.once('error', fail);
-                file.once('error', fail);
-                // 手动写入以支持异步进度回调背压，保证UI事件按字节顺序到达。
-                response.on('data', (chunk) => {
-                    response.pause();
-                    received += chunk.length;
-                    const resume = () => {
-                        if (!settled) response.resume();
-                    };
-                    Promise.all([
-                        this.emitProgress(onProgress, received, total),
-                        new Promise((resolveWrite, rejectWrite) => {
-                            file.write(chunk, error => error ? rejectWrite(error) : resolveWrite());
-                        })
-                    ]).then(resume, fail);
-                });
-                response.once('end', () => {
-                    if (!settled) file.end();
-                });
-                file.once('finish', () => {
-                    if (settled) return;
-                    response.destroy();
-                    file.close(async (error) => {
-                        if (error) {
-                            fail(error);
+                let startOffset = 0;
+                let responseTotal = 0;
+                if (resumeOffset > 0) {
+                    if (status === 206) {
+                        const range = String(res.headers['content-range'] || '');
+                        const match = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(range.trim());
+                        if (!match || Number(match[1]) !== resumeOffset) {
+                            res.resume();
+                            fail(createRangeFallbackError(`续传响应的 Content-Range 无效：${range || '缺失'}`));
                             return;
                         }
-                        try {
-                            await this.emitProgress(onProgress, received, total || received);
-                            const data = await fs.promises.readFile(targetPath);
-                            settled = true;
-                            resolve({ data, size: data.byteLength });
-                        } catch (readError) {
-                            fail(readError);
+                        const rangeTotal = match[3] === '*' ? 0 : Number(match[3]);
+                        const contentLength = Number(res.headers['content-length']) || 0;
+                        if (expectedSize > 0 && rangeTotal > 0 && rangeTotal !== expectedSize) {
+                            res.resume();
+                            fail(createRangeFallbackError(`续传文件总大小不一致：${rangeTotal} != ${expectedSize}`));
+                            return;
                         }
+                        startOffset = resumeOffset;
+                        responseTotal = rangeTotal || (contentLength ? startOffset + contentLength : expectedSize);
+                    } else if (status === 416) {
+                        res.resume();
+                        fail(createRangeFallbackError('服务器拒绝 Range 请求（HTTP 416）'));
+                        return;
+                    } else if (status >= 200 && status < 300) {
+                        // 服务器忽略 Range，返回整包：以截断模式重写临时文件并回退整包重下
+                        rangeIgnored = true;
+                        try {
+                            options.onRangeIgnored?.({ url, status });
+                        } catch (e) { }
+                        responseTotal = Number(res.headers['content-length']) || 0;
+                    } else {
+                        res.resume();
+                        const error = new Error(`HTTP ${status}: ${url}`);
+                        error.code = `HTTP_${status}`;
+                        fail(error);
+                        return;
+                    }
+                } else {
+                    if (status < 200 || status >= 300) {
+                        res.resume();
+                        const error = new Error(`HTTP ${status}: ${url}`);
+                        error.code = `HTTP_${status}`;
+                        fail(error);
+                        return;
+                    }
+                    responseTotal = Number(res.headers['content-length']) || 0;
+                }
+
+                writtenBytes = startOffset;
+                total = responseTotal;
+                try {
+                    file = fs.createWriteStream(targetPath, { flags: startOffset > 0 ? 'a' : 'w' });
+                } catch (error) {
+                    res.destroy();
+                    fail(error);
+                    return;
+                }
+
+                res.once('error', (error) => {
+                    if (settled) return;
+                    if (cancelled || cancelToken?.aborted) fail(createCancelError(cancelToken?.reason));
+                    else fail(error);
+                });
+                res.once('aborted', () => {
+                    if (settled) return;
+                    if (!cancelled && !cancelToken?.aborted) fail(new Error(`连接中断: ${url}`));
+                });
+                file.once('error', (error) => {
+                    if (settled) return;
+                    fail(error);
+                });
+                // 手动写入以支持异步进度回调背压，保证UI事件按字节顺序到达。
+                res.on('data', (chunk) => {
+                    if (settled || cancelled) return;
+                    res.pause();
+                    writeChain = writeChain.then(async () => {
+                        if (settled) return;
+                        if (cancelToken?.aborted) throw createCancelError(cancelToken.reason);
+                        await new Promise((resolveWrite, rejectWrite) => {
+                            file.write(chunk, (error) => error ? rejectWrite(error) : resolveWrite());
+                        });
+                        writtenBytes += chunk.length;
+                        await this.emitProgress(onProgress, writtenBytes, total || writtenBytes);
+                        if (!settled && !cancelToken?.aborted) res.resume();
+                    }).catch((error) => {
+                        if (settled) return;
+                        if (cancelled || cancelToken?.aborted) fail(createCancelError(cancelToken?.reason));
+                        else fail(error);
+                    });
+                });
+                res.once('end', () => {
+                    if (settled) return;
+                    writeChain.then(async () => {
+                        if (settled) return;
+                        await closeFile();
+                        if (settled) return;
+                        if (cancelled || cancelToken?.aborted) {
+                            fail(createCancelError(cancelToken?.reason));
+                            return;
+                        }
+                        if (total > 0 && writtenBytes < total) {
+                            fail(new Error(`下载不完整: ${writtenBytes}/${total}`));
+                            return;
+                        }
+                        await this.emitProgress(onProgress, writtenBytes, total || writtenBytes);
+                        const data = await fs.promises.readFile(targetPath);
+                        settled = true;
+                        removeCancelListener();
+                        resolve({ data, size: data.byteLength, resumed: startOffset > 0, rangeIgnored });
+                    }).catch((error) => {
+                        if (settled) return;
+                        fail(error);
                     });
                 });
             });
@@ -297,17 +595,25 @@ class SmartDownloader {
      * 由原生层直接发请求落盘——不受 WebView 跨域（CORS）限制，也不需要把整包读进 JS 内存。
      * 官方移动端壳的 preload 只补了 readFile/writeFile 等文件接口，没有实现 game.download，
      * 因此这条通道是手机端唯一能稳定下载的路径。
+     * 原生桥不支持中断也不支持 Range：取消只能在返回后的边界检查并清理临时文件。
      */
-    async downloadViaCapacitor(url, tempPath, onProgress) {
+    async downloadViaCapacitor(url, tempPath, onProgress, options = {}) {
         const bridge = this.getNativeBridge();
         const { dir } = splitTempPath(tempPath);
         if (!bridge) throw new Error('当前环境不支持原生下载（Capacitor 桥不可用）');
+        const cancelToken = options.cancelToken || null;
+        if (cancelToken?.aborted) throw createCancelError(cancelToken.reason);
         // 原生 downloadFile 只创建根目录，不创建子目录，这里先建好
         if (dir) await game.promises.ensureDirectory(dir);
 
         this.ensureNativeProgressBridge(bridge);
         const progressHandler = onProgress
-            ? (received, total) => { void this.emitProgress(onProgress, received, total); }
+            ? (received, total) => {
+                this.emitProgress(onProgress, received, total).catch((error) => {
+                    if (error?.cancelled) return;
+                    console.warn('[下载进度] 回调失败:', error);
+                });
+            }
             : null;
         if (progressHandler) this.nativeProgressByUrl.set(url, progressHandler);
         try {
@@ -319,8 +625,17 @@ class SmartDownloader {
                 connectTimeout: CONFIG.limits.timeout,
                 readTimeout: CONFIG.limits.timeout,
             });
+        } catch (error) {
+            if (cancelToken?.aborted) throw createCancelError(cancelToken.reason);
+            throw error;
         } finally {
             if (progressHandler) this.nativeProgressByUrl.delete(url);
+        }
+
+        // 原生返回后检查取消：无法硬中断，只能在此边界停止并清理临时文件
+        if (cancelToken?.aborted) {
+            await this.removeTempFile(tempPath);
+            throw createCancelError(cancelToken.reason);
         }
 
         // 原生层可能「调用成功但文件没落盘」（目录/权限异常），以实际文件为准
@@ -330,67 +645,193 @@ class SmartDownloader {
     }
 
     /**
-     * fetch 流式下载（浏览器环境）：拿不到 game.download 也没有原生桥时使用。
+     * fetch 流式下载（浏览器/桌面网页）：
      * 受目标站 CORS 限制——Gitee raw 不返回 Access-Control-Allow-Origin，跨域会被浏览器拦截；
      * GitHub raw / jsDelivr 允许跨域，故这条通道主要作为桌面浏览器调试与备用源的兜底。
+     * 支持 AbortController 硬中断与 Range 断点续传。
      */
-    async downloadViaFetch(url, tempPath, onProgress) {
+    async downloadViaFetch(url, tempPath, onProgress, options = {}) {
         const { dir, name } = splitTempPath(tempPath);
-        const response = await fetch(url, { cache: 'no-store' });
-        if (!response.ok) {
-            const error = new Error(`HTTP ${response.status}: ${url}`);
-            error.code = `HTTP_${response.status}`;
-            throw error;
+        const cancelToken = options.cancelToken || null;
+        const resumeOffset = Math.max(0, Number(options.resumeOffset) || 0);
+        const expectedSize = Number(options.expectedSize) || 0;
+        const keepPartial = options.keepPartial === true;
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        let removeCancelListener = () => { };
+        const abortRequest = () => {
+            try {
+                controller?.abort();
+            } catch (e) { }
+        };
+        if (controller && cancelToken) {
+            if (cancelToken.aborted) abortRequest();
+            else removeCancelListener = cancelToken.onAbort(abortRequest);
         }
 
-        const total = Number(response.headers.get('content-length')) || 0;
-        let buffer;
-        if (response.body && typeof response.body.getReader === 'function') {
-            const reader = response.body.getReader();
+        const toCancelError = (partialBytes) => {
+            const error = createCancelError(cancelToken?.reason);
+            error.partialBytes = Math.max(0, Number(partialBytes) || 0);
+            return error;
+        };
+
+        try {
+            if (cancelToken?.aborted) throw toCancelError(resumeOffset);
+            const response = await fetch(url, {
+                cache: 'no-store',
+                headers: resumeOffset > 0 ? { Range: `bytes=${resumeOffset}-` } : undefined,
+                signal: controller ? controller.signal : undefined,
+            });
+            if (cancelToken?.aborted) {
+                try {
+                    response.body?.cancel?.();
+                } catch (e) { }
+                throw toCancelError(resumeOffset);
+            }
+            const status = response.status;
+            let startOffset = 0;
+            let total = 0;
+            let rangeIgnored = false;
+            let existing = null;
+            if (resumeOffset > 0) {
+                if (status === 206) {
+                    const range = String(response.headers.get('content-range') || '');
+                    const match = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(range.trim());
+                    if (!match || Number(match[1]) !== resumeOffset) {
+                        try {
+                            response.body?.cancel?.();
+                        } catch (e) { }
+                        throw createRangeFallbackError(`续传响应的 Content-Range 无效：${range || '缺失'}`);
+                    }
+                    const rangeTotal = match[3] === '*' ? 0 : Number(match[3]);
+                    const contentLength = Number(response.headers.get('content-length')) || 0;
+                    if (expectedSize > 0 && rangeTotal > 0 && rangeTotal !== expectedSize) {
+                        try {
+                            response.body?.cancel?.();
+                        } catch (e) { }
+                        throw createRangeFallbackError(`续传文件总大小不一致：${rangeTotal} != ${expectedSize}`);
+                    }
+                    startOffset = resumeOffset;
+                    total = rangeTotal || (contentLength ? startOffset + contentLength : expectedSize);
+                    existing = toUint8Array(await game.promises.readFile(tempPath));
+                    if (existing.byteLength !== resumeOffset) {
+                        throw createRangeFallbackError(`本地部分文件大小不一致：${existing.byteLength} != ${resumeOffset}`);
+                    }
+                } else if (status === 416) {
+                    try {
+                        response.body?.cancel?.();
+                    } catch (e) { }
+                    throw createRangeFallbackError('服务器拒绝 Range 请求（HTTP 416）');
+                } else if (response.ok) {
+                    // 服务器忽略 Range，返回整包：丢弃本地部分文件，全程重下
+                    rangeIgnored = true;
+                    try {
+                        options.onRangeIgnored?.({ url, status });
+                    } catch (e) { }
+                    total = Number(response.headers.get('content-length')) || 0;
+                } else {
+                    const error = new Error(`HTTP ${status}: ${url}`);
+                    error.code = `HTTP_${status}`;
+                    throw error;
+                }
+            } else if (!response.ok) {
+                const error = new Error(`HTTP ${status}: ${url}`);
+                error.code = `HTTP_${status}`;
+                throw error;
+            } else {
+                total = Number(response.headers.get('content-length')) || 0;
+            }
+
             const chunks = [];
-            let received = 0;
-            for (; ;) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                chunks.push(value);
-                received += value.byteLength;
-                await this.emitProgress(onProgress, received, total);
+            let received = startOffset;
+            if (response.body && typeof response.body.getReader === 'function') {
+                const reader = response.body.getReader();
+                let cancelled = false;
+                try {
+                    for (; ;) {
+                        if (cancelToken?.aborted) {
+                            cancelled = true;
+                            break;
+                        }
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        const chunk = toUint8Array(value);
+                        chunks.push(chunk);
+                        received += chunk.byteLength;
+                        await this.emitProgress(onProgress, received, total);
+                    }
+                } catch (error) {
+                    if (cancelToken?.aborted || isCancelError(error)) cancelled = true;
+                    else throw error;
+                }
+                if (cancelled || cancelToken?.aborted) {
+                    try {
+                        await reader.cancel();
+                    } catch (e) { }
+                    const partial = concatChunks([...(existing ? [existing] : []), ...chunks]);
+                    const partialBytes = partial.byteLength;
+                    if (keepPartial && partialBytes > 0) {
+                        try {
+                            await game.promises.writeFile(exactArrayBuffer(partial), dir, name);
+                        } catch (e) { }
+                    }
+                    throw toCancelError(partialBytes);
+                }
+            } else {
+                const full = toUint8Array(await response.arrayBuffer());
+                if (cancelToken?.aborted) throw toCancelError(existing ? existing.byteLength : 0);
+                chunks.push(full);
             }
-            const merged = new Uint8Array(received);
-            let offset = 0;
-            for (const chunk of chunks) {
-                merged.set(chunk, offset);
-                offset += chunk.byteLength;
-            }
-            buffer = merged.buffer;
-        } else {
-            buffer = await response.arrayBuffer();
-        }
 
-        const size = buffer.byteLength;
-        // 手机壳的 writeFile 会把 ArrayBuffer 转 base64 写进私有目录，与 game.promises.readFile 读回口径一致
-        await game.promises.writeFile(buffer, dir, name);
-        await this.emitProgress(onProgress, size, total || size);
-        return { data: buffer, size };
+            const merged = concatChunks([...(existing ? [existing] : []), ...chunks]);
+            if (total > 0 && merged.byteLength < total) {
+                throw new Error(`下载不完整: ${merged.byteLength}/${total}`);
+            }
+            const buffer = exactArrayBuffer(merged);
+            // 手机壳的 writeFile 会把 ArrayBuffer 转 base64 写进私有目录，与 game.promises.readFile 读回口径一致
+            await game.promises.writeFile(buffer, dir, name);
+            await this.emitProgress(onProgress, merged.byteLength, total || merged.byteLength);
+            return { data: buffer, size: merged.byteLength, resumed: startOffset > 0, rangeIgnored };
+        } catch (error) {
+            if (cancelToken?.aborted && !isCancelError(error)) {
+                throw toCancelError(resumeOffset);
+            }
+            throw error;
+        } finally {
+            removeCancelListener();
+        }
     }
 
     // 统一入口：按「本体下载能力 → 原生桥 → fetch」顺序选通道
-    async downloadViaGame(url, tempPath, onProgress) {
+    async downloadViaGame(url, tempPath, onProgress, options = {}) {
         this.activeRequests.add(tempPath);
         try {
             if (this.env === 'node' || this.env === 'electron-renderer') {
-                return await this.downloadViaNode(url, tempPath, onProgress);
+                return await this.downloadViaNode(url, tempPath, onProgress, 5, false, options);
             }
             if (typeof game.download === 'function') {
-                await game.promises.download(url, tempPath, null, (received, total) => {
-                    void this.emitProgress(onProgress, received, total);
-                });
+                try {
+                    await game.promises.download(url, tempPath, null, (received, total) => {
+                        this.emitProgress(onProgress, received, total).catch((error) => {
+                            if (error?.cancelled) return;
+                            console.warn('[下载进度] 回调失败:', error);
+                        });
+                    });
+                } catch (error) {
+                    if (options.cancelToken?.aborted) throw createCancelError(options.cancelToken.reason);
+                    await this.removeTempFile(tempPath);
+                    throw error;
+                }
+                // game.download 无法硬中断：在返回边界检查取消并清理临时文件
+                if (options.cancelToken?.aborted) {
+                    await this.removeTempFile(tempPath);
+                    throw createCancelError(options.cancelToken.reason);
+                }
                 return await this.readDownloadedTemp(tempPath, onProgress);
             }
             if (this.getNativeBridge()) {
-                return await this.downloadViaCapacitor(url, tempPath, onProgress);
+                return await this.downloadViaCapacitor(url, tempPath, onProgress, options);
             }
-            return await this.downloadViaFetch(url, tempPath, onProgress);
+            return await this.downloadViaFetch(url, tempPath, onProgress, options);
         } finally {
             this.activeRequests.delete(tempPath);
         }
@@ -405,9 +846,115 @@ class SmartDownloader {
         } catch (e) { }
     }
 
-    // 主下载方法
-    async download(task, onProgress, stateManager = null) {
-        if (this.isCancelled) throw new Error('下载已取消');
+    async readResumeMeta(metaPath) {
+        try {
+            const text = await game.promises.readFileAsText(metaPath);
+            const meta = JSON.parse(text);
+            return meta && typeof meta === 'object' ? meta : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    async writeResumeMeta(metaPath, meta) {
+        const { dir, name } = splitTempPath(metaPath);
+        try {
+            if (dir) await game.promises.ensureDirectory(dir);
+            await game.promises.writeFile(JSON.stringify(meta), dir, name);
+        } catch (error) {
+            updateLogger.warn('下载', `续传信息写入失败: ${String(error?.message || error)}`);
+        }
+    }
+
+    // 主下载方法：options 可传 cancelToken（也可放在 task 上）与 resume
+    async download(task, onProgress, stateManager = null, options = {}) {
+        const cancelToken = normalizeCancelHandle(options.cancelToken || task.cancelToken || null);
+        const resumeEnabled = options.resume === true || task.resume === true;
+        const resumeMetaPath = options.resumeMetaPath || task.resumeMetaPath || `${task.temp}.resume.json`;
+        const resumeIdentity = {
+            remote: task.remote || '',
+            md5: task.md5 || null,
+            size: Number(task.size) || 0,
+            version: options.resumeVersion || task.resumeIdentity?.version || '',
+            archive: options.resumeArchive || task.resumeIdentity?.archive || '',
+        };
+        const capabilities = typeof this.getChannelCapabilities === 'function'
+            ? this.getChannelCapabilities()
+            : { name: this.env, resumable: false, interruptible: false };
+        const resumable = resumeEnabled && capabilities.resumable === true;
+
+        const cancelledResult = (resumableKept) => ({
+            success: false,
+            cancelled: true,
+            resumable: !!resumableKept,
+            error: CANCEL_MESSAGE,
+            errorType: 'cancelled',
+            needToken: false,
+        });
+
+        task.resumeOffset = 0;
+        task.rangeIgnored = false;
+
+        const finishCancel = async (partialBytes) => {
+            const bytes = Number(partialBytes) || 0;
+            const complete = resumeIdentity.size > 0 && bytes >= resumeIdentity.size;
+            // 没有清单 MD5 无法复核续传结果，或整包已落盘时，不保留部分文件
+            const kept = resumable && bytes > 0 && Boolean(resumeIdentity.md5) && !complete;
+            if (kept) {
+                await this.writeResumeMeta(resumeMetaPath, {
+                    schema: 1,
+                    identity: resumeIdentity,
+                    received: bytes,
+                    updatedAt: new Date().toISOString(),
+                });
+                task.resumeOffset = bytes;
+                updateLogger.info('下载', `${task.remote} 下载已取消，已保留部分文件用于续传：${bytes} 字节`);
+                return cancelledResult(true);
+            }
+            await this.removeTempFile(task.temp);
+            await this.removeTempFile(resumeMetaPath);
+            updateLogger.info('下载', `${task.remote} 下载已取消`);
+            return cancelledResult(false);
+        };
+
+        const guardedProgress = onProgress ? async (received, total) => {
+            if (cancelToken?.aborted) {
+                const error = createCancelError(cancelToken.reason);
+                error.partialBytes = Number(received) || 0;
+                throw error;
+            }
+            return await onProgress(received, total);
+        } : null;
+
+        if (cancelToken?.aborted) {
+            return await finishCancel(0);
+        }
+
+        // 计算可续传偏移：仅在使用续传且通道支持 Range 时生效
+        let resumeOffset = 0;
+        if (resumable) {
+            const meta = await this.readResumeMeta(resumeMetaPath);
+            if (meta) {
+                if (isResumeMetaValid(meta, resumeIdentity)) {
+                    const exists = await game.promises.checkFile(task.temp).catch(() => 0);
+                    if (exists === 1) {
+                        resumeOffset = Number(meta.received) || 0;
+                        updateLogger.info('下载', `${task.remote} 发现可续传的部分文件：${resumeOffset} 字节${resumeIdentity.size ? ` / ${resumeIdentity.size}` : ''}`);
+                    } else {
+                        await this.removeTempFile(resumeMetaPath);
+                    }
+                } else {
+                    updateLogger.info('下载', `${task.remote} 续传缓存与当前版本或校验信息不一致，丢弃旧临时文件`);
+                    await this.removeTempFile(task.temp);
+                    await this.removeTempFile(resumeMetaPath);
+                }
+            }
+        } else if (resumeEnabled) {
+            // 通道不支持续传：丢弃可能遗留的续传缓存，按整包重下
+            await this.removeTempFile(task.temp);
+            await this.removeTempFile(resumeMetaPath);
+            updateLogger.info('下载', `${task.remote} 当前下载通道(${capabilities.name})不支持断点续传，将整包下载`);
+        }
 
         // 显式 URL 列表（代码包哨兵）或默认三源：raw → 镜像 → 备用（见 repository.js）
         const urls = task.urls && task.urls.length > 0
@@ -420,54 +967,108 @@ class SmartDownloader {
         }
 
         let lastError = null;
-        for (let index = 0; index < attempts.length; index++) {
+        let stopped = false;
+        const attemptedResume = resumeOffset > 0;
+        for (let index = 0; index < attempts.length && !stopped; index++) {
             const currentUrl = attempts[index];
-            try {
-                await this.removeTempFile(task.temp);
-                updateLogger.info('下载', `${task.remote} 尝试源 ${index + 1}/${attempts.length}: ${currentUrl}${task.md5 ? ` 期望md5=${task.md5}` : ''}`);
-                const result = await this.downloadViaGame(currentUrl, task.temp, onProgress);
-                const actual = result?.data ? md5Hex(result.data) : null;
+            let attemptOffset = index === 0 ? resumeOffset : 0;
+            let retriedFull = false;
+            while (true) {
+                if (cancelToken?.aborted) {
+                    return await finishCancel(0);
+                }
+                if (attemptOffset <= 0) {
+                    await this.removeTempFile(task.temp);
+                    if (resumable) await this.removeTempFile(resumeMetaPath);
+                }
+                task.resumeOffset = attemptOffset;
+                updateLogger.info('下载', `${task.remote} 尝试源 ${index + 1}/${attempts.length}: ${currentUrl}${attemptOffset > 0 ? `（断点续传 ${attemptOffset} 字节起）` : ''}${task.md5 ? ` 期望md5=${task.md5}` : ''}`);
+                try {
+                    const result = await this.downloadViaGame(currentUrl, task.temp, guardedProgress, {
+                        cancelToken,
+                        resumeOffset: attemptOffset,
+                        expectedSize: Number(task.size) || 0,
+                        keepPartial: resumable,
+                        onRangeIgnored: (info) => {
+                            task.rangeIgnored = true;
+                            updateLogger.warn('下载', `${task.remote} 服务器未按 Range 返回部分内容（HTTP ${info?.status || '?'}），已丢弃部分文件并整包重新下载`);
+                        },
+                    });
+                    // 下载完成后写入/校验前再次检查取消
+                    if (cancelToken?.aborted) {
+                        throw createCancelError(cancelToken.reason);
+                    }
+                    const actual = result?.data ? md5Hex(result.data) : null;
+                    const usedResume = attemptOffset > 0 && !result?.rangeIgnored;
 
-                // 内容完整性校验：与清单 md5 不一致视为失败（媒体逐文件与代码包共用此钩子）。
-                // 预览模式（lenientMd5）下不一致仅警告并接受，不强制中断。
-                if (task.md5) {
-                    if (actual !== task.md5) {
-                        if (this.lenientMd5) {
-                            updateLogger.warn('下载', `${task.remote} md5 不一致，预览模式已接受：size=${result.size}B 实际=${actual} 期望=${task.md5}`);
-                            this.lenientMismatches.push(task.remote);
+                    // 内容完整性校验：与清单 md5 不一致视为失败（媒体逐文件与代码包共用此钩子）。
+                    // 预览模式（lenientMd5）下不一致仅警告并接受，不强制中断。
+                    if (task.md5) {
+                        if (actual !== task.md5) {
+                            if (this.lenientMd5) {
+                                updateLogger.warn('下载', `${task.remote} md5 不一致，预览模式已接受：size=${result.size}B 实际=${actual} 期望=${task.md5}`);
+                                this.lenientMismatches.push(task.remote);
+                            } else {
+                                updateLogger.warn('下载', `${task.remote} md5 校验失败：size=${result.size}B 实际=${actual} 期望=${task.md5}`);
+                                await this.removeTempFile(task.temp);
+                                await this.removeTempFile(resumeMetaPath);
+                                throw new Error(`MD5校验失败: ${task.remote}`);
+                            }
                         } else {
-                            updateLogger.warn('下载', `${task.remote} md5 校验失败：size=${result.size}B 实际=${actual} 期望=${task.md5}`);
-                            await this.removeTempFile(task.temp);
-                            throw new Error(`MD5校验失败: ${task.remote}`);
+                            updateLogger.info('下载', `${task.remote} md5 校验通过：size=${result.size}B md5=${actual}${usedResume ? '（断点续传）' : ''}`);
                         }
                     } else {
-                        updateLogger.info('下载', `${task.remote} md5 校验通过：size=${result.size}B md5=${actual}`);
+                        updateLogger.info('下载', `${task.remote} 下载完成（清单无 md5，跳过校验）：size=${result.size}B`);
                     }
-                } else {
-                    updateLogger.info('下载', `${task.remote} 下载完成（清单无 md5，跳过校验）：size=${result.size}B`);
+
+                    await this.removeTempFile(resumeMetaPath);
+                    if (stateManager) {
+                        await stateManager.updateFile(task.remote, 'success', null, null, result.size, true);
+                    }
+
+                    return {
+                        success: true,
+                        size: result.size,
+                        mode: this.env,
+                        source: index === 0 ? 'primary' : 'fallback',
+                        resumed: usedResume,
+                        redownloaded: attemptedResume && !usedResume,
+                    };
+                } catch (error) {
+                    const detail = this.formatError(error);
+                    // 取消优先：即使通道在取消后抛出底层网络/磁盘错误，也不归类为下载失败
+                    if (cancelToken?.aborted || isCancelError(error)) {
+                        const partialBytes = Number(error?.partialBytes) || 0;
+                        return await finishCancel(partialBytes);
+                    }
+                    const { type, recoverable } = this.classifyError(error);
+                    if (error?.rangeFallback && attemptOffset > 0 && !retriedFull) {
+                        retriedFull = true;
+                        updateLogger.warn('下载', `${task.remote} 续传响应无效(${detail})，丢弃部分文件改为整包重下`);
+                        await this.removeTempFile(task.temp);
+                        await this.removeTempFile(resumeMetaPath);
+                        resumeOffset = 0;
+                        attemptOffset = 0;
+                        continue;
+                    }
+                    lastError = new Error(detail);
+                    if (error?.code) lastError.code = error.code;
+                    await this.removeTempFile(task.temp);
+                    await this.removeTempFile(resumeMetaPath);
+                    const hasMoreAttempts = index < attempts.length - 1;
+                    updateLogger.warn('下载', `${task.remote} 源 ${index + 1}/${attempts.length} 失败: ${detail}（类型=${type}${recoverable ? '' : '，不可恢复'}）`);
+
+                    if (!recoverable || !hasMoreAttempts) {
+                        stopped = true;
+                        break;
+                    }
+                    game.print(index === 0 ? '🔄 主源失败，尝试备用源...' : '🔄 下载失败，重试其他来源...');
+                    await utils.sleep(CONFIG.limits.retryDelay);
+                    if (cancelToken?.aborted) {
+                        return await finishCancel(0);
+                    }
+                    break;
                 }
-
-                if (stateManager) {
-                    await stateManager.updateFile(task.remote, 'success', null, null, result.size, true);
-                }
-
-                return {
-                    success: true,
-                    size: result.size,
-                    mode: this.env,
-                    source: index === 0 ? 'primary' : 'fallback'
-                };
-            } catch (error) {
-                const detail = this.formatError(error);
-                lastError = new Error(detail);
-                if (error?.code) lastError.code = error.code;
-                const { type, recoverable } = this.classifyError(error);
-                const hasMoreAttempts = index < attempts.length - 1;
-                updateLogger.warn('下载', `${task.remote} 源 ${index + 1}/${attempts.length} 失败: ${detail}（类型=${type}${recoverable ? '' : '，不可恢复'}）`);
-
-                if (!recoverable || !hasMoreAttempts) break;
-                game.print(index === 0 ? '🔄 主源失败，尝试备用源...' : '🔄 下载失败，重试其他来源...');
-                await utils.sleep(CONFIG.limits.retryDelay);
             }
         }
 
@@ -477,7 +1078,7 @@ class SmartDownloader {
             updateLogger.warn('下载', '跨域(CORS)受限：Gitee raw 未开放 Access-Control-Allow-Origin；' +
                 '移动端可用原生下载通道（Capacitor Filesystem）绕过，浏览器环境请改用允许跨域的源（GitHub / jsDelivr）');
         }
-        if (stateManager && String(lastError?.message || lastError) !== '下载已取消') {
+        if (stateManager) {
             await stateManager.updateFile(task.remote, 'failed', String(lastError?.message || lastError), type, 0, true);
         }
 
@@ -490,4 +1091,12 @@ class SmartDownloader {
     }
 }
 
-export { DownloadTask, SmartDownloader };
+export {
+    DownloadTask,
+    SmartDownloader,
+    DownloadCancelToken,
+    CANCEL_MESSAGE,
+    createCancelError,
+    isCancelError,
+    normalizeCancelHandle,
+};

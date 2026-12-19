@@ -1,8 +1,8 @@
-// 桑博（源 animal.lua L3567-3673）—— 惊喜必杀技中毒、撕风锁定判定加风、横跳弃杀顺手牵羊+中毒。
+// 桑博（源 animal.lua L3567-3673）—— 惊喜终结技中毒、撕风锁定判定加风、横跳弃杀顺手牵羊+中毒。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '风·虚无·百搭鬼牌'; // 属性·命途
 export const intro =
-    `${B('桑博')}是${get.poptip('bts_glossary_zhongdu_faq')}干扰：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_jingxi'))}附加${get.poptip('bts_glossary_zhongdu_faq')}，${B(get.poptip('bts_sk_sifeng'))}给无属性伤害判定加风，${B(get.poptip('bts_sk_hengtiao'))}弃【杀】顺手牵羊并追加${get.poptip('bts_glossary_zhongdu_faq')}。` +
+    `${B('桑博')}是${get.poptip('bts_glossary_zhongdu_faq')}干扰：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_jingxi'))}附加${get.poptip('bts_glossary_zhongdu_faq')}，${B(get.poptip('bts_sk_sifeng'))}给无属性伤害判定加风，${B(get.poptip('bts_sk_hengtiao'))}弃【杀】顺手牵羊并追加${get.poptip('bts_glossary_zhongdu_faq')}。` +
     `<li>${get.poptip('bts_glossary_zhongdu_faq')}会在弃牌阶段令目标失去体力`;
 
 export const character = {
@@ -15,10 +15,10 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·惊喜（源 st_jingxi = ZeroCardViewAsSkill，L3568-3586）──
+    // ── 终结技·惊喜（源 st_jingxi = ZeroCardViewAsSkill，L3568-3586）──
     bts_sk_jingxi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 3);
@@ -32,7 +32,7 @@ export const skill = {
             const target = event.targets[0];
             lib.bts.api.loseAngry(player, 3);
             lib.bts.api.addAbnormal(target, 'poison', 1, player);
-            if (lib.bts.api.god(player)) target.addMark('bts_sk_jingxi', 1);
+            if (lib.bts.api.god(player)) lib.bts.api.addMark(target, 'bts_sk_jingxi', 1);
         },
         ai: {
             // AI 口径：怒气≥3 且有敌方时发动；目标+1层中毒（弃牌阶段失去1体力+手牌上限-1，回复体力会移除异常）；
@@ -166,8 +166,9 @@ export const translate = {
     'bts_ch_sangbo_skin1': '皮肤1',
     'bts_ch_sangbo_skin2': '皮肤2',
     bts_ch_sangbo: '桑博',
-    bts_sk_jingxi: '惊喜',
-    bts_sk_jingxi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
+    bts_sk_jingxi: '惊喜礼盒',
+    bts_sk_jingxi_ab: '惊喜',
+    bts_sk_jingxi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
         + `令其附加1层${get.poptip('bts_glossary_zhongdu_faq')}，若你为${get.poptip('bts_glossary_xingqi_faq')}，其获得1枚${get.poptip('bts_sk_jingxi')}标记。`,
     bts_sk_sifeng: '撕风',
     bts_sk_sifeng_info: `锁定技，当你造成无属性伤害时，判定，若结果为黑色，此伤害视为${get.poptip('bts_glossary_nature_wind_dmg_faq')}伤害。`,
@@ -184,7 +185,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_jingxi_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+1${get.poptip('bts_glossary_zhongdu_faq')}（${get.poptip('bts_glossary_xingqi_faq')}+1${get.poptip('bts_sk_jingxi')}标记）`,
+    bts_sk_jingxi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+1${get.poptip('bts_glossary_zhongdu_faq')}（${get.poptip('bts_glossary_xingqi_faq')}+1${get.poptip('bts_sk_jingxi')}标记）`,
     bts_sk_sifeng_info: `锁；造成无属性伤害时判定，黑色则视为${get.poptip('bts_glossary_nature_wind_dmg_faq')}伤害`,
     bts_sk_hengtiao_info: `出牌阶段，-1杀，视为对1名其他角色使用顺手牵羊，然后其与所有处于${get.poptip('bts_glossary_zhongdu_faq')}的角色判定，黑桃者各+1层${get.poptip('bts_glossary_zhongdu_faq')}`,
 };

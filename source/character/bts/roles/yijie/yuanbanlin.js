@@ -1,5 +1,5 @@
 // 远坂凛（源 animal.lua L10033-10125）—— 宝石与概率实验。
-// 技能：明薪（必杀技·暗属性+诅咒，星启额外宝石与回合）、实验（弃手牌消耗宝石概率暗伤）、魔术（他人弃杀得宝石+致命祝福）。
+// 技能：明薪（终结技·暗属性+诅咒，星启额外宝石与回合）、实验（弃手牌消耗宝石概率暗伤）、魔术（他人弃杀得宝石+致命祝福）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'yijie';
 export const title = '量子·智识·天才少女'; // 属性·命途
@@ -18,20 +18,24 @@ export const character = {
 // 魔术 AI 共用口径（cost 内联 chooseBool=发动决策；content 只执行）：
 // 弃【杀】者为友方，或其已持致命祝福（条件分支跳过赠予、纯赚宝石）时发动
 //（源 AI st_moshu=asFriend(弃牌者) or GetBless(fatal)，StarRail-ai.lua L3715）。
+// 保留模块级函数（棘轮允许项）：依赖致命祝福与“弃牌者含已阵亡”口径，属角色专属判断。
 export function moshuWorth(player, target) {
     if (!target) return false;
     return (
-        get.attitude(player, target) > 0 || lib.bts.api.getBless(target, 'fatal')
+        lib.bts.aiHelpers.isAllyTarget(player, target, {
+            alive: false,
+            excludeSelf: false,
+        }) || lib.bts.api.getBless(target, 'fatal')
     );
 }
 
 export const skill = {
-    // ── 必杀技·明薪（源 max_mingxin = SkillCard + ZeroCardViewAsSkill，L10393-10421）──
+    // ── 终结技·明薪（源 max_mingxin = SkillCard + ZeroCardViewAsSkill，L10393-10421）──
     // 出牌阶段，失5怒气，摸一张牌并展示之（此牌视为【杀】），令任意名其他角色附加暗属性与1层诅咒；
     // 若你为星启，获得24枚宝石，此回合结束时执行额外的摸牌阶段和出牌阶段（源描述 L14532，按描述实现）。
     bts_sk_mingxin: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L10420）：怒气≥5
@@ -43,7 +47,7 @@ export const skill = {
         },
         selectTarget: [1, Infinity],
         multitarget: true, // 一次性结算；非 multitarget 会按目标重跑 content（《技能开发规范》B14）
-        // 清理子技能：本回合结束时移除视为【杀】的临时技能（按源描述补实现，定夺）。
+        // 清理子技能：本回合结束时移除视为【杀】的临时技能（历史裁定：按源描述补实现）。
         group: ['bts_sk_mingxin_clear'],
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_mingxin');
@@ -64,7 +68,7 @@ export const skill = {
             }
             if (lib.bts.api.god(player)) {
                 // 源 L10402-10405：星启时 gainMark(@magic_diamond, 24) + extra_draw + extra_play
-                player.addMark('bts_mk_magic_diamond', 24);
+                lib.bts.api.addMark(player, 'bts_mk_magic_diamond', 24);
                 // 源 gamerule：extra_draw/extra_play 于回合末执行额外摸牌/出牌阶段——
                 // 无名杀把阶段插入当前回合 phaseList 末尾（同回合内执行，非新回合）
                 // 修复：主动技 content 的 trigger 为 null（引擎合法形态），`trigger.getParent?.()`
@@ -88,6 +92,7 @@ export const skill = {
                     return player.hasSkill('bts_sk_mingxin_slash');
                 },
                 async content(event, trigger, player) {
+                    // 内部子技能，不触发 changeSkills 事件
                     player.removeSkill('bts_sk_mingxin_slash');
                 },
             },
@@ -122,9 +127,7 @@ export const skill = {
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_mingxin')) return -1;
                 if (!lib.bts.api.getAngry(player, 5)) return -1; // filter 同门
-                const enemies = game.countPlayer(
-                    (t) => t.isAlive() && t !== player && get.attitude(player, t) < 0,
-                );
+                const enemies = lib.bts.aiHelpers.enemiesOf(player).length;
                 if (!enemies) return -1; // 无敌方目标：诅咒/暗属性无收益
                 let value = 7;
                 if (lib.bts.api.god(player)) value += 2; // 24宝石+额外摸/出牌阶段
@@ -151,7 +154,7 @@ export const skill = {
         usable: 1,
         filter(event, player) {
             // 源 enabled_at_play（L10456）：严格大于（>7/>15）；源描述「至少7/15」为 ≥，
-            // 源内部矛盾；按描述保持 ≥（定夺 A-08）。
+            // 源内部矛盾；按描述保持 ≥（历史锚点 A-08）。
             return player.countCards('h') >= 7 || player.countMark('bts_mk_magic_diamond') >= 15;
         },
         filterTarget(card, player, target) {
@@ -167,12 +170,12 @@ export const skill = {
             const cards = player.getCards('h');
             if (cards.length) {
                 await player.discard(cards);
-                player.addMark('bts_mk_magic_diamond', 2 * cards.length);
+                lib.bts.api.addMark(player, 'bts_mk_magic_diamond', 2 * cards.length);
             }
             let chance = 7; // 源 L10429：起始概率7%
             // 源 L10072：while 宝石>2 → 每轮消耗3枚，对目标按概率造成伤害
             while (player.countMark('bts_mk_magic_diamond') >= 3) {
-                player.removeMark('bts_mk_magic_diamond', 3);
+                lib.bts.api.removeMark(player, 'bts_mk_magic_diamond', 3);
                 let success = false;
                 for (const target of event.targets.filter((target) => target.isAlive()))
                     if (Math.random() * 100 <= chance) {
@@ -200,10 +203,7 @@ export const skill = {
                 )
                     return -1; // filter 同门
                 if (
-                    !game.hasPlayer(
-                        (t) =>
-                            t.isAlive() && t !== player && get.attitude(player, t) < 0,
-                    )
+                    !lib.bts.aiHelpers.hasEnemy(player)
                 )
                     return -1; // 无敌方目标：纯弃牌+摸2
                 const diamonds =
@@ -278,7 +278,7 @@ export const skill = {
                 .getl(target)
                 .hs.filter((card) => get.name(card) === 'sha').length;
             // 源 L10116：p:gainMark("@magic_diamond", 2*n)
-            player.addMark('bts_mk_magic_diamond', count * 2);
+            lib.bts.api.addMark(player, 'bts_mk_magic_diamond', count * 2);
             // 源 L10117-10119：目标无致命祝福时附加2层
             if (!lib.bts.api.getBless(target, 'fatal'))
                 await lib.bts.api.addBless(target, 'fatal', 2, player);
@@ -302,14 +302,15 @@ export const translate = {
     'bts_ch_yuanbanlin_skin5': '皮肤5',
     'bts_ch_yuanbanlin_skin6': '皮肤6',
     bts_ch_yuanbanlin: '远坂凛',
-    bts_sk_mingxin: '明薪',
-    bts_sk_mingxin_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_mingxin: '山脉震撼•明星之薪',
+    bts_sk_mingxin_ab: '明薪',
+    bts_sk_mingxin_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `你摸一张牌并展示之，此牌视为【杀】；然后令这些角色各附加${get.poptip('bts_glossary_nature_dark_faq')}和1层诅咒，若你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `获得24枚${get.poptip('bts_glossary_magic_diamond_faq')}，若如此做，此回合结束时，你执行一个额外的摸牌阶段和出牌阶段。`,
     bts_sk_mingxin_slash: '明薪·视为杀',
     bts_sk_mingxin_slash_info: `你可以将${get.poptip('bts_sk_mingxin')}展示的牌当【杀】使用（本回合内）。`,
     bts_sk_shiyan: '实验',
-    bts_sk_shiyan_info: `出牌阶段，若你拥有至少7张手牌或15枚${get.poptip('bts_glossary_magic_diamond_faq')}，可以弃置所有手牌并选择至少一名其他角色，消耗${get.poptip('bts_glossary_magic_diamond_faq')}以7%起始概率造成${get.poptip('bts_glossary_nature_dark_dmg_faq')}通常伤害；`
+    bts_sk_shiyan_info: `出牌阶段，若你拥有至少7张手牌或15枚${get.poptip('bts_glossary_magic_diamond_faq')}，可以弃置所有手牌并选择至少一名其他角色，消耗${get.poptip('bts_glossary_magic_diamond_faq')}以7%起始概率造成${get.poptip('bts_glossary_nature_dark_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}；`
         + `失败时下次概率翻倍，最后摸两张牌并结束出牌阶段。`,
     bts_sk_moshu: '魔术',
     bts_sk_moshu_info: `一名角色弃置【杀】后，你可以获得其数量两倍的${get.poptip('bts_glossary_magic_diamond_faq')}，若其没有${get.poptip('bts_glossary_bless_fatal_faq')}，令其附加2层${get.poptip('bts_glossary_bless_fatal_faq')}。`,
@@ -317,17 +318,17 @@ export const translate = {
 
     '$bts_sk_mingxin1': "伊什塔尔！（拿去吧~）",
     '$bts_sk_mingxin2': "为我所用吧—— An Gal Ta Ki Gal Šè！",
-    '$bts_sk_shiyan1': "无限之旅路——于此集结！",
-    '$bts_sk_shiyan2': "镜对镜的光芒——穿透无限！",
+    '$bts_sk_shiyan1': "镜对镜的光芒——穿透无限！",
+    '$bts_sk_shiyan2': "无限之旅路——于此集结！",
     '$bts_sk_moshu1': "宝石剑！",
     '$bts_sk_moshu2': "闪耀吧！",
     '~bts_ch_yuanbanlin': "宝石…耗尽了么……",
 };
 
 export const simpleTranslate = {
-    bts_sk_mingxin_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+1牌展示，此牌视为杀；然后令这些角色各附加量子并+1层诅咒；`
+    bts_sk_mingxin_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+1牌展示，此牌视为杀；然后令这些角色各附加量子并+1层诅咒；`
         + `若你为${get.poptip('bts_glossary_xingqi_faq')}，+24${get.poptip('bts_glossary_magic_diamond_faq')}，且此回合结束时执行一个额外的摸牌阶段和出牌阶段`,
-    bts_sk_shiyan_info: `手牌不少于7张或${get.poptip('bts_glossary_magic_diamond_faq')}不少于15枚时，可-全部手牌并消耗${get.poptip('bts_glossary_magic_diamond_faq')}，以7%起始概率造成量子属性通常伤害（失败则下次概率翻倍），最后+2牌并结束出牌阶段`,
+    bts_sk_shiyan_info: `手牌不少于7张或${get.poptip('bts_glossary_magic_diamond_faq')}不少于15枚时，可-全部手牌并消耗${get.poptip('bts_glossary_magic_diamond_faq')}，以7%起始概率造成量子属性${get.poptip('bts_glossary_dmg_normal_faq')}（失败则下次概率翻倍），最后+2牌并结束出牌阶段`,
     bts_sk_moshu_info: `有人弃杀你能拿双倍${get.poptip('bts_glossary_magic_diamond_faq')}，顺手送他${get.poptip('bts_glossary_bless_fatal_faq')}`,
 };
 

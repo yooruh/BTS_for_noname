@@ -5,9 +5,9 @@
  *  - config.image → 注册 group_<id> 势力牌（身份模式「选择势力」界面显示 PNG 图标）。
  *
  * 作用域：.button.character > .identity、.player > .name_seat 是引擎通用结构，
- * 直接改写会波及本体与其他扩展。势力相关规则统一挂到 content.js 打上的标记类
- * （bts-kingdom-label / bts-kingdom-seat），只命中 character/bts/factions.js
- * 中 KINGDOMS 的势力；本体势力与别的扩展不受影响。
+ * 直接改写会波及本体与其他扩展。势力相关规则按势力 data-nature 属性选择器
+ * 或 tool/ui/kingdomLayout.js 打上的 bts-kingdom-label 类收窄，只命中
+ * character/bts/factions.js 中 KINGDOMS 的势力；本体势力与别的扩展不受影响。
  *
  * ⚠ 本体的 layout.css 在扩展 CSS 之后加载，同特异性规则会覆盖扩展样式，
  *   故以下规则统一加 !important。
@@ -21,15 +21,29 @@
  *
  * 势力名文字不加描边（用户要求，不做故意加黑），以加大字号保证可读。
  *
- * 势力名排版规律（content.js 在创建武将卡时按字数插入 <br>）：
+ * 势力名排版规律（tool/ui/kingdomLayout.js 在创建武将卡时按字数插入 <br>）：
  *  ≤3 字一行；4~5 字首行 2 字+其余第二行；≥6 字每行 3 字。
  */
 
 /* ── 游戏中竖排名称（.name_seat，writing-mode: vertical-rl，势力色 data-nature）──
- * 本体字号随 .name 继承且字距松散；收紧字号/行高并给负字距
- * （竖排下 letter-spacing 沿书写方向，即纵向字距），长名更紧密完整。
- * .bts-kingdom-seat 由 content.js installKingdomSeatHook 只标在本扩展角色上。 */
-.player > .name_seat.bts-kingdom-seat {
+* 本体字号随 .name 继承且字距松散；收紧字号/行高并给负字距
+* （竖排下 letter-spacing 沿书写方向，即纵向字距），长名更紧密完整。
+* 直接按引擎写入的 data-nature（势力 id 或 `<id>mm`）选择器命中本扩展势力，
+* 不再需要 JS 包装 Player.prototype.$init 打标。 */
+.player > .name_seat:is(
+    [data-nature="xingqionglieche"], [data-nature="xingqiongliechemm"],
+    [data-nature="xinghelieshou"], [data-nature="xinghelieshoumm"],
+    [data-nature="heitakongjianzhan"], [data-nature="heitakongjianzhanmm"],
+    [data-nature="yaliluo"], [data-nature="yaliluomm"],
+    [data-nature="pinuokangni"], [data-nature="pinuokangnimm"],
+    [data-nature="xianzhou"], [data-nature="xianzhoumm"],
+    [data-nature="huangjinyi"], [data-nature="huangjinyimm"],
+    [data-nature="erxiangleyuan"], [data-nature="erxiangleyuanmm"],
+    [data-nature="yinhe"], [data-nature="yinhemm"],
+    [data-nature="yijie"], [data-nature="yijiemm"],
+    [data-nature="xunhaiyouxia"], [data-nature="xunhaiyouxiamm"],
+    [data-nature="gongsi"], [data-nature="gongsimm"]
+) {
     font-family: 'STHeiti', 'SimHei', 'Microsoft JhengHei', 'Microsoft YaHei',
         'WenQuanYi Micro Hei', 'Suits', Helvetica, Arial, sans-serif !important;
     font-size: 15px !important;
@@ -38,11 +52,11 @@
 }
 
 /* ── 选将武将卡右上角的势力标签（.button.character > .identity）──
- * 本体直接内联完整势力名（如「黑塔空间站」5 字），小标签内会溢出/截断。
- * 文字按排版规律由 content.js 折行（2/3 字一行），此处限宽兜底；
- * 字号加大至 13px 保证可读，不加描边。
- * 背景色由 lib.translate[`<势力key>Color`] 提供（precontent 已注册，旧样式/部分模式可见）。
- * .bts-kingdom-label 由 content.js installKingdomLayoutHook 只标在本扩展势力的武将卡上。 */
+* 本体直接内联完整势力名（如「黑塔空间站」5 字），小标签内会溢出/截断。
+* 文字按排版规律由 tool/ui/kingdomLayout.js 折行（2/3 字一行），此处限宽兜底；
+* 字号加大至 13px 保证可读，不加描边。
+* 背景色由 lib.translate[`<势力key>Color`] 提供（precontent 已注册，旧样式/部分模式可见）。
+* .bts-kingdom-label 由 tool/ui/kingdomLayout.js installKingdomLayoutHook 只标在本扩展势力的武将卡上。 */
 .button.character > .identity.bts-kingdom-label {
     max-width: 40px !important;
 }

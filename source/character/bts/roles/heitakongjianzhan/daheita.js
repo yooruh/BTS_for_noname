@@ -1,8 +1,8 @@
-// 大黑塔（源 animal.lua L3251-3364）—— 魔法必杀技霜伤+灵感+额外回合、视界锁定谜底、格局结束阶段追击。
+// 大黑塔（源 animal.lua L3251-3364）—— 魔法终结技霜伤+灵感+额外回合、视界锁定谜底、格局结束阶段追击。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'heitakongjianzhan';
 export const title = '冰·智识·视界来信'; // 属性·命途
 export const intro =
-    `${B('大黑塔')}是${get.poptip('bts_glossary_midi_faq')}积攒BOSS：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_mofa'))}对体力最高目标造成${get.poptip('bts_glossary_nature_frost_dmg_faq')}通常伤害并积攒${get.poptip('bts_glossary_linggan_faq')}与额外回合，${B(get.poptip('bts_sk_shijie'))}持续累积${get.poptip('bts_glossary_midi_faq')}，${B(get.poptip('bts_sk_geju'))}结束阶段弃【杀】追击。` +
+    `${B('大黑塔')}是${get.poptip('bts_glossary_midi_faq')}积攒BOSS：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_mofa'))}对体力最高目标造成${get.poptip('bts_glossary_nature_frost_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}并积攒${get.poptip('bts_glossary_linggan_faq')}与额外回合，${B(get.poptip('bts_sk_shijie'))}持续累积${get.poptip('bts_glossary_midi_faq')}，${B(get.poptip('bts_sk_geju'))}结束阶段弃【杀】追击。` +
     `<li>${get.poptip('bts_glossary_midi_faq')}≥99时${get.poptip('bts_sk_mofa')}无视体力限制；${get.poptip('bts_sk_geju')}在${get.poptip('bts_glossary_midi_faq')}≥41时有概率追加霜伤`;
 
 export const character = {
@@ -15,10 +15,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·魔法（源 st_mofa = ZeroCardViewAsSkill，L3252-3285）──
+    // ── 终结技·魔法（源 st_mofa = ZeroCardViewAsSkill，L3252-3285）──
     bts_sk_mofa: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        bts_nature_player: { angry: 5 },
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 5);
@@ -44,7 +45,7 @@ export const skill = {
                 lib.bts.api.setDamageNature(damage, 'frost');
                 await damage;
             }
-            player.addMark('bts_mk_linggan', n); // 源 gainMark(@linggan, n)
+            lib.bts.api.addMark(player, 'bts_mk_linggan', n); // 源 gainMark(@linggan, n)
             lib.bts.api.extraTurn(player, 'bts_extra_turn'); // 源 extra_turn
         },
         ai: {
@@ -89,7 +90,7 @@ export const skill = {
         trigger: { player: 'phaseZhunbeiBegin' },
         forced: true,
         async content(event, trigger, player) {
-            player.addMark(
+            lib.bts.api.addMark(player, 
                 'bts_mk_midi',
                 game.players.filter((p) => p.isAlive()).length + 25,
             ); // 源 角色数+25
@@ -104,7 +105,7 @@ export const skill = {
                 async content(event, trigger, player) {
                     let num = trigger.num;
                     if (trigger.reason?.includes('_bts_reason_common')) num = (num * 2) ** 2; // 通常伤害翻倍再平方
-                    player.addMark('bts_mk_midi', num);
+                    lib.bts.api.addMark(player, 'bts_mk_midi', num);
                 },
             },
         },
@@ -112,6 +113,7 @@ export const skill = {
 
     // ── 格局（源 st_geju = TriggerSkill EventPhaseStart，L3312-3364）──
     bts_sk_geju: {
+        bts_nature_player: true,
         trigger: { player: 'phaseJieshuBegin' },
         filter(event, player) {
             // 须有【杀】可弃且存在其他存活角色，否则表面满足却无牌/无目标可选（filterCard/filterTarget 同款判据）
@@ -155,7 +157,7 @@ export const skill = {
             if (player.countMark('bts_mk_linggan') > 0) {
                 // 消耗1枚灵感：源描述（L12226"弃1枚灵感标记"）与源代码（L3326 只判有、从不
                 // loseMark，源里无任何处消耗灵感）矛盾——用户定夺「按无名杀来」，保留消耗（跟随描述）。
-                player.removeMark('bts_mk_linggan', 1);
+                lib.bts.api.removeMark(player, 'bts_mk_linggan', 1);
                 // 源 L3328：DamageLink-clear（-clear 后缀标记，每名角色回合结束 NotActive 清理，
                 // 源 L1603）→ 只计"本回合内"受到过你伤害的角色。已修正：原用从不清理的
                 // bts_damage_link_（全游戏累计，与军功原实现同坑，第三批已修军功、此处漏），
@@ -183,7 +185,7 @@ export const skill = {
                 const midi = player.countMark('bts_mk_midi');
                 if (midi > 40 && Math.random() * 100 <= midi) {
                     // 源 X% 概率
-                    player.removeMark('bts_mk_midi', 41);
+                    lib.bts.api.removeMark(player, 'bts_mk_midi', 41);
                     const damage2 = x.damage(player, 1, 'nocard');
                     damage2.reason = 'bts_sk_geju';
                     lib.bts.api.setDamageNature(damage2, 'frost');
@@ -208,13 +210,14 @@ export const marks = {
 
 export const translate = {
     bts_ch_daheita: '大黑塔',
-    bts_sk_mofa: '魔法',
-    bts_sk_mofa_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
-        + `对其中体力值最大的所有角色造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}通常伤害（若你拥有至少99枚${get.poptip('bts_glossary_midi_faq')}标记数则无视体力限制），`
+    bts_sk_mofa: '早说了是魔法吧',
+    bts_sk_mofa_ab: '魔法',
+    bts_sk_mofa_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+        + `对其中体力值最大的所有角色造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}（若你拥有至少99枚${get.poptip('bts_glossary_midi_faq')}标记数则无视体力限制），`
         + `然后你获得1枚${get.poptip('bts_glossary_linggan_faq')}标记，若如此做，此回合结束时，你执行一个额外的回合。若你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `额外获得1枚${get.poptip('bts_glossary_linggan_faq')}标记，然后若以此法选择的目标数为1，伤害值+1。`,
     bts_sk_shijie: '视界',
-    bts_sk_shijie_info: `锁定技，准备阶段开始时，你获得等同于角色数+25的${get.poptip('bts_glossary_midi_faq')}标记；锁定技，当一名角色造成伤害后，你获得等同于造成的伤害值的平方的${get.poptip('bts_glossary_midi_faq')}标记，若之为通常伤害，获得的标记值翻倍再平方。`,
+    bts_sk_shijie_info: `锁定技，准备阶段开始时，你获得等同于角色数+25的${get.poptip('bts_glossary_midi_faq')}标记；锁定技，当一名角色造成伤害后，你获得等同于造成的伤害值的平方的${get.poptip('bts_glossary_midi_faq')}标记，若之为${get.poptip('bts_glossary_dmg_normal_faq')}，获得的标记值翻倍再平方。`,
     bts_sk_geju: '格局',
     bts_sk_geju_info: `结束阶段开始时，你可以弃置一张【杀】并选择一名其他角色，对其造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}伤害，若你拥有${get.poptip('bts_glossary_linggan_faq')}标记，`
         + `弃1枚${get.poptip('bts_glossary_linggan_faq')}标记，弃置于此回合内受到过由你造成的伤害的所有角色各一张手牌，然后若你拥有至少41枚${get.poptip('bts_glossary_midi_faq')}标记，`
@@ -228,16 +231,16 @@ export const translate = {
     '$bts_sk_geju2': "筑就空域的壁垒，就此塌落吧",
     '~bts_ch_daheita': "我还会回来……",
     bts_mk_midi: '谜底',
-    bts_mk_midi_info: `来源：${get.poptip('bts_sk_shijie')}赋予；${get.poptip('bts_sk_mofa')}、${get.poptip('bts_sk_geju')}：${get.poptip('bts_glossary_bisha_faq')}更强`,
+    bts_mk_midi_info: `来源：${get.poptip('bts_sk_shijie')}赋予；${get.poptip('bts_sk_mofa')}、${get.poptip('bts_sk_geju')}：${get.poptip('bts_glossary_ultimate_faq')}更强`,
     bts_mk_linggan: '灵感',
     bts_mk_linggan_info: `来源：${get.poptip('bts_sk_mofa')}赋予；${get.poptip('bts_sk_geju')}：弃1令受伤者弃牌`,
 };
 
 export const simpleTranslate = {
-    bts_sk_mofa_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}对体力最大的目标各造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}通常伤害（${get.poptip('bts_glossary_midi_faq')}≥99无视限制），`
+    bts_sk_mofa_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}对体力最大的目标各造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}（${get.poptip('bts_glossary_midi_faq')}≥99无视限制），`
         + `+1${get.poptip('bts_glossary_linggan_faq')}并执行额外回合（${get.poptip('bts_glossary_xingqi_faq')}额外+1${get.poptip('bts_glossary_linggan_faq')}，`
         + `且单目标时伤害+1）`,
-    bts_sk_shijie_info: `锁；准备阶段+（角色数+25）${get.poptip('bts_glossary_midi_faq')}；任何角色造成伤害后你+${get.poptip('bts_glossary_midi_faq')}（通常伤害翻倍再平方）`,
+    bts_sk_shijie_info: `锁；准备阶段+（角色数+25）${get.poptip('bts_glossary_midi_faq')}；任何角色造成伤害后你+${get.poptip('bts_glossary_midi_faq')}（${get.poptip('bts_glossary_dmg_normal_faq')}翻倍再平方）`,
     bts_sk_geju_info: `结束阶段，-1杀对1名其他角色造成1点霜伤；有${get.poptip('bts_glossary_linggan_faq')}则-1${get.poptip('bts_glossary_linggan_faq')}-本回合由你伤过的受伤者各1手牌；`
         + `${get.poptip('bts_glossary_midi_faq')}≥41时有X%-41${get.poptip('bts_glossary_midi_faq')}再霜伤`,
 };
@@ -254,6 +257,6 @@ export const glossary = [
     {
         id: 'bts_glossary_linggan_faq',
         name: '|灵感|',
-        info: `大黑塔专属：${get.poptip('bts_sk_mofa')}${get.poptip('bts_glossary_bisha_faq')}获得；${get.poptip('bts_sk_geju')}弃1枚令受伤者各弃一张手牌。`,
+        info: `大黑塔专属：${get.poptip('bts_sk_mofa')}${get.poptip('bts_glossary_ultimate_faq')}获得；${get.poptip('bts_sk_geju')}弃1枚令受伤者各弃一张手牌。`,
     },
 ];

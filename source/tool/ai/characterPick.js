@@ -9,8 +9,9 @@
 //   否则 list[0]；其余取 list[0]（双将第二将取 list[1]）；即除随机分支外总是读取 list 前两位/首个同势力位。
 //
 // 拦截策略（不重写引擎、不动 mode 文件）：
-//   1. 包装 game.chooseCharacter：执行窗口内置位「选将流程深度」，窗口内同步创建的
-//      chooseCharacter 事件（game.createEvent）被捕获，把 next.ai 的赋值换成我们的包装；
+//   1. 包装 game.chooseCharacter：仅在该调用同步执行窗口内临时替换 game.createEvent，
+//      捕获窗口内创建的 chooseCharacter 事件，把 next.ai 的赋值换成我们的包装；
+//      窗口结束（含异常）在 finally 恢复原 createEvent，不做全局持久包装；
 //   2. 包装后的 ai 先按配置选出目标角色 X，再把 X 挪到「引擎必然读取的位置」：
 //      · 主公：list 中 X 置顶，并把 list2 内容替换为 [X]（同时覆盖 20% 分支）；
 //      · 忠臣：若候选中存在与主公同势力者，X 只从同势力候选中选
@@ -20,6 +21,12 @@
 //
 // ── 范围与限制 ──────────────────────────────────────────────────────────────
 //   · 仅单机、identity_mode=normal 的标准身份；明忠/谋攻/3v3v2 与联机不拦截（保持引擎行为）；
+//   · 适配层登记：
+//     - 引擎依据：identity.js `chooseCharacter()` 同步建事件并设 `next.ai`，无 AI 选将 hook；
+//       `game.chooseCharacter` 每次 switchMode 被模式原函数覆盖，需在 loadModeAsync 回调后重挂。
+//     - 影响范围：包装 `game.chooseCharacter` 与 `game.loadModeAsync`（幂等标记）；`game.createEvent`
+//       仅在 chooseCharacter 同步窗口内临时替换并在 finally 恢复，不做持久改写。
+//     - 移除条件：引擎提供 AI 选将钩子或 chooseCharacter 事件扩展点。
 //   · 主公位候选含本体武将（混开武将池时允许本体当主公），但体力项按引擎 get.condition 口径
 //     饱和（hp>4 时 4+√(hp−4)）——线性体力计分正是「无脑选高体力（兀突骨 15 / 董卓 8）」的根因；
 //   · 双将第二将仍按引擎逻辑（list[1]）；候选在 lib.characterReplace 中时引擎照旧再随机替换；
@@ -258,7 +265,7 @@ function pickByStyle(candidates, identity) {
 function computePick(player, list) {
     const mode = game.getExtensionConfig(EXTENSION, CONFIG_KEY);
     if (mode !== 'score' && mode !== 'style') return null;
-    if (_status.mode !== 'normal') return null;
+    if (_status.mode !== 'normal' || _status.brawl) return null;
     if (!Array.isArray(list) || !list.length) return null;
     if (player === game.me) return null; // 双保险：只干预 AI 位
     const identity = player.identity;
@@ -299,8 +306,6 @@ function reposition(list, list2, pick, identity) {
 }
 
 // ── 引擎拦截 ────────────────────────────────────────────────────────────────
-let pickFlowDepth = 0; // 处于 game.chooseCharacter 同步执行窗口内的深度
-
 function wrapAiDecision(originalAi) {
     return function (player, list, list2, back) {
         try {
@@ -329,31 +334,24 @@ function trapEventAi(event) {
     });
 }
 
-/** 包装 game.createEvent（全引擎一次）：捕获选将流程窗口内创建的 chooseCharacter 事件。 */
-function installCreateEventTrap() {
-    if (game.createEvent.__btsAiPickTrap) return;
-    const originalCreateEvent = game.createEvent;
-    const wrapped = function (name, trigger, triggerEvent) {
-        const event = originalCreateEvent.call(this, name, trigger, triggerEvent);
-        if (pickFlowDepth > 0 && name === 'chooseCharacter' && event) {
-            trapEventAi(event);
-        }
-        return event;
-    };
-    wrapped.__btsAiPickTrap = true;
-    game.createEvent = wrapped;
-}
-
-/** 包装 game.chooseCharacter（身份模式装载后各局挂一次；标记幂等）。 */
+/** 包装 game.chooseCharacter（身份模式装载后各局挂一次；标记幂等）。
+ *  仅在本次同步调用窗口内替换 game.createEvent 捕获 chooseCharacter 事件，
+ *  窗口结束（含异常）恢复原方法，不做全局持久包装。 */
 function wrapChooseCharacter() {
     const original = game.chooseCharacter;
     if (typeof original !== 'function' || original.__btsAiPickWrapped) return;
     const wrapped = function () {
-        pickFlowDepth += 1;
+        const previousCreateEvent = game.createEvent;
+        const scopedCreateEvent = function (name, trigger, triggerEvent) {
+            const event = previousCreateEvent.call(this, name, trigger, triggerEvent);
+            if (name === 'chooseCharacter' && event) trapEventAi(event);
+            return event;
+        };
+        game.createEvent = scopedCreateEvent;
         try {
             return original.apply(this, arguments);
         } finally {
-            pickFlowDepth -= 1;
+            game.createEvent = previousCreateEvent;
         }
     };
     wrapped.__btsAiPickWrapped = true;
@@ -390,7 +388,6 @@ function installModeLoadHook() {
 
 /** content 阶段调用：安装 AI 选将（评分/流派）拦截；random 模式零干预。 */
 export function installCharacterPickAI() {
-    installCreateEventTrap();
     installModeLoadHook();
     patchIdentityMode(); // 热重载/调试场景：identity 已装载时立即补包装
     // 调试探针（用法见《调试与自动化测试手册》§7.6：lib.bts.aiPick.*）。

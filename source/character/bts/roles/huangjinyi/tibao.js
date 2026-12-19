@@ -1,10 +1,10 @@
 // 缇宝（源 animal.lua L7812-7907）—— 诅咒、贯通礼物与忙碌追击。
-// 技能：猜猜（必杀技·诅咒+星启用杀）、礼物（准备阶段弃杀分发贯通/暴击祝福）、忙碌（他人必杀后追击）。
+// 技能：猜猜（终结技·诅咒+星启用杀）、礼物（准备阶段弃杀分发贯通/暴击祝福）、忙碌（他人必杀后追击）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'huangjinyi';
 export const title = '量子·同谐·黄金裔的半神'; // 属性·命途
 export const intro =
-    `${B('缇宝')}给人挂诅咒、发${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}，${get.poptip('bts_glossary_bisha_faq')}触发后再补刀。`;
+    `${B('缇宝')}给人挂诅咒、发${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}，${get.poptip('bts_glossary_ultimate_faq')}触发后再补刀。`;
 
 export const character = {
     bts_ch_tibao: {
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·猜猜（源 st_caicai = SkillCard + ZeroCardViewAsSkill，L7812-7837）──
+    // ── 终结技·猜猜（源 st_caicai = SkillCard + ZeroCardViewAsSkill，L7812-7837）──
     // 出牌阶段，失5怒气，令任意名其他角色各附加1层诅咒；若你为星启，视为对这些角色使用【杀】。
     bts_sk_caicai: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L7484）：怒气≥5
@@ -74,12 +74,7 @@ export const skill = {
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_caicai')) return -1;
                 if (!lib.bts.api.getAngry(player, 5)) return -1; // filter 同门（含怒气豁免）
-                const enemies = game.countPlayer(
-                    (t) =>
-                        t.isAlive() &&
-                        t !== player &&
-                        get.attitude(player, t) < 0,
-                );
+                const enemies = lib.bts.aiHelpers.enemiesOf(player).length;
                 if (!enemies) return -1; // 诅咒无对象：空放（源 AI 无敌人不发动）
                 if (lib.bts.api.god(player)) return Math.min(9, 7 + enemies);
                 return enemies >= 2 ? 8 : 7;
@@ -158,17 +153,17 @@ export const skill = {
     },
 
     // ── 触发技·忙碌（源 st_manglu = TriggerSkill CardFinished，L7880-7907）──
-    // 其他角色发动必杀技后，若其拥有贯通祝福，你可以视为对一名其他角色使用【杀】。
+    // 其他角色发动终结技后，若其拥有贯通祝福，你可以视为对一名其他角色使用【杀】。
     bts_sk_manglu: {
-        // 源 st_manglu 为 TriggerSkill（必杀技消费端，非必杀技本身）——bts_bisha 曾误标
-        //（浮元/悦王先例），已去标；filter 仍按 event.skill 的 bts_bisha 标签识别他人必杀技。
+        // 源 st_manglu 为 TriggerSkill（终结技消费端，非终结技本身）——bts_ultimate 曾误标
+        //（浮元/悦王先例），已去标；filter 仍按 event.skill 的 bts_ultimate 标签识别他人终结技。
         trigger: { global: 'useSkillAfter' },
         filter(event, player) {
-            // 源 L7886：他人使用含 "max_" 的 SkillCard 且有贯通祝福；无名杀以 bts_bisha 标签判定
+            // 源 L7886：他人使用含 "max_" 的 SkillCard 且有贯通祝福；无名杀以 bts_ultimate 标签判定
             //（勿用子串匹配如 includes('st_')）。
             return (
                 event.player !== player &&
-                lib.skill[event.skill]?.bts_bisha === true &&
+                lib.skill[event.skill]?.bts_ultimate === true &&
                 lib.bts.api.getBless(event.player, 'through')
             );
         },
@@ -218,13 +213,14 @@ export const translate = {
     'bts_ch_tibao_skin7': '皮肤7',
     'bts_ch_tibao_skin8': '皮肤8',
     bts_ch_tibao: '缇宝',
-    bts_sk_caicai: '猜猜',
-    bts_sk_caicai_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，令至少一名其他角色各附加1层诅咒；若你为${get.poptip('bts_glossary_xingqi_faq')}，视为对这些角色使用【杀】。`,
+    bts_sk_caicai: '猜猜这里住着谁',
+    bts_sk_caicai_ab: '猜猜',
+    bts_sk_caicai_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，令至少一名其他角色各附加1层诅咒；若你为${get.poptip('bts_glossary_xingqi_faq')}，视为对这些角色使用【杀】。`,
     bts_sk_liwu: '礼物',
     bts_sk_liwu_info: `准备阶段开始时，你可以弃置一张【杀】，令你与任意名其他角色各附加3层${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}；`
         + `若你拥有${get.poptip('bts_sk_aishi')}，你与这些角色额外各获得1层${get.poptip('bts_glossary_bless_critical_faq')}。`,
     bts_sk_manglu: '忙碌',
-    bts_sk_manglu_info: `锁定技，其他角色发动${get.poptip('bts_glossary_bisha_faq')}后，若其拥有${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}，你可以视为对一名其他角色使用【杀】。`,
+    bts_sk_manglu_info: `锁定技，其他角色发动${get.poptip('bts_glossary_ultimate_faq')}后，若其拥有${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}，你可以视为对一名其他角色使用【杀】。`,
 
     '$bts_sk_caicai1': "要来了么？嘿嘿",
     '$bts_sk_caicai2': "预备，起——乘着西风，出发咯~",
@@ -236,9 +232,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_caicai_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1诅咒，${get.poptip('bts_glossary_xingqi_faq')}时对其用杀`,
+    bts_sk_caicai_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1诅咒，${get.poptip('bts_glossary_xingqi_faq')}时对其用杀`,
     bts_sk_liwu_info: `准备阶段可-1杀令自己和任意名其他角色各+3${get.poptip('bts_glossary_guantong_faq')}，拥有${get.poptip('bts_sk_aishi')}时你与这些角色额外各+1${get.poptip('bts_glossary_bless_critical_faq')}`,
-    bts_sk_manglu_info: `锁；他人发动${get.poptip('bts_glossary_bisha_faq')}且有${get.poptip('bts_glossary_guantong_faq')}后可对1名其他角色用杀`,
+    bts_sk_manglu_info: `锁；他人发动${get.poptip('bts_glossary_ultimate_faq')}且有${get.poptip('bts_glossary_guantong_faq')}后可对1名其他角色用杀`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

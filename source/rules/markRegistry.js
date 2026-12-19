@@ -69,8 +69,10 @@ export function syncMarkSources(player) {
         player.storage[SOURCE_TRACK][mark] = { source };
         if (mark === GOD_MARK) {
             if (source.length) {
+                // 内部子技能，不触发 changeSkills 事件
                 if (!player.hasSkill(GOD_MARK)) player.addSkill(GOD_MARK);
             } else if (player.hasSkill(GOD_MARK)) {
+                // 内部子技能，不触发 changeSkills 事件
                 player.removeSkill(GOD_MARK);
             }
         }

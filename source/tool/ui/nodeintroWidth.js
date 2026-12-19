@@ -4,6 +4,12 @@
 // 弹窗已在 DOM、offsetWidth 可用）：开启时摆放前读 offsetWidth ×2 写入（不写死像素，
 // 换布局/换本体都保持「当前宽度×2」；先改宽再摆放，left 已按加倍后宽度居中）。
 // 关闭时清除内联宽度与标记、回落布局 CSS 宽度。
+//
+// 适配层登记：
+// - 引擎依据：noname/library/index.js `placePoppedDialog` 为弹窗定位唯一入口，宽度只由布局 CSS 决定；
+//   引擎无弹窗宽度配置项。
+// - 影响范围：仅 `#nodeintro` 弹窗且扩展配置开启时；其它弹窗原样透传。
+// - 移除条件：引擎为 #nodeintro 提供宽度配置/样式变量或可挂载的弹窗钩子。
 import { lib, game } from '../../../../../noname.js';
 
 const CONFIG_KEY = 'bts_nodeintro_wide';

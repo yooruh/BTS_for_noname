@@ -1,47 +1,11 @@
-// 卡芙卡（源 animal.lua L2328-2444）—— 颤音必杀技麻痹+异常引爆、残酷锁定反击、摩挲点引爆。
-import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';// 异常引爆（源 Kafuka，animal.lua L894）：结算并移除麻痹/烧伤/中毒。num 缺省则引爆全部，
-// 指定则各引爆至多 num 层；麻痹/烧伤各1点无来源伤害，中毒各失去1点体力。
-// 卡芙卡技能特化 util（经 bts_sk_mosuo.util 挂载）；跨文件以 lib.skill['bts_sk_mosuo'].util.kafuka
-// 访问，如 resolver.js 绝海祝福清全场。
-export async function kafuka(target, from, num) {
-    if (!target) return;
-    const layers = {
-        numb: target.countMark('bts_abnormal_numb'),
-        burn: target.countMark('bts_abnormal_burn'),
-        poison: target.countMark('bts_abnormal_poison'),
-    };
-    const take = (name) =>
-        num == null ? layers[name] : Math.min(num, layers[name]);
-    const rm = {
-        numb: take('numb'),
-        burn: take('burn'),
-        poison: take('poison'),
-    };
-    if (rm.numb) lib.bts.api.removeAbnormal(target, 'numb', rm.numb);
-    if (rm.burn) lib.bts.api.removeAbnormal(target, 'burn', rm.burn);
-    if (rm.poison) lib.bts.api.removeAbnormal(target, 'poison', rm.poison);
-    // 引爆造成的伤害/失体力无归因，须先写明来源，否则只看到莫名掉血。
-    const burst = ['numb', 'burn', 'poison']
-        .filter((name) => rm[name])
-        .map((name) => `${get.translation(`bts_abnormal_${name}`)}${rm[name]}`);
-    if (burst.length) game.log(target, `引爆异常：${burst.join('、')}`);
-    for (let i = 0; i < rm.numb; i++) {
-        const damage = target.damage(1, 'nosource');
-        damage.reason = 'bts_abnormal_numb';
-        await damage;
-    }
-    for (let i = 0; i < rm.burn; i++) {
-        const damage = target.damage(1, 'nosource');
-        damage.reason = 'bts_abnormal_burn';
-        await damage;
-    }
-    for (let i = 0; i < rm.poison; i++) await target.loseHp(); // 与上方 numb/burn 一致地 await，避免结算滞后
-}
+// 卡芙卡（源 animal.lua L2328-2444）—— 颤音终结技麻痹+异常引爆、残酷锁定反击、摩挲点引爆。
+import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
+
 
 export const sort = 'xinghelieshou';
 export const title = '雷·虚无·夜将不眠'; // 属性·命途
 export const intro =
-    `${B('卡芙卡')}是异常爆破手：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_chanyin'))}令多名角色${get.poptip('bts_glossary_mabi_faq')}并引爆全部${get.poptip('bts_glossary_mabi_faq')}/${get.poptip('bts_glossary_abnormal_burn_faq')}/${get.poptip('bts_glossary_zhongdu_faq')}，${B(get.poptip('bts_sk_mosuo'))}弃【杀】点引爆单名角色，${B(get.poptip('bts_sk_canku'))}在他人的【杀】指定目标后反击。` +
+    `${B('卡芙卡')}是异常爆破手：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_chanyin'))}令多名角色${get.poptip('bts_glossary_mabi_faq')}并引爆全部${get.poptip('bts_glossary_mabi_faq')}/${get.poptip('bts_glossary_abnormal_burn_faq')}/${get.poptip('bts_glossary_zhongdu_faq')}，${B(get.poptip('bts_sk_mosuo'))}弃【杀】点引爆单名角色，${B(get.poptip('bts_sk_canku'))}在他人的【杀】指定目标后反击。` +
     `<li>${get.poptip('bts_glossary_mabi_faq')}/${get.poptip('bts_glossary_abnormal_burn_faq')}引爆为无来源伤害，${get.poptip('bts_glossary_zhongdu_faq')}引爆为失去体力`;
 
 export const character = {
@@ -54,10 +18,10 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·颤音（源 st_chanyin = ZeroCardViewAsSkill，L2329-2348）──
+    // ── 终结技·颤音（源 st_chanyin = ZeroCardViewAsSkill，L2329-2348）──
     bts_sk_chanyin: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 5);
@@ -73,7 +37,7 @@ export const skill = {
             for (const t of event.targets || [])
                 lib.bts.api.addAbnormal(t, 'numb', 1, player);
             for (const t of event.targets || [])
-                await lib.skill['bts_sk_mosuo'].util.kafuka(t, player); // 源 Kafuka：引爆并移除
+                await lib.bts.api.burstAbnormal(t, player); // 源 Kafuka：引爆并移除
         },
         ai: {
             // AI 口径：逐层引爆敌方异常（麻痹/烧伤各1伤害+中毒失去体力），层数越多越值；
@@ -118,9 +82,7 @@ export const skill = {
             if (event.player === player) return false;
             if (!event.targets?.length || event.targets.includes(player))
                 return false; // 目标没有你
-            return !game.hasPlayer(
-                (p) => p.isAlive() && p.countMark('bts_mk_canku-start') > 0,
-            );
+            return true; // 技能失效经 bts_sk_canku_blocker / gift_blocker 封锁，不在 filter 自判（A19）
         },
         async content(event, trigger, player) {
             // 控件须为纯字符串（[键,文案] 数组会原样成为 result.control 致下游崩溃）；文案走 set('prompt')。
@@ -178,15 +140,17 @@ export const skill = {
                             .forResult();
                         if (pick.cards?.length) {
                             await player.give(pick.cards, r.targets[0]);
-                            r.targets[0].addMark('bts_mk_canku-start', 1); // 此技能于其回合开始前无效
+                            // 计时标记挂在目标身上：目标下回合开始（或死亡）时由全局规则清理并解除赠牌封锁。
+                            r.targets[0].addMark('bts_mk_canku-start', 1);
+                            player.addSkillBlocker('bts_sk_canku_gift_blocker');
                             return;
                         }
                     }
                 }
                 // 未能交牌，退回选项1
             }
-            // 选项1：视为对相同目标使用【杀】，令技能于你下回合开始前无效
-            player.addMark('bts_mk_canku-start', 1);
+            // 选项1：视为对相同目标使用【杀】，令技能于你下回合开始前无效（封锁器由全局规则解除）
+            player.addSkillBlocker('bts_sk_canku_blocker');
             const targets = (trigger.targets || []).filter((t) => t.isAlive());
             if (targets.length) {
                 const use = player.useCard(
@@ -220,10 +184,21 @@ export const skill = {
         },
     },
 
+    // 残酷封锁器：选项1 的自身封锁（至卡芙卡下回合开始）与选项2 的赠牌封锁（至目标回合开始或目标死亡），
+    // 均由 rules/globalrules.js bts_gamerule_phase 定时解除；引擎经 get.is.blocked 过滤 hasSkill/getSkills（A19）。
+    bts_sk_canku_blocker: {
+        skillBlocker(skill) {
+            return skill === 'bts_sk_canku';
+        },
+    },
+    bts_sk_canku_gift_blocker: {
+        skillBlocker(skill) {
+            return skill === 'bts_sk_canku';
+        },
+    },
+
     // ── 摩挲（源 st_mosuo = OneCardViewAsSkill + EventPhaseStart 询问，L2409-2444）──
     bts_sk_mosuo: {
-        // 角色技能特化方法（叁岛 util 字段范式）：异常引爆 kafuka，见文件上方导出。
-        util: { kafuka },
         enable: 'phaseUse',
         filterCard(card, player) {
             return get.name(card) === 'sha';
@@ -245,7 +220,7 @@ export const skill = {
             const target = event.targets[0];
             if (!target) return;
             await player.discard(event.cards);
-            await lib.skill['bts_sk_mosuo'].util.kafuka(target, player, 1); // 源 Kafuka(p, player, 1)
+            await lib.bts.api.burstAbnormal(target, player, 1); // 源 Kafuka(p, player, 1)
         },
         ai: {
             // AI 口径：弃1杀引爆敌方各1层异常（上限2伤害+1失去体力）；读最佳敌方的异常层数定优先级
@@ -282,6 +257,7 @@ export const skill = {
 };
 
 export const marks = {
+    // 残酷·赠牌封锁计时标记（挂在获得卡牌的目标身上；非 filter 自判，仅作全局规则解除 gift blocker 的计时凭据）。
     'bts_mk_canku-start': { markKind: 'record' },
 };
 
@@ -298,8 +274,9 @@ export const translate = {
     'bts_ch_kafuka_skin9': '皮肤9',
     'bts_mk_canku-start': '残酷已发动',
     bts_ch_kafuka: '卡芙卡',
-    bts_sk_chanyin: '颤音',
-    bts_sk_chanyin_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_chanyin: '悲剧尽头的颤音',
+    bts_sk_chanyin_ab: '颤音',
+    bts_sk_chanyin_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `这些角色各附加1层${get.poptip('bts_glossary_mabi_faq')}，然后令这些角色各结算并移除全部${get.poptip('bts_glossary_mabi_faq')}、${get.poptip('bts_glossary_abnormal_burn_faq')}、${get.poptip('bts_glossary_zhongdu_faq')}。`,
     bts_sk_canku: '残酷',
     bts_sk_canku_info: `锁定技，当其他角色使用【杀】指定目标后，若目标没有你，你选择一项：1.视为对相同目标使用【杀】且令此技能于你下回合开始前无效，若如此做，当你以此法对目标角色造成伤害时，防止此伤害，令其附加1层${get.poptip('bts_glossary_mabi_faq')}；2.令一名角色获得你一张牌，此技能于其回合开始前无效。`,
@@ -317,7 +294,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_chanyin_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1层${get.poptip('bts_glossary_mabi_faq')}，`
+    bts_sk_chanyin_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1层${get.poptip('bts_glossary_mabi_faq')}，`
         + `然后各结算并移除全部${get.poptip('bts_glossary_mabi_faq')}/${get.poptip('bts_glossary_abnormal_burn_faq')}/${get.poptip('bts_glossary_zhongdu_faq')}`,
     bts_sk_canku_info: `锁；其他角色使用杀指定目标后，若目标中没有你，你选择一项：1.视为对相同目标用杀（此伤害改为令目标附加1层${get.poptip('bts_glossary_mabi_faq')}），此技能于你下回合开始前无效；2.令一名角色+你1牌，此技能于其回合开始前无效`,
     bts_sk_mosuo_info: `出牌阶段，-1杀令1名${get.poptip('bts_glossary_mabi_faq')}/${get.poptip('bts_glossary_abnormal_burn_faq')}/${get.poptip('bts_glossary_zhongdu_faq')}角色各结算并移除1层`,

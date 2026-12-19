@@ -53,10 +53,12 @@ const packageJson = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 const scripts = packageJson.scripts || {};
 const aiScripts = packageJson.AIscript || {};
 const warnings = [];
+// 历史记录与生成专项保留当时结论和旧文档名，不作为现行引用检查对象。
 const SKIP_FILES = new Set([
     '文档/迁移工作记录.md',
     '文档/手机端启动问题排查报告.md',
     '文档/太阳神音频差异对照.md',
+    '文档/文档变动历史.md',
 ]);
 const ALLOWED_MISSING_SCRIPTS = new Set(['build:android', 'playtest:auto']);
 // 占位/示例路径（不是真实文件）。
@@ -284,6 +286,110 @@ for (const file of DOC_FILES) {
             }
         }
     }
+}
+
+// ── 8. 《裁定台账》条目校验：编号、状态、取代链、落地键与试行条件 ─────────
+const RULING_LEDGER = join(DOC_DIR, '裁定台账.md');
+if (existsSync(RULING_LEDGER)) {
+    const ledgerText = readFileSync(RULING_LEDGER, 'utf8');
+    const ledgerLines = ledgerText.split(/\r?\n/);
+    const sourceText = (() => {
+        const parts = [];
+        const walk = (dir) => {
+            if (!existsSync(dir)) return;
+            for (const entry of readdirSync(dir, { withFileTypes: true })) {
+                const p = join(dir, entry.name);
+                if (entry.isDirectory()) walk(p);
+                else if (entry.name.endsWith('.js') || entry.name.endsWith('.json')) {
+                    parts.push(readFileSync(p, 'utf8'));
+                }
+            }
+        };
+        walk(join(ROOT, 'source'));
+        return parts.join('\n');
+    })();
+    const statusRe = /^(生效|试行|已被 D-\d{3} 取代)$/;
+    const pendingWordRe = /(待确认|待定夺|待裁定|待定)(?!期|时|向)/;
+    const rows = new Map();
+    const rowLines = new Map();
+    ledgerLines.forEach((line, index) => {
+        const idMatch = line.match(/^\|\s*(D-\d{3})\s*\|/);
+        if (!idMatch) return;
+        const id = idMatch[1];
+        const cells = line.split('|').slice(1, -1).map((c) => c.trim());
+        const lineNo = index + 1;
+        if (rows.has(id)) addAt(RULING_LEDGER, lineNo, 'ruling', `裁定台账编号重复：${id}`);
+        if (cells.length !== 7) {
+            addAt(RULING_LEDGER, lineNo, 'ruling', `裁定台账 ${id} 应为 7 列，实际 ${cells.length} 列`);
+            if (!rows.has(id)) {
+                rows.set(id, { line: lineNo, status: '', malformed: true });
+                rowLines.set(id, lineNo);
+            }
+            return;
+        }
+        const [, topic, status, conclusion, landing, review, evidence] = cells;
+        rows.set(id, { line: lineNo, topic, status, conclusion, landing, review, evidence });
+        rowLines.set(id, lineNo);
+        if (!statusRe.test(status)) {
+            addAt(RULING_LEDGER, lineNo, 'ruling', `裁定台账 ${id} 状态非法：${status}`);
+        }
+        if (!topic || !conclusion || !landing || !evidence) {
+            addAt(RULING_LEDGER, lineNo, 'ruling', `裁定台账 ${id} 必填列存在空值`);
+        }
+        if (status === '试行') {
+            if (!review || review === '—') {
+                addAt(RULING_LEDGER, lineNo, 'ruling', `裁定台账 ${id} 为试行但缺少复核条件`);
+            }
+        } else if (status === '生效' && review && review !== '—') {
+            addAt(RULING_LEDGER, lineNo, 'ruling', `裁定台账 ${id} 非试行条目复核条件应为「—」`);
+        }
+        if ((status === '生效' || status === '试行') && (pendingWordRe.test(conclusion) || pendingWordRe.test(review))) {
+            addAt(RULING_LEDGER, lineNo, 'ruling', `裁定台账 ${id} 仍含待定措辞，应先完成裁定或标为试行并写复核条件`);
+        }
+        for (const token of landing.match(/\bbts_[a-z0-9_]+\b/g) || []) {
+            if (!sourceText.includes(token)) {
+                addAt(RULING_LEDGER, lineNo, 'ruling', `裁定台账 ${id} 落地位置引用的键不存在：${token}`);
+            }
+        }
+    });
+    const ids = [...rows.keys()].sort();
+    if (!ids.length) addAt(RULING_LEDGER, 1, 'ruling', '裁定台账没有 D-xxx 条目');
+    ids.forEach((id, index) => {
+        const expected = `D-${String(index + 1).padStart(3, '0')}`;
+        if (id !== expected) {
+            addAt(RULING_LEDGER, rowLines.get(id), 'ruling', `裁定台账编号不连续：期望 ${expected}，实际 ${id}`);
+        }
+    });
+    const chainState = new Map();
+    const checkChain = (id, trail = []) => {
+        if (chainState.get(id) === 'ok') return true;
+        if (chainState.get(id) === 'visiting') {
+            addAt(RULING_LEDGER, rowLines.get(id), 'ruling', `裁定台账取代链成环：${[...trail, id].join(' → ')}`);
+            chainState.set(id, 'error');
+            return false;
+        }
+        const row = rows.get(id);
+        if (!row) return false;
+        const targetMatch = String(row.status || '').match(/^已被 (D-\d{3}) 取代$/);
+        if (!targetMatch) {
+            chainState.set(id, 'ok');
+            return true;
+        }
+        const target = targetMatch[1];
+        if (!rows.has(target)) {
+            addAt(RULING_LEDGER, row.line, 'ruling', `裁定台账 ${id} 的取代目标不存在：${target}`);
+            return false;
+        }
+        if (target === id) {
+            addAt(RULING_LEDGER, row.line, 'ruling', `裁定台账 ${id} 不能取代自身`);
+            return false;
+        }
+        chainState.set(id, 'visiting');
+        const ok = checkChain(target, [...trail, id]);
+        chainState.set(id, ok ? 'ok' : 'error');
+        return ok;
+    };
+    for (const id of ids) checkChain(id);
 }
 
 if (JSON_ONLY) {

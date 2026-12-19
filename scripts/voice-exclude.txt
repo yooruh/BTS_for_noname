@@ -31,6 +31,7 @@ bts_sk_tianmi               # 火花·甜蜜（同上）
 bts_sk_zhenju               # 银狼LV999·真局（源 V2.5 为 # 内部技，源配音键为空）
 bts_sk_jiaju                # 银狼LV999·假局（同上）
 bts_sk_yincang              # 银狼LV999·隐藏（同上）
+bts_sk_shunfeng             # 银狼LV999·顺风（源侧配音键为空；原挂在顺风的两条已并入爆射 #3/#4）
 
 # BGM 留空（太阳神源侧与仓库均无角色曲）
 bts_ch_aha.bgm

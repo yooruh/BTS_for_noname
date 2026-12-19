@@ -6,7 +6,7 @@
  * ── 无参数默认打印用法；交互菜单需显式 `--interactive` ──────────────────────
  * ── 菜单顺序（--interactive 交互模式）──────────────────────────────────────
  *   [1] 本体打包    ①拓展包/②基础包/③更新包 → 是否包含崩铁杀扩展 → 是否包含电脑基座
- *   [2] APK 打包    从「本体打包」目录挑选不含基座的本体包 → 封装为安卓 APK
+ *   [2] APK 打包    从「本体打包」目录挑选不含基座的本体包 → 封装为安卓 APK（可选兼容版：内置 WebView 内核）
  *   [3] 安装器打包  从「本体打包」目录挑选任意本体包 → 生成 NSIS 安装向导 exe
  *
  * ── 功能说明 ────────────────────────────────────────────────────────────
@@ -49,6 +49,12 @@
  *       versionName（形如 26.11.1.0）。外壳 gradle 里写死的是 1 / "1.0"，不写的话系统认不出升级，
  *       玩家在系统应用信息里也看不出装的是哪版。改的是二进制清单，重签流程不变。
  *     随后 zipalign → java apksigner 重签（禁 v4）→ 校验证书。
+ *     · 兼容版（--compat）：额外内置一份 WebView 内核 APK 到 assets/webview/kernel.apk
+ *       （store 不压缩），供系统 WebView 低于 Chromium 91 的老设备启动。内核文件由
+ *       --webview-apk 指定，或读 dev-config.local.json 的 pack.webviewApk；打包前校验清单
+ *       能读出 ≥91 的版本号、且带 lib/<abi>/*.so。产物名在原名后追加 `_兼容版`。
+ *       壳层加载逻辑见构建树 WebViewKernel.kt：只在系统内核 <91 时启用，失败自动回退，
+ *       非兼容版（assets 无该条目）不产生任何行为。
  *     外壳 APK 缺失时：交互模式询问重建（pnpm run build:android --skip-web-build），
  *     CLI 加 --rebuild 自动重建。
  * [3] 安装器打包（NSIS 向导式安装程序）
@@ -73,28 +79,31 @@
  *
  * ── 用法（AI / 自动化）──────────────────────────────────────────────────
  *   node scripts/pack.mjs body --variant full|slim|update [--with-bts] [--with-engine] [--base <基座zip>|--with-base] [--dry-run]
- *   node scripts/pack.mjs apk --from <本体包zip> [--rebuild] [--dry-run]
+ *   node scripts/pack.mjs apk --from <本体包zip> [--compat --webview-apk <内核apk>] [--rebuild] [--dry-run]
  *   node scripts/pack.mjs installer --from <zip> [--update] [--best] [--dry-run]
  *   node scripts/pack.mjs bases                                 列出可用电脑基座包
+ *   node scripts/pack.mjs plan                                 输出三类产物计划
+ *   node scripts/pack.mjs check [--allow-missing]              打包自检
  *   无参数运行（npm run pack）＝交互式菜单。
  *
  *   通用可选参数：
- *     --out <目录>         打包根输出目录（默认 <仓库>/_others/打包目录；子目录自动建）
+ *     --out <目录>         构建根目录（默认 <仓库>/_others/build；其下生成 intermediate/、player/、update/）
  *     --build-tree <目录>  无名杀构建树（含 dist/ 与安卓工程；默认读 dev-config.local.json）
  *     --desktop-app <目录> 已打补丁的桌面树 app 根（引擎补丁与官方 config 来源）
  *     --base-dir <目录>    电脑基座 zip 搜索目录（默认读 dev-config.local.json）
  *     --apk-src <文件>     外壳 APK 路径（默认构建树 gradle release 产物）
+ *     --webview-apk <文件> 兼容版内置的 WebView 内核 APK（也可在 dev-config 配 pack.webviewApk）
  *     --ks-props <文件>    APK 签名资料 keystore.properties
  *     --dry-run            只检查与统计，不写任何文件
  *
- * ── 输出（默认 _others/打包目录/…）─────────────────────────────────────
- *   本体打包/   {崩铁杀版本}_拓展包[_不含崩铁杀].zip ｜ {崩铁杀版本}_基础包[_不含崩铁杀].zip
- *               {崩铁杀版本}_更新包.zip
- *               （版本 = release/releases.json 最新发布，如 26.11.1.0，无 v 前缀；
- *               含崩铁杀时不加后缀；仅不含崩铁杀时追加 _不含崩铁杀，更新包必须有崩铁杀）
- *               {基座名}_合体_{本体包名}.zip
- *   APK打包/    {本体包名}.ApK
- *   安装器打包/ {本体包名}_电脑安装器.exe
+ * ── 输出（默认 _others/build/，命名与分层见 lib/artifacts.mjs）──────────────
+ *   intermediate/   {崩铁杀版本}_拓展包[_不含崩铁杀].zip ｜ {崩铁杀版本}_基础包[_不含崩铁杀].zip
+ *                   {崩铁杀版本}_更新包.zip ｜ {基座名}_合体_{本体包名}.zip
+ *                   （本体包均写入 bts-artifact.json 变体元数据，内部中间产物不上传 Release）
+ *   player/{版本}/  {版本}_基础包.ApK ｜ {版本}_基础包_兼容版.ApK
+ *                   {版本}_电脑安装器.exe ｜ {版本}_电脑更新器.exe
+ *                   {版本}崩铁杀.zip ｜ {版本}_可选内容_{组件id}.zip
+ *   update/{版本}/  {版本}-code.zip ｜ components.json ｜ {版本}_组件_{组件id}.zip
  *
  * ── 依赖 ────────────────────────────────────────────────────────────────
  *   · 构建树 noname-build：dist（当前应处于「官方 1.11.6 + 崩铁杀扩展」状态）；
@@ -107,7 +116,9 @@
  */
 import {
     closeSync,
+    copyFileSync,
     existsSync,
+    linkSync,
     mkdirSync,
     openSync,
     readFileSync,
@@ -120,15 +131,41 @@ import {
     writeSync,
 } from 'node:fs';
 import { execFileSync, execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { crc32 } from './lib/crc32.mjs';
-import { PATHS, bodyVariantFromName, bodyVariantLabel, bodyZipName, stripV } from './lib/shared.mjs';
+import { PATHS, bodyVariantLabel, stripV } from './lib/shared.mjs';
 import { apkVersionCode, patchManifestVersion, readManifestVersion } from './lib/apk-manifest.mjs';
 import { getCurrentReleaseVersion } from './lib/release.mjs';
 import { pack as PACK_CFG } from './lib/dev-config.mjs';
 import { menu, prompt, confirm, closeInteractive, wantsInteractive } from './lib/interactive.mjs';
+import {
+    ARTIFACT_CATEGORIES,
+    ARTIFACT_META_ENTRY,
+    OPTIONAL_MANIFEST_ENTRY,
+    artifactFileName,
+    getDefaultBuildBase,
+    isIntermediateArtifactName,
+    listArtifactPlan,
+    resolveBuildLayout,
+} from './lib/artifacts.mjs';
+import {
+    makeZipWriter,
+    openZip,
+    readEntryRaw,
+    readEntryData,
+    isPrecompressed,
+    md5Buffer,
+} from './lib/zip-writer.mjs';
+import {
+    assertComponentsManifestConsistency,
+    payloadDigest,
+} from './lib/components-check.mjs';
+import {
+    BASE_CORE_PREFIXES,
+    isOptionalContentPath,
+    normalizeContentPath,
+} from '../source/tool/update/resourcePaths.js';
 
 // ─────────────────────────────────────────────────────────────────────────
 // 基础：路径 / 参数 / 日志
@@ -140,12 +177,19 @@ const { flags, opts, positional } = parseArgv(process.argv.slice(2));
 const DRY = flags.has('--dry-run');
 const SUB = positional[0] || null;
 
-const OUT_BASE = resolve(opts['--out'] || PACK_CFG.outDir || join(REPO_ROOT, '_others', '打包目录'));
+const OUT_BASE = resolve(opts['--out'] || PACK_CFG.outDir || getDefaultBuildBase());
+const btsVersion = getCurrentReleaseVersion();
+const LAYOUT = resolveBuildLayout({ outBase: OUT_BASE, version: btsVersion });
 const CFG = {
     outBase: OUT_BASE,
-    bodyDir: join(OUT_BASE, '本体打包'),
-    apkDir: join(OUT_BASE, 'APK打包'),
-    setupDir: join(OUT_BASE, '安装器打包'),
+    intermediateDir: LAYOUT.intermediateDir,
+    playerDir: LAYOUT.playerDir,
+    updateDir: LAYOUT.updateDir,
+    // 以下别名保持旧调用点可读：本体 zip 与合体包写入 intermediate，APK/安装器写入 player，组件写入 update
+    bodyDir: LAYOUT.intermediateDir,
+    componentDir: LAYOUT.updateDir,
+    apkDir: LAYOUT.playerDir,
+    setupDir: LAYOUT.playerDir,
     buildTree: resolve(opts['--build-tree'] || PACK_CFG.nonameBuild || join(WORKSPACE_ROOT, 'noname-build')),
     desktopApp: resolve(opts['--desktop-app'] || PACK_CFG.desktopApp || join(WORKSPACE_ROOT, 'noname', 'resources', 'app')),
     baseDir: opts['--base-dir'] || PACK_CFG.baseDir || '',
@@ -153,6 +197,12 @@ const CFG = {
 };
 CFG.distDir = join(CFG.buildTree, 'dist');
 CFG.apkSrc = resolve(opts['--apk-src'] || join(CFG.buildTree, 'apps', 'mobile', 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'));
+/** 兼容版内置内核：CLI 优先，其次 dev-config.local.json 的 pack.webviewApk；空串表示未提供 */
+CFG.webviewApk = opts['--webview-apk']
+    ? resolve(opts['--webview-apk'])
+    : PACK_CFG.webviewApk
+      ? resolve(PACK_CFG.webviewApk)
+      : '';
 
 const say = (m) => console.log(`\x1b[36m[PACK]\x1b[0m ${m}`);
 const ok = (m) => console.log(`\x1b[32m[ OK ]\x1b[0m ${m}`);
@@ -163,7 +213,10 @@ const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
 const OUTPUTS = [];
 
 function parseArgv(argv) {
-    const VALUE_FLAGS = new Set(['--variant', '--out', '--base', '--base-dir', '--build-tree', '--desktop-app', '--apk-src', '--ks-props', '--from']);
+    const VALUE_FLAGS = new Set([
+        '--variant', '--out', '--base', '--base-dir', '--build-tree', '--desktop-app',
+        '--apk-src', '--ks-props', '--from', '--webview-apk', '--only',
+    ]);
     const flags = new Set();
     const opts = {};
     const positional = [];
@@ -189,199 +242,6 @@ function detectGameVersion() {
         if (m) return m[1];
     }
     return null;
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// zip 内核（流式写；读）
-// ─────────────────────────────────────────────────────────────────────────
-const EOCD_SIG = 0x06054b50;
-
-function dosDateTime(d) {
-    return {
-        date: (((d.getFullYear() - 1980) & 0x7f) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(),
-        time: (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2),
-    };
-}
-
-function decodeName(raw, flags) {
-    if (flags & 0x0800) return raw.toString('utf8');
-    const asUtf8 = raw.toString('utf8');
-    if (Buffer.compare(Buffer.from(asUtf8, 'utf8'), raw) === 0) return asUtf8; // APK 风格：无标志但实为 UTF-8
-    try {
-        return new TextDecoder('gbk').decode(raw); // 中文 Windows 工具风格
-    } catch {
-        return asUtf8;
-    }
-}
-
-function makeZipWriter(outPath, { onProgress } = {}) {
-    const fd = openSync(outPath, 'w');
-    let offset = 0;
-    let count = 0;
-    const cdChunks = [];
-    const w = (buf) => {
-        writeSync(fd, buf, 0, buf.length, offset);
-        offset += buf.length;
-    };
-    const emit = (nameBuf, meta, compBuf) => {
-        const lh = Buffer.alloc(30);
-        lh.writeUInt32LE(0x04034b50, 0);
-        lh.writeUInt16LE(20, 4);
-        lh.writeUInt16LE(meta.flags & ~0x08, 6);
-        lh.writeUInt16LE(meta.method, 8);
-        lh.writeUInt16LE(meta.time, 10);
-        lh.writeUInt16LE(meta.date, 12);
-        lh.writeUInt32LE(meta.crc, 14);
-        lh.writeUInt32LE(compBuf ? compBuf.length : 0, 18);
-        lh.writeUInt32LE(meta.usize, 22);
-        lh.writeUInt16LE(nameBuf.length, 26);
-        lh.writeUInt16LE(0, 28);
-        const localOffset = offset;
-        w(lh);
-        w(nameBuf);
-        if (compBuf && compBuf.length) w(compBuf);
-        const cd = Buffer.alloc(46);
-        cd.writeUInt32LE(0x02014b50, 0);
-        cd.writeUInt16LE(20, 4);
-        cd.writeUInt16LE(20, 6);
-        cd.writeUInt16LE(meta.flags & ~0x08, 8);
-        cd.writeUInt16LE(meta.method, 10);
-        cd.writeUInt16LE(meta.time, 12);
-        cd.writeUInt16LE(meta.date, 14);
-        cd.writeUInt32LE(meta.crc, 16);
-        cd.writeUInt32LE(compBuf ? compBuf.length : 0, 20);
-        cd.writeUInt32LE(meta.usize, 24);
-        cd.writeUInt16LE(nameBuf.length, 28);
-        cd.writeUInt16LE(0, 30);
-        cd.writeUInt16LE(0, 32);
-        cd.writeUInt16LE(0, 34);
-        cd.writeUInt16LE(0, 36);
-        cd.writeUInt32LE(0, 38);
-        cd.writeUInt32LE(localOffset, 42);
-        cdChunks.push(cd, nameBuf);
-        count++;
-        if (onProgress && count % 3000 === 0) onProgress(count, offset);
-    };
-    return {
-        addDir(name) {
-            const t = dosDateTime(new Date());
-            emit(Buffer.from(name, 'utf8'), { method: 0, flags: 0x0800, crc: 0, usize: 0, time: t.time, date: t.date }, null);
-        },
-        addBuffer(name, buf, meta = {}) {
-            const t = meta.time !== undefined ? { time: meta.time, date: meta.date } : dosDateTime(new Date());
-            const compressed = deflateRawSync(buf, { level: meta.level || 6 });
-            emit(Buffer.from(name, 'utf8'), { method: 8, flags: 0x0800, crc: crc32(buf), usize: buf.length, time: t.time, date: t.date }, compressed);
-        },
-        addRaw(nameBuf, entry, compBuf) {
-            emit(nameBuf, { method: entry.method, flags: entry.flags, crc: entry.crc, usize: entry.usize, time: entry.time, date: entry.date }, compBuf);
-        },
-        finish() {
-            const cdOffset = offset;
-            for (const c of cdChunks) w(c);
-            const cdSize = offset - cdOffset;
-            const eocd = Buffer.alloc(22);
-            eocd.writeUInt32LE(EOCD_SIG, 0);
-            eocd.writeUInt16LE(0, 4);
-            eocd.writeUInt16LE(0, 6);
-            eocd.writeUInt16LE(count, 8);
-            eocd.writeUInt16LE(count, 10);
-            eocd.writeUInt32LE(cdSize, 12);
-            eocd.writeUInt32LE(cdOffset, 16);
-            eocd.writeUInt16LE(0, 20);
-            w(eocd);
-            closeSync(fd);
-            return { path: outPath, count, bytes: offset };
-        },
-        abort() {
-            try {
-                closeSync(fd);
-            } catch {
-                /* ignore */
-            }
-        },
-    };
-}
-
-function openZip(path) {
-    const fd = openSync(path, 'r');
-    const fileSize = statSync(path).size;
-    const scan = Math.min(fileSize, 22 + 0xffff);
-    const tail = Buffer.alloc(scan);
-    readSync(fd, tail, 0, scan, fileSize - scan);
-    let rel = -1;
-    for (let i = scan - 22; i >= 0; i--) {
-        if (tail.readUInt32LE(i) === EOCD_SIG) {
-            const cl = tail.readUInt16LE(i + 20);
-            if (i + 22 + cl === scan) {
-                rel = i;
-                break;
-            }
-        }
-    }
-    if (rel < 0) {
-        closeSync(fd);
-        throw new Error(`不是有效的 zip：${path}`);
-    }
-    const count = tail.readUInt16LE(rel + 10);
-    const cdSize = tail.readUInt32LE(rel + 12);
-    const cdOffset = tail.readUInt32LE(rel + 16);
-    if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
-        closeSync(fd);
-        throw new Error(`ZIP64 暂不受支持：${path}`);
-    }
-    const cd = Buffer.alloc(cdSize);
-    readSync(fd, cd, 0, cdSize, cdOffset);
-    const entries = [];
-    let p = 0;
-    while (p < cdSize) {
-        if (cd.readUInt32LE(p) !== 0x02014b50) throw new Error(`中央目录损坏：${path}`);
-        const nameLen = cd.readUInt16LE(p + 28);
-        const extraLen = cd.readUInt16LE(p + 30);
-        const commentLen = cd.readUInt16LE(p + 32);
-        const flags = cd.readUInt16LE(p + 8);
-        const nameRaw = cd.subarray(p + 46, p + 46 + nameLen);
-        entries.push({
-            flags,
-            method: cd.readUInt16LE(p + 10),
-            time: cd.readUInt16LE(p + 12),
-            date: cd.readUInt16LE(p + 14),
-            crc: cd.readUInt32LE(p + 16),
-            csize: cd.readUInt32LE(p + 20),
-            usize: cd.readUInt32LE(p + 24),
-            localOffset: cd.readUInt32LE(p + 42),
-            nameRaw,
-            name: decodeName(nameRaw, flags),
-            isDir: nameRaw.length > 0 && nameRaw[nameRaw.length - 1] === 0x2f,
-        });
-        p += 46 + nameLen + extraLen + commentLen;
-    }
-    return {
-        path,
-        fd,
-        fileSize,
-        count,
-        entries,
-        close() {
-            closeSync(fd);
-        },
-    };
-}
-
-function readEntryRaw(zip, e) {
-    const lh = Buffer.alloc(30);
-    readSync(zip.fd, lh, 0, 30, e.localOffset);
-    if (lh.readUInt32LE(0) !== 0x04034b50) throw new Error(`本地头异常：${e.name}`);
-    const nameLen = lh.readUInt16LE(26);
-    const extraLen = lh.readUInt16LE(28);
-    const pos = e.localOffset + 30 + nameLen + extraLen;
-    const buf = Buffer.alloc(e.csize);
-    readSync(zip.fd, buf, 0, e.csize, pos);
-    return buf;
-}
-
-function readEntryData(zip, e) {
-    const raw = readEntryRaw(zip, e);
-    return e.method === 0 ? raw : inflateRawSync(raw);
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -624,6 +484,459 @@ function syncBtsExtensionToDist({ dryRun }) {
     }
 }
 
+/**
+ * 终结技演出动画：素材只在仓库外（`_others/anim-build`），仅拓展包注入 dist/extension/崩铁杀/anim。
+ * 基础包/更新包不含该目录；每次打包先把 dist 里的 anim 清掉，避免上一次拓展包的残留混进其他档位。
+ */
+function syncBtsAnimToDist({ variant, dryRun }) {
+    const extAnim = join(CFG.distDir, 'extension', '崩铁杀', 'anim');
+    const srcDir = resolve(PACK_CFG.animDir || join(REPO_ROOT, '_others', 'anim-build'));
+    if (variant !== 'full') {
+        if (existsSync(extAnim)) {
+            if (!dryRun) rmSync(extAnim, { recursive: true, force: true });
+            say(`动画素材：${variant} 档不含 anim/（已${dryRun ? '计划' : ''}移除 dist 内残留）`);
+        }
+        return;
+    }
+    if (!existsSync(srcDir)) {
+        warn(`未找到动画素材目录 ${srcDir}，本次拓展包不含 anim/（先跑 _others/迁移工具/anim-encode.mjs）`);
+        return;
+    }
+    const files = readdirSync(srcDir).filter((f) => f.endsWith('.mp4') || f.endsWith('.png') || f === 'manifest.json');
+    if (!files.length) {
+        warn(`动画素材目录为空：${srcDir}`);
+        return;
+    }
+    let total = 0;
+    if (!dryRun) mkdirSync(extAnim, { recursive: true });
+    for (const f of files) {
+        const from = join(srcDir, f);
+        total += statSync(from).size;
+        if (!dryRun) copyFileSync(from, join(extAnim, f));
+    }
+    say(`动画素材 → dist/extension/崩铁杀/anim：${files.length} 个文件，${(total / 1048576).toFixed(1)} MB${dryRun ? '（dry-run 未写入）' : ''}`);
+}
+
+function md5HexBuffer(buf) {
+    return md5Buffer(buf);
+}
+
+/** 取资源路径白名单（resourcePaths.js）中某顶层目录的基础核心子目录名。 */
+function coreSubdirs(top) {
+    const prefix = `${top}/`;
+    return BASE_CORE_PREFIXES.filter((p) => p.startsWith(prefix))
+        .map((p) => p.slice(prefix.length).replace(/\/$/, ''))
+        .filter(Boolean);
+}
+
+/** 可选内容文件路径 → 内嵌清单允许写入的目录前缀。 */
+function allowedPathPrefixFor(rel) {
+    const path = normalizeContentPath(rel);
+    if (path.startsWith('extension/崩铁杀/anim/')) return 'extension/崩铁杀/anim/';
+    if (path.startsWith('extension/')) {
+        const parts = path.split('/');
+        return `${parts[0]}/${parts[1]}/`;
+    }
+    const parts = path.split('/');
+    return `${parts[0]}/${parts[1] || ''}/`.replace(/\/+/g, '/');
+}
+
+/**
+ * 可选内容组件（裁定 D-025）：基础包默认；拓展包相对基础包的额外内容按功能分类打成组件包 + 清单。
+ * 用户按功能勾选组件，组件 id、名称和说明使用功能语义而不是文件目录名；单功能内容超过切块上限时按文件序分卷。
+ * src/docs 留在拓展包兜底，不进可选清单。路径一律相对无名杀游戏根目录。
+ */
+const OPTIONAL_COMPONENT_CHUNK_BYTES = 150 * 1048576;
+
+// 官方其他扩展的稳定组件 id；未登记的新扩展按目录名哈希生成，避免中文 id 进入归档文件名
+const STOCK_EXTENSION_COMPONENT_IDS = {
+    '3D精选': 'stock-ext-3d',
+    '杀海拾遗': 'stock-ext-shahai',
+    '欢乐卡牌': 'stock-ext-huanle',
+    '玩点论杀': 'stock-ext-wandian',
+    '英雄杀': 'stock-ext-yingxiongsha',
+};
+
+// 多个媒体目录可映射到同一个功能组件（文件保留各自原路径，聚合后再按切块上限分卷）
+const MODE_ART_COMPONENT = {
+    id: 'noname-mode-art',
+    name: '模式专属素材',
+    description: '各游戏模式的专属卡图、界面素材、战法图标、指向线特效与 Flappy Bird 小游戏素材',
+};
+
+// 无名杀本体媒体目录 → 面向玩家的功能组件（名称、说明与分卷后名称前缀）
+const MEDIA_FUNCTION_COMPONENTS = {
+    'image/character': {
+        id: 'noname-character-art',
+        name: '角色立绘与皮肤',
+        description: '无名杀本体角色的头像、立绘与皮肤图片',
+    },
+    'image/emotion': {
+        id: 'noname-emotion',
+        name: '联机交流表情包',
+        description: '联机交流中使用的角色互动表情',
+    },
+    'image/flappybird': MODE_ART_COMPONENT,
+    'image/mode': MODE_ART_COMPONENT,
+    'image/pointer': MODE_ART_COMPONENT,
+    'image/zhanfa': MODE_ART_COMPONENT,
+    'audio/skill': {
+        id: 'noname-skill-voice',
+        name: '技能语音',
+        description: '无名杀本体角色的技能语音',
+    },
+    'audio/die': {
+        id: 'noname-die-voice',
+        name: '阵亡语音',
+        description: '无名杀本体角色的阵亡语音',
+    },
+    'audio/background': {
+        id: 'noname-bgm',
+        name: '背景音乐',
+        description: '对局与界面背景音乐',
+    },
+    'audio/voice': {
+        id: 'noname-common-voice',
+        name: '通用语音',
+        description: '男声与女声的通用语音',
+    },
+};
+
+function stripHtmlText(text) {
+    return String(text || '')
+        .replace(/<[^>]*>/g, '')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function readStockExtensionInfo(baseDir, fallbackName) {
+    const infoPath = join(baseDir, 'info.json');
+    if (!existsSync(infoPath)) return { name: fallbackName, intro: '' };
+    try {
+        const info = JSON.parse(readFileSync(infoPath, 'utf8'));
+        const name =
+            info && typeof info.name === 'string' && info.name.trim()
+                ? info.name.trim()
+                : fallbackName;
+        return { name, intro: stripHtmlText(info?.intro) };
+    } catch {
+        return { name: fallbackName, intro: '' };
+    }
+}
+
+function collectOptionalComponentSpecs() {
+    const btsVer = getCurrentReleaseVersion();
+    const specs = [];
+    const animSrc = resolve(PACK_CFG.animDir || join(REPO_ROOT, '_others', 'anim-build'));
+    if (existsSync(animSrc)) {
+        const names = readdirSync(animSrc).filter(
+            (f) => /\.(mp4|png|webp)$/i.test(f) || f === 'manifest.json',
+        );
+        if (names.length) {
+            specs.push({
+                id: 'bts-anim',
+                name: '终结技演出素材',
+                description: '崩铁杀终结技动画与配套素材（装入 extension/崩铁杀/anim/）。',
+                version: btsVer,
+                files: names.map((f) => {
+                    const abs = join(animSrc, f);
+                    return { rel: `extension/崩铁杀/anim/${f}`, abs, size: statSync(abs).size };
+                }),
+            });
+        }
+    }
+    if (existsSync(CFG.distDir)) {
+        // 官方其他扩展：每个扩展是独立玩法，单独成一个可选组件
+        for (const name of listStockExtensionNames()) {
+            const base = join(CFG.distDir, 'extension', name);
+            if (!existsSync(base)) continue;
+            const files = [];
+            for (const item of walkFiles(base, new Set(), new Set())) {
+                if (item.isDir) continue;
+                files.push({
+                    rel: `extension/${name}/${item.rel}`,
+                    abs: item.abs,
+                    size: statSync(item.abs).size,
+                });
+            }
+            if (!files.length) continue;
+            const info = readStockExtensionInfo(base, name);
+            const id =
+                STOCK_EXTENSION_COMPONENT_IDS[name] ||
+                `stock-ext-${createHash('md5').update(name).digest('hex').slice(0, 8)}`;
+            const intro = info.intro
+                ? `：${info.intro.slice(0, 80)}${info.intro.length > 80 ? '…' : ''}`
+                : '';
+            specs.push({
+                id,
+                name: `官方扩展：${info.name}`,
+                description: `无名杀官方扩展「${info.name}」${intro}（装入 extension/${name}/）。`,
+                version: btsVer,
+                files,
+            });
+        }
+        // 本体媒体按功能命名与归组（多个目录可合并为同一功能）；单功能超过切块上限时按文件序分卷，名称保留功能名并标注分卷号。
+        const mediaFunctions = new Map();
+        const addMediaGroups = (top, keepTopDirs) => {
+            const dir = join(CFG.distDir, top);
+            if (!existsSync(dir)) return;
+            const groups = new Map();
+            for (const item of walkFiles(dir, new Set(), new Set())) {
+                if (item.isDir) continue;
+                const parts = item.rel.split('/');
+                const sub = parts[0];
+                if (keepTopDirs.includes(sub)) continue;
+                const key = `${top}/${sub}`;
+                if (!groups.has(key)) groups.set(key, []);
+                groups.get(key).push({
+                    rel: `${top}/${item.rel}`,
+                    abs: item.abs,
+                    size: statSync(item.abs).size,
+                });
+            }
+            for (const [key, files] of groups) {
+                const mapped = MEDIA_FUNCTION_COMPONENTS[key];
+                const info = mapped || {
+                    id: `noname-media-${key.replace(/\//g, '-')}`,
+                    name: `无名杀素材：${key}`,
+                    description: `基础包未包含的 ${key} 目录内容`,
+                };
+                if (!mediaFunctions.has(info.id)) {
+                    mediaFunctions.set(info.id, { info, keys: new Set(), files: [] });
+                }
+                const entry = mediaFunctions.get(info.id);
+                entry.keys.add(key);
+                entry.files.push(...files);
+            }
+        };
+        addMediaGroups('image', coreSubdirs('image'));
+        addMediaGroups('audio', coreSubdirs('audio'));
+        for (const { info, keys, files } of mediaFunctions.values()) {
+            const chunks = [];
+            let current = [];
+            let currentSize = 0;
+            for (const file of files) {
+                if (current.length && currentSize + file.size > OPTIONAL_COMPONENT_CHUNK_BYTES) {
+                    chunks.push(current);
+                    current = [];
+                    currentSize = 0;
+                }
+                current.push(file);
+                currentSize += file.size;
+            }
+            if (current.length) chunks.push(current);
+            const installPaths = [...keys].sort().join('、');
+            chunks.forEach((chunk, index) => {
+                const part = chunks.length > 1 ? `-p${index + 1}` : '';
+                const suffix = chunks.length > 1 ? `（${index + 1}/${chunks.length}）` : '';
+                const splitNote =
+                    chunks.length > 1
+                        ? `；内容较大，按文件顺序分为 ${chunks.length} 个分卷，需全部安装后完整生效`
+                        : '';
+                specs.push({
+                    id: `${info.id}${part}`,
+                    name: `${info.name}${suffix}`,
+                    description: `${info.description}${splitNote}（装入 ${installPaths}/）。`,
+                    version: btsVer,
+                    files: chunk,
+                });
+            });
+        }
+    }
+    return specs;
+}
+
+function linkOrCopy(from, to) {
+    if (existsSync(to)) rmSync(to, { force: true });
+    mkdirSync(dirname(to), { recursive: true });
+    try {
+        linkSync(from, to);
+    } catch {
+        copyFileSync(from, to);
+    }
+}
+
+function syncOfflinePacksFromManifest(manifest) {
+    mkdirSync(CFG.playerDir, { recursive: true });
+    const out = [];
+    for (const component of manifest.components || []) {
+        const src = join(CFG.componentDir, component.archive);
+        if (!existsSync(src)) continue;
+        const fileName = artifactFileName('optional-offline-pack', {
+            version: manifest.extensionVersion,
+            componentId: component.id,
+        });
+        const dst = join(CFG.playerDir, fileName);
+        linkOrCopy(src, dst);
+        out.push(dst);
+    }
+    return out;
+}
+
+async function runComponentsBuild({ only = [], dryRun = false } = {}) {
+    const btsVer = getCurrentReleaseVersion();
+    const gameVer = (() => {
+        try {
+            return detectGameVersion();
+        } catch {
+            return null;
+        }
+    })();
+    let specs = collectOptionalComponentSpecs();
+    if (only.length) {
+        const wanted = new Set(only);
+        const unknown = only.filter((id) => !specs.some((s) => s.id === id));
+        if (unknown.length) {
+            throw new Error(
+                `未知组件 id：${unknown.join('、')}（可用：${specs.map((s) => s.id).join('|') || '无'}）`,
+            );
+        }
+        specs = specs.filter((s) => wanted.has(s.id));
+    }
+    if (!specs.length) {
+        warn('没有可打包的可选组件（缺少动画素材目录或构建树 dist）');
+        return;
+    }
+    const summary = specs
+        .map((s) => `${s.id}（${s.files.length} 文件 / ${mb(s.files.reduce((n, f) => n + f.size, 0))}）`)
+        .join('、');
+    say(`可选内容组件（崩铁杀 ${btsVer}）：${summary}`);
+    if (dryRun) {
+        for (const spec of specs) {
+            say(`[dry-run] 将输出：${join(CFG.updateDir, artifactFileName('component-zip', { version: btsVer, componentId: spec.id }))}`);
+            say(`[dry-run] 离线包：${join(CFG.playerDir, artifactFileName('optional-offline-pack', { version: btsVer, componentId: spec.id }))}`);
+        }
+        say(`[dry-run] 将输出：${join(CFG.updateDir, artifactFileName('components-manifest', { version: btsVer }))}`);
+        return;
+    }
+    mkdirSync(CFG.componentDir, { recursive: true });
+    const manifestPath = join(CFG.componentDir, artifactFileName('components-manifest', { version: btsVer }));
+    let carriedComponents = [];
+    if (only.length) {
+        try {
+            const prev = JSON.parse(readFileSync(manifestPath, 'utf8'));
+            if (prev && prev.extensionVersion === btsVer && Array.isArray(prev.components)) {
+                const builtIds = new Set(specs.map((s) => s.id));
+                carriedComponents = prev.components
+                    .filter(
+                        (c) =>
+                            c &&
+                            c.id &&
+                            !builtIds.has(c.id) &&
+                            c.archive &&
+                            existsSync(join(CFG.componentDir, c.archive)),
+                    )
+                    .map((c) => ({
+                        ...c,
+                        // 旧清单条目缺少或不准确时按归档实际文件补齐，保证发布校验可通过
+                        archiveSize: statSync(join(CFG.componentDir, c.archive)).size,
+                    }));
+            } else if (prev && prev.extensionVersion && prev.extensionVersion !== btsVer) {
+                warn(
+                    `已有 components.json 版本 ${prev.extensionVersion} 与当前 ${btsVer} 不一致，` +
+                        '本次 --only 仅写入所建组件（不保留旧版本组件）。',
+                );
+            }
+        } catch {
+            /* 无旧清单或无法解析：仅写本次组件 */
+        }
+    }
+    const manifestComponents = [];
+    for (const spec of specs) {
+        const archive = artifactFileName('component-zip', { version: btsVer, componentId: spec.id });
+        const outPath = join(CFG.componentDir, archive);
+        const zw = makeZipWriter(outPath, {
+            onProgress: (n, off) => say(`  … ${spec.id} ${n} 条（${mb(off)}）`),
+        });
+        const fileRecords = [];
+        let total = 0;
+        try {
+            for (const f of spec.files) {
+                const rel = normalizeContentPath(f.rel);
+                if (!isOptionalContentPath(rel)) {
+                    throw new Error(`组件 ${spec.id} 包含非可选内容路径：${f.rel}`);
+                }
+                const buf = readFileSync(f.abs);
+                const md5 = md5HexBuffer(buf);
+                zw.addBuffer(rel, buf, { store: isPrecompressed(rel) });
+                fileRecords.push({ path: rel, size: buf.length, md5 });
+                total += buf.length;
+            }
+            const allowedPaths = [...new Set(fileRecords.map((r) => allowedPathPrefixFor(r.path)))].sort();
+            const embedded = {
+                schema: 1,
+                packageFormatVersion: 1,
+                packageType: 'optional-content',
+                extension: '崩铁杀',
+                extensionVersion: btsVer,
+                contentVersion: btsVer,
+                componentVersion: spec.version || btsVer,
+                minBaseVersion: btsVer,
+                compatible: { extensionVersion: btsVer, minBaseVersion: btsVer },
+                component: {
+                    id: spec.id,
+                    name: spec.name,
+                    description: spec.description,
+                    version: spec.version || btsVer,
+                },
+                allowedPaths,
+                size: total,
+                fileCount: fileRecords.length,
+                files: fileRecords,
+                archiveMd5: payloadDigest(fileRecords),
+            };
+            zw.addBuffer(OPTIONAL_MANIFEST_ENTRY, Buffer.from(JSON.stringify(embedded, null, 2), 'utf8'), { store: true });
+            const st = zw.finish();
+            const archiveMd5 = md5HexBuffer(readFileSync(outPath));
+            manifestComponents.push({
+                id: spec.id,
+                name: spec.name,
+                description: spec.description,
+                version: spec.version,
+                minBaseVersion: btsVer,
+                manifestEntry: OPTIONAL_MANIFEST_ENTRY,
+                allowedPaths,
+                size: total,              // 解压后文件字节总和（安装占用与空间估计）
+                archiveSize: st.bytes,    // 归档 zip 实际字节数（下载、Range 续传与完整性校验）
+                fileCount: fileRecords.length,
+                archive,
+                archiveMd5,
+                files: fileRecords,
+            });
+            ok(
+                `组件 ${spec.id}：${outPath}（${st.count} 条 / ${mb(st.bytes)} / md5 ${archiveMd5.slice(0, 8)}…）`,
+            );
+        } catch (err) {
+            zw.abort();
+            throw err;
+        }
+    }
+    const allComponents = [...carriedComponents, ...manifestComponents].sort((a, b) =>
+        String(a.id).localeCompare(String(b.id)),
+    );
+    const manifest = {
+        schema: 2,
+        extension: '崩铁杀',
+        extensionVersion: btsVer,
+        gameVersion: gameVer || undefined,
+        generatedAt: new Date().toISOString(),
+        components: allComponents,
+    };
+    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+    // 生成后立即核对清单与磁盘归档、内嵌 manifest 一致，避免把不一致的清单留给发布脚本。
+    const check = assertComponentsManifestConsistency({ dir: CFG.componentDir, version: btsVer });
+    ok(`组件清单：${manifestPath}（${check.checked} 个组件，清单与磁盘一致）`);
+    const offlinePacks = syncOfflinePacksFromManifest(manifest);
+    if (offlinePacks.length) {
+        ok(`可选内容离线包：${offlinePacks.length} 个 → ${CFG.playerDir}`);
+    }
+    OUTPUTS.push(...manifestComponents.map((c) => join(CFG.componentDir, c.archive)), manifestPath);
+}
+
 function assertPatchedDesktopTree() {
     const idbPath = join(CFG.desktopApp, 'noname', 'game', 'index.js');
     const guardPath = join(CFG.desktopApp, 'noname', 'ui', 'create', 'menu', 'pages', 'exetensionMenu.js');
@@ -699,6 +1012,21 @@ function verifyApk(apkPath) {
 // ─────────────────────────────────────────────────────────────────────────
 // 打包目录扫描：zip 分类（本体 / 合体 / 其他）
 // ─────────────────────────────────────────────────────────────────────────
+function readArtifactMeta(z) {
+    const candidates = z.entries.filter(
+        (e) => !e.isDir && (e.name === ARTIFACT_META_ENTRY || /^[^/]+\/bts-artifact\.json$/.test(e.name)),
+    );
+    for (const entry of candidates) {
+        try {
+            const meta = JSON.parse(readEntryData(z, entry).toString('utf8'));
+            if (meta && typeof meta === 'object') return meta;
+        } catch {
+            /* 忽略损坏的元数据，走结构兜底 */
+        }
+    }
+    return null;
+}
+
 function classifyZip(path) {
     const z = openZip(path);
     try {
@@ -707,18 +1035,33 @@ function classifyZip(path) {
         let btsExtension = false;
         const segs = new Set();
         for (const e of z.entries) {
+            if (e.isDir) continue;
             segs.add(e.name.split('/')[0]);
             if (e.name === 'index.html') rootIndex = true;
             if (e.name.startsWith('extension/崩铁杀/')) btsExtension = true;
             if (/^[^/]+\/resources\/app\/index\.html$/.test(e.name)) wrappedIndex = true;
         }
-        if (rootIndex) return { kind: 'body', wrapper: '' };
-        // 更新包默认不含引擎（没有 index.html），只有 extension/崩铁杀 —— 靠文件名变体 + 扩展目录认出来
-        if (btsExtension && bodyVariantFromName(basename(path)) === 'update') {
-            return { kind: 'body', wrapper: '', engineFree: true };
+        const meta = readArtifactMeta(z);
+        if (meta && meta.kind === 'body') {
+            return {
+                kind: 'body',
+                wrapper: '',
+                variant: meta.variant || null,
+                withBts: meta.withBts !== false,
+                withEngine: !!meta.withEngine,
+                version: meta.version || null,
+                engineFree: meta.variant === 'update' && !meta.withEngine,
+            };
         }
-        if (segs.size === 1 && wrappedIndex) return { kind: 'merged', wrapper: [...segs][0] };
-        return { kind: 'other', wrapper: '' };
+        if (meta && meta.kind === 'merged') {
+            const wrapper = meta.wrapper || (segs.size === 1 ? [...segs][0] : '');
+            return { kind: 'merged', wrapper, version: meta.version || null };
+        }
+        // 旧包无元数据：只按结构识别，不再按文件名反推变体。
+        if (rootIndex) return { kind: 'body', wrapper: '', variant: null, engineFree: false, version: null };
+        if (btsExtension) return { kind: 'body', wrapper: '', variant: null, engineFree: true, version: null };
+        if (segs.size === 1 && wrappedIndex) return { kind: 'merged', wrapper: [...segs][0], version: null };
+        return { kind: 'other', wrapper: '', variant: null, version: null };
     } finally {
         z.close();
     }
@@ -870,11 +1213,12 @@ async function runBaseMerge({ bodyZip, baseZip, dryRun }) {
     if (!existsSync(baseZip)) throw new Error(`基座包不存在：${baseZip}`);
     const baseStem = basename(baseZip).replace(/\.zip$/i, '');
     const bodyStem = basename(bodyZip).replace(/\.zip$/i, '');
-    const out = join(CFG.bodyDir, `${baseStem}_合体_${bodyStem}.zip`);
+    const out = join(CFG.intermediateDir, artifactFileName('desktop-merged', { baseStem, bodyStem }));
 
     const bz = openZip(baseZip);
     const gz = openZip(bodyZip);
     try {
+        const bodyMeta = readArtifactMeta(gz) || {};
         const wrapper = wrapperOf(bz.entries);
         const prefix = wrapper ? `${wrapper}/resources/app/` : 'resources/app/';
         const cfgTarget = `${prefix}game/config.json`;
@@ -901,6 +1245,7 @@ async function runBaseMerge({ bodyZip, baseZip, dryRun }) {
         let skipDup = 0;
         let skipDirs = 0;
         for (const ge of gz.entries) {
+            if (ge.name === ARTIFACT_META_ENTRY) continue;
             const target = prefix + ge.name;
             const be = baseByName.get(target);
             if (!be) {
@@ -930,13 +1275,13 @@ async function runBaseMerge({ bodyZip, baseZip, dryRun }) {
             say(`[dry-run] 将输出：${out}`);
             return null;
         }
-        mkdirSync(CFG.bodyDir, { recursive: true });
+        mkdirSync(CFG.intermediateDir, { recursive: true });
         const zw = makeZipWriter(out, { onProgress: (n, off) => say(`  … ${n} 条（${mb(off)}）`) });
         try {
             for (const be of bz.entries) {
                 if (skipBaseNames.has(be.name)) continue;
                 const beRel = relInWrapper(be.name, wrapper);
-                if (!be.isDir && isOfficialUninstaller(beRel)) continue;
+                if (!be.isDir && (isOfficialUninstaller(beRel) || relInWrapper(be.name, wrapper) === ARTIFACT_META_ENTRY)) continue;
                 if (!be.isDir && isDesktopShellFile(beRel)) {
                     const res = patchDesktopShellExtensionSeed(readEntryData(bz, be).toString('utf8'), shellPreset);
                     if (res.patched) {
@@ -959,6 +1304,19 @@ async function runBaseMerge({ bodyZip, baseZip, dryRun }) {
                 }
                 zw.addRaw(Buffer.from(target, 'utf8'), ge, readEntryRaw(gz, ge));
             }
+            const metaName = `${wrapper ? `${wrapper}/` : ''}${ARTIFACT_META_ENTRY}`;
+            const mergedMeta = {
+                schema: 1,
+                kind: 'merged',
+                version: bodyMeta.version || btsVersion,
+                variant: bodyMeta.variant || null,
+                withBts: bodyMeta.withBts !== false,
+                withEngine: !!bodyMeta.withEngine,
+                base: baseStem,
+                body: bodyStem,
+                wrapper,
+            };
+            zw.addBuffer(metaName, Buffer.from(JSON.stringify(mergedMeta, null, 2), 'utf8'), { store: true });
             const st = zw.finish();
             ok(`输出：${out}（${st.count} 条 / ${mb(st.bytes)}）`);
         } catch (err) {
@@ -1025,21 +1383,22 @@ function bodyExcludes(variant, withBts, withEngine = false) {
         return { excludeDirs, excludeFiles, note: '官方扩展 + 全部媒体' };
     }
     if (variant === 'slim') {
-        keepOnly('audio', ['card', 'effect']);
+        keepOnly('audio', coreSubdirs('audio'));
         // 背景图与启动画面是「界面和选将看得到」的观感素材，崩铁杀玩家也一直在用，因此留在基础包里；
-        // 其余 image 子目录（角色立绘、表情、模式、指针、阵法、flappybird）仍剔除
-        keepOnly('image', ['card', 'background', 'splash']);
+        // 其余 image 子目录（角色立绘、表情、模式、指针、阵法、flappybird）与 anim 归可选内容
+        keepOnly('image', coreSubdirs('image'));
         excludeDirs.add('src');
         excludeDirs.add('docs');
+        excludeDirs.add('extension/崩铁杀/anim');
         dropStockExtensions();
         return {
             excludeDirs,
             excludeFiles,
-            note: '卡牌图 + 背景/启动画面 + 卡牌/结算音效 + 字体（无角色立绘、语音、BGM、src、docs）',
+            note: '卡牌图 + 背景/启动画面 + 卡牌/结算音效 + 字体（无角色立绘、语音、BGM、src、docs；anim 归可选内容）',
         };
     }
     if (!withEngine) {
-        // 只留崩铁杀扩展：引擎也不带。装到没装过整包的手机上会显示「先装基础包/拓展包」引导页。
+        // 只留崩铁杀扩展：引擎也不带。装到没装过整包的手机上会显示「先装基础包」引导页。
         return {
             excludeDirs,
             excludeFiles,
@@ -1062,7 +1421,8 @@ async function runBodyBuild({ variant, withBts, withEngine = false, dryRun }) {
     if (variant === 'update' && !withBts) throw new Error('更新包只含崩铁杀，必须加 --with-bts（不带崩铁杀的更新包没有意义）');
     // 更新包默认不带引擎：没有引擎文件要覆盖，也不需要桌面补丁树与 config 预设
     const engineFree = variant === 'update' && !withEngine;
-    const out = join(CFG.bodyDir, bodyZipName({ version: btsVer, variant, withBts }));
+    const bodyArtifactId = variant === 'full' ? 'body-full' : variant === 'slim' ? 'body-slim' : 'body-update';
+    const out = join(CFG.intermediateDir, artifactFileName(bodyArtifactId, { version: btsVer, withBts }));
     let idbPath = null;
     let guardPath = null;
     let cfgText = null;
@@ -1074,6 +1434,7 @@ async function runBodyBuild({ variant, withBts, withEngine = false, dryRun }) {
     }
     if (withBts) {
         syncBtsExtensionToDist({ dryRun });
+        syncBtsAnimToDist({ variant, dryRun });
     }
     if (!engineFree) {
         // 本体扩展预设：仅本包实际包含时写入（基础包/更新包只含崩铁杀 → 空；拓展包 → 全体 extension 型）
@@ -1097,15 +1458,27 @@ async function runBodyBuild({ variant, withBts, withEngine = false, dryRun }) {
     );
     const fileCount = walk.filter((x) => !x.isDir).length;
     const scope = allowPrefix ? `只收 ${allowPrefix}/` : `排除 ${[...excludeDirs].join('、') || '（无）'} 与 preload.js`;
-    const tail = engineFree ? '；不含引擎，首装会提示先装整包' : withBts ? '；含崩铁杀扩展并预设启用' : '';
+    const tail = engineFree ? '；不含引擎，首装会提示先装基础包（电脑安装器）' : withBts ? '；含崩铁杀扩展并预设启用' : '';
     say(`本体[${suffix}]（崩铁杀 ${btsVer}）：${note}；打包 ${fileCount} 个文件（${scope}）${tail}`);
     if (dryRun) {
         say(`[dry-run] 将输出：${out}`);
         return null;
     }
-    mkdirSync(CFG.bodyDir, { recursive: true });
+    mkdirSync(CFG.intermediateDir, { recursive: true });
     const zw = makeZipWriter(out, { onProgress: (n, off) => say(`  … ${n} 条（${mb(off)}）`) });
     try {
+        const bodyMeta = {
+            schema: 1,
+            kind: 'body',
+            variant,
+            withBts: !!withBts,
+            withEngine: variant === 'update' ? !!withEngine : false,
+            engineFree,
+            version: btsVer,
+            gameVersion: gameVer,
+            note,
+        };
+        zw.addBuffer(ARTIFACT_META_ENTRY, Buffer.from(JSON.stringify(bodyMeta, null, 2), 'utf8'), { store: true });
         for (const item of walk) {
             if (item.isDir) {
                 zw.addDir(item.rel);
@@ -1145,14 +1518,87 @@ function runGradleRebuild() {
     if (!existsSync(CFG.apkSrc)) throw new Error(`重建后仍未找到外壳 APK：${CFG.apkSrc}`);
 }
 
-async function runApkFromBody({ bodyZip, dryRun, interactive }) {
+const WEBVIEW_KERNEL_ASSET = 'assets/webview/kernel.apk';
+/** 引擎要求：模块化 Service Worker（JIT）从 Chromium 91 起支持，低于此版本会白屏 */
+const WEBVIEW_MIN_MAJOR = 91;
+
+/** WebView 内核版本号（如 120.0.6099.230）→ 主版本 */
+function kernelMajor(versionName) {
+    const m = String(versionName || '').match(/^(\d+)/);
+    return m ? Number(m[1]) : null;
+}
+
+/**
+ * 校验兼容版内置内核：必须是能解析的 zip/APK，清单能读出 ≥91 的 versionName，且带 ABI 原生库。
+ * 只做静态检查——真正能否加载由壳层 WebViewKernel 在设备上决定（失败回退系统内核）。
+ */
+function inspectWebViewKernel(file) {
+    if (!existsSync(file)) {
+        throw new Error(
+            `兼容版需要 WebView 内核 APK，但文件不存在：${file}\n` +
+            '用 --webview-apk <文件> 指定，或在 scripts/lib/dev-config.local.json 配置 pack.webviewApk',
+        );
+    }
+    let z;
+    try {
+        z = openZip(file);
+    } catch {
+        throw new Error(`WebView 内核不是有效的 APK（zip 结构）：${file}`);
+    }
+    try {
+        const manifestEntry = z.entries.find((e) => e.name === 'AndroidManifest.xml');
+        if (!manifestEntry) throw new Error(`WebView 内核缺少 AndroidManifest.xml：${file}`);
+        const info = readManifestVersion(readEntryData(z, manifestEntry));
+        if (info.error) throw new Error(`WebView 内核清单解析失败：${info.error}`);
+        const major = kernelMajor(info.versionName);
+        if (major == null) throw new Error(`WebView 内核 versionName 无法解析：${info.versionName ?? '（空）'}`);
+        if (major < WEBVIEW_MIN_MAJOR) {
+            throw new Error(`WebView 内核版本过低：${info.versionName}（需要 Chromium ≥${WEBVIEW_MIN_MAJOR}）`);
+        }
+        const abis = [
+            ...new Set(
+                z.entries
+                    .map((e) => (e.name.match(/^lib\/([^/]+)\/./) || [])[1])
+                    .filter(Boolean),
+            ),
+        ];
+        if (!abis.length) {
+            throw new Error('WebView 内核不含 lib/<abi>/*.so（可能是依赖 TrichromeLibrary 的拆分包，不能单独内置）');
+        }
+        if (!abis.includes('arm64-v8a')) {
+            warn(`WebView 内核不含 arm64-v8a（现有 ABI：${abis.join('、')}），绝大多数手机无法使用`);
+        }
+        return { path: file, size: statSync(file).size, versionName: info.versionName, versionCode: info.versionCode, abis };
+    } finally {
+        z.close();
+    }
+}
+
+async function runApkFromBody({ bodyZip, dryRun, interactive, compat = false, webviewApk = null }) {
     const info = classifyZip(bodyZip);
     if (info.kind !== 'body') {
         const what = info.kind === 'merged' ? '含电脑基座的合体包' : '未知格式';
-        throw new Error(`APK 打包需要「不含电脑基座」的本体包，但 ${basename(bodyZip)} 判定为：${what}`);
+        throw new Error(`APK 打包需要基础包本体，但 ${basename(bodyZip)} 判定为：${what}`);
     }
-    if (info.engineFree) {
-        warn('该更新包不含引擎：装到没装过基础包/拓展包的手机上会显示「请先装基础包/拓展包」引导页（设计如此）');
+    if (info.variant !== 'slim') {
+        throw new Error(
+            `Android 只发布基础包 APK：${basename(bodyZip)} 的变体为 ${info.variant || '未知（缺少变体元数据，请重新打包）'}；` +
+                '请用基础包本体（body --variant slim）生成，不再生成拓展包 APK 与更新包 APK。',
+        );
+    }
+    if (!info.withBts) throw new Error('基础包 APK 必须包含崩铁杀扩展（请使用 --with-bts 的 基础包本体）');
+    // 兼容版：额外内置 WebView 内核。内核只装进本产物，普通包不受影响。
+    let kernel = null;
+    if (compat) {
+        const kernelPath = webviewApk || CFG.webviewApk;
+        if (!kernelPath) {
+            throw new Error(
+                '打包兼容版需要 WebView 内核 APK：加 --webview-apk <文件>，或在 scripts/lib/dev-config.local.json 配置 pack.webviewApk',
+            );
+        }
+        kernel = inspectWebViewKernel(resolve(kernelPath));
+    } else if (webviewApk || opts['--webview-apk']) {
+        warn('已指定 --webview-apk 但未加 --compat，内核不会打进 APK');
     }
     // 约定：APK 打包前先把 zip 源同步进构建树 dist 扩展（防包内扩展与项目不一致；
     // 同时保证壳层保留的对照基准 dist 与项目一致，重建外壳时也吃到最新扩展）
@@ -1166,10 +1612,9 @@ async function runApkFromBody({ bodyZip, dryRun, interactive }) {
             throw new Error(`外壳 APK 不存在：${CFG.apkSrc}\n请先重建：cd noname-build/apps/mobile && pnpm run build:android -- --skip-web-build（或加 --rebuild）`);
         }
     }
-    const stem = basename(bodyZip).replace(/\.zip$/i, '');
-    const out = join(CFG.apkDir, `${stem}.ApK`);
-    // 版本号取本体包名里的崩铁杀版本（如 26.11.1.0_更新包）——产物与包内扩展保持同一版本口径
-    const btsVer = stripV((stem.match(/^v?(\d+\.\d+\.\d+(?:\.\d+)?)_/) || [])[1] || getCurrentReleaseVersion());
+    // 版本号取本体包元数据记录的崩铁杀版本，保证产物与包内扩展同一版本口径。
+    const btsVer = stripV(info.version || getCurrentReleaseVersion());
+    const out = join(CFG.playerDir, artifactFileName('android-base-apk', { version: btsVer, compat }));
     const versionCode = apkVersionCode(btsVer);
     if (versionCode == null) warn(`崩铁杀版本无法解析为安卓 versionCode：${btsVer}（保留外壳原值）`);
 
@@ -1206,11 +1651,14 @@ async function runApkFromBody({ bodyZip, dryRun, interactive }) {
     } finally {
         bz0.close();
     }
-    if (bodyHasBts && !bodyCfgBts) warn('本体包含崩铁杀扩展但 config 未见预设（旧流程产物？）');
+    if (bodyHasBts && !bodyCfgBts && !info.engineFree) warn('本体包含崩铁杀扩展但 config 未见预设（旧流程产物？）');
 
     say(`外壳：${basename(CFG.apkSrc)} ｜ 本体：${basename(bodyZip)}（含崩铁杀=${bodyHasBts ? '是' : '否'}）`);
     say(`APK 版本：versionName=${btsVer}  versionCode=${versionCode ?? '（保留外壳原值）'}`);
     say(`壳层保留文件 ${extras.length} 个${extras.length ? `（如：${extras.slice(0, 6).map((x) => x.rel).join('、')}${extras.length > 6 ? ' …' : ''}）` : ''}`);
+    if (kernel) {
+        say(`兼容版内核：${basename(kernel.path)}（${kernel.versionName}，${mb(kernel.size)}，ABI ${kernel.abis.join('、')}）`);
+    }
     if (dryRun) {
         say(`[dry-run] 将输出：${out}`);
         return null;
@@ -1224,6 +1672,8 @@ async function runApkFromBody({ bodyZip, dryRun, interactive }) {
         try {
             for (const e of az2.entries) {
                 if (e.name.startsWith('assets/public/')) continue;
+                // 内核条目只由本脚本按 compat 决定是否写入；外壳里若残留旧内核一律剔掉
+                if (e.name === WEBVIEW_KERNEL_ASSET) continue;
                 if (e.name === 'AndroidManifest.xml') {
                     const res = patchManifestVersion(readEntryData(az2, e), { versionCode, versionName: btsVer });
                     for (const n of res.notes) warn(`APK 清单：${n}`);
@@ -1242,6 +1692,7 @@ async function runApkFromBody({ bodyZip, dryRun, interactive }) {
             for (const e of bz2.entries) {
                 // 壳层保留文件一律用外壳那份，避免同名条目写两遍（zip 重复项会让 AssetManager 读错）
                 if (SHELL_ALWAYS_KEEP.has(e.name)) continue;
+                if (e.name === ARTIFACT_META_ENTRY) continue; // 变体元数据不进玩家 APK
                 if (e.isDir) {
                     zw.addDir(`assets/public/${e.name}`);
                     continue;
@@ -1259,6 +1710,10 @@ async function runApkFromBody({ bodyZip, dryRun, interactive }) {
             }
         } finally {
             az3.close();
+        }
+        // 兼容版内置内核：store 直存，避免对已压缩的 APK 再做一次 deflate
+        if (kernel) {
+            zw.addBuffer(WEBVIEW_KERNEL_ASSET, readFileSync(kernel.path), { store: true });
         }
         const st = zw.finish();
         say(`重写完成：${st.count} 条 / ${mb(st.bytes)}`);
@@ -1283,11 +1738,13 @@ async function runApkFromBody({ bodyZip, dryRun, interactive }) {
     let hasPreload = false;
     let mediaFiles = 0;
     let extFiles = 0;
+    let kernelEntry = null;
     let manifest = { error: '缺少 AndroidManifest.xml' };
     try {
         for (const e of v.entries) {
             if (e.name === 'assets/public/index.html') hasIndex = true;
             if (e.name === 'assets/public/preload.js') hasPreload = true;
+            if (e.name === WEBVIEW_KERNEL_ASSET) kernelEntry = e;
             if (e.name === 'assets/public/game/config.json') cfgMatched = readEntryData(v, e).toString('utf8').includes('崩铁杀') === bodyCfgBts;
             if (e.name.startsWith('assets/public/audio/') || e.name.startsWith('assets/public/image/')) mediaFiles++;
             if (e.name.startsWith('assets/public/extension/')) extFiles++;
@@ -1298,12 +1755,28 @@ async function runApkFromBody({ bodyZip, dryRun, interactive }) {
     }
     const cert = verifyApk(out);
     ok(`APK 输出：${out}（${mb(statSync(out).size)}）`);
-    ok(`校验：index.html=${hasIndex ? '✓' : '✗'}  preload.js=${hasPreload ? '✓' : '✗（移动端启动必需）'}  config与本体一致=${cfgMatched ? '✓' : '✗'}  媒体文件=${mediaFiles}  扩展文件=${extFiles}`);
+    const indexStatus = hasIndex ? '✓' : '✗';
+    const cfgStatus = cfgMatched ? '✓' : '✗';
+    ok(`校验：index.html=${indexStatus}  preload.js=${hasPreload ? '✓' : '✗（移动端启动必需）'}  config与本体一致=${cfgStatus}  媒体文件=${mediaFiles}  扩展文件=${extFiles}`);
+    const missingRequired = [];
+    if (!hasPreload) missingRequired.push('preload.js');
+    if (!hasIndex) missingRequired.push('index.html');
+    if (!cfgMatched) missingRequired.push('game/config.json（与本体预设不一致或缺失）');
+    if (missingRequired.length) {
+        throw new Error(`APK 校验失败：缺少或未通过 ${missingRequired.join('、')}（产物：${out}）`);
+    }
     const versionOk = manifest.versionCode === versionCode && manifest.versionName === btsVer;
     (versionOk ? ok : warn)(
         `版本号复核：versionCode=${manifest.versionCode ?? manifest.error}  versionName=${manifest.versionName ?? '—'}（期望 ${versionCode} / ${btsVer}）`,
     );
     ok(`签名验证：${cert}`);
+    if (compat) {
+        if (!kernelEntry) throw new Error(`兼容版缺少内置内核条目：${WEBVIEW_KERNEL_ASSET}`);
+        if (kernelEntry.usize !== kernel.size) {
+            throw new Error(`内置内核大小不符：包内 ${kernelEntry.usize} / 源文件 ${kernel.size}`);
+        }
+        ok(`内置内核复核：${kernel.versionName}（${mb(kernelEntry.usize)}，ABI ${kernel.abis.join('、')}）✓`);
+    }
     OUTPUTS.push(out);
     return out;
 }
@@ -1339,10 +1812,14 @@ function findMakensis() {
 /** 安装器组件定义（顺序即安装器组件页顺序） */
 const COMPONENTS = [
     { key: 'opt_bts', id: 'SecBts', label: '崩铁杀', desc: '安装崩铁杀扩展（含全部专属素材），并自动在游戏中预设启用' },
+    { key: 'opt_anim', id: 'SecAnim', label: '崩铁杀终结技演出素材', desc: '终结技动画素材（extension/崩铁杀/anim）' },
     { key: 'opt_cardimg', id: 'SecCardimg', label: '无名杀本体卡牌图像', desc: '卡牌图片（image/card）' },
     { key: 'opt_sfx', id: 'SecSfx', label: '无名杀本体音效', desc: '游戏音效与卡牌音效（audio/effect + audio/card）' },
     { key: 'opt_chimg', id: 'SecChimg', label: '无名杀本体角色图像', desc: '武将图片（image/character）' },
+    { key: 'opt_emotion', id: 'SecEmotion', label: '联机交流表情包', desc: '联机交流中使用的角色互动表情（image/emotion）' },
+    { key: 'opt_modeart', id: 'SecModeart', label: '模式专属素材', desc: '模式、指向线、战法图标与 Flappy Bird 素材' },
     { key: 'opt_voice', id: 'SecVoice', label: '无名杀本体角色语音', desc: '技能配音与阵亡配音（audio/skill + audio/die + audio/voice）' },
+    { key: 'opt_bgm', id: 'SecBgm', label: '背景音乐', desc: '对局与界面背景音乐（audio/background）' },
     { key: 'opt_ext', id: 'SecExt', label: '无名杀本体扩展', desc: 'extension/ 内官方扩展（不含崩铁杀）' },
 ];
 
@@ -1350,30 +1827,30 @@ const COMPONENTS = [
 function routeGameRel(p) {
     if (!p.startsWith('resources/app/')) return 'core';
     const r = p.slice('resources/app/'.length);
+    if (r === 'extension/崩铁杀/anim' || r.startsWith('extension/崩铁杀/anim/')) return 'opt_anim';
     if (r === 'extension/崩铁杀' || r.startsWith('extension/崩铁杀/')) return 'opt_bts';
     if (r.startsWith('extension/')) return 'opt_ext';
     if (r.startsWith('image/card/')) return 'opt_cardimg';
     if (r.startsWith('audio/effect/') || r.startsWith('audio/card/')) return 'opt_sfx';
     if (r.startsWith('image/character/')) return 'opt_chimg';
+    if (r.startsWith('image/emotion/')) return 'opt_emotion';
+    if (
+        r.startsWith('image/flappybird/') ||
+        r.startsWith('image/mode/') ||
+        r.startsWith('image/pointer/') ||
+        r.startsWith('image/zhanfa/')
+    )
+        return 'opt_modeart';
     if (r.startsWith('audio/skill/') || r.startsWith('audio/die/') || r.startsWith('audio/voice/')) return 'opt_voice';
+    if (r.startsWith('audio/background/')) return 'opt_bgm';
     return 'core';
 }
 
 /**
- * 已压缩格式：再压几乎不缩（mp3/jpg/…），却占拓展包载荷约八成体积，是 NSIS 编译耗时主因。
- * 解包时把它们写入 `<段>.raw` 树，安装器对该树用 SetCompress off 直存。
+ * 已压缩格式（isPrecompressed 来自 lib/zip-writer.mjs）直存：解包时写入 `<段>.raw` 树，
+ * 安装器对该树用 SetCompress off 直存。
  */
 const RAW_TREE_SUFFIX = '.raw';
-const PRECOMPRESSED_EXTS = new Set([
-    'mp3', 'ogg', 'opus', 'm4a', 'aac', 'flac', 'webm', 'mp4', 'mkv',
-    'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'jxl',
-    'woff', 'woff2', 'pak', 'zip', 'apk', '7z', 'rar', 'gz', 'xz', 'bz2',
-]);
-
-function isPrecompressed(rel) {
-    const i = rel.lastIndexOf('.');
-    return i >= 0 && PRECOMPRESSED_EXTS.has(rel.slice(i + 1).toLowerCase());
-}
 
 /** 全部基座候选的 wrapper 相对路径集合（用于判分合体包里的「基座部分」） */
 function buildBaseRefSet() {
@@ -1470,7 +1947,14 @@ function planInstallerPayload({ info, zipPath, baseZip, updateOnly = false }) {
  * 已压缩格式落到 `<section>.raw`（安装器对这两棵树用不同压缩档），统计仍按逻辑段累计。
  * shellPreset = 桌面壳要硬编码的扩展预置名单（见 patchDesktopShellExtensionSeed）。
  */
-function extractZipToPayload({ zipPath, payloadRoot, mapEntry, shellPreset }) {
+function extractZipToPayload({
+    zipPath,
+    payloadRoot,
+    mapEntry,
+    shellPreset,
+    stateGroups = null,
+    componentIdByPath = null,
+}) {
     const counts = new Map();
     const madeDirs = new Set();
     const z = openZip(zipPath);
@@ -1507,6 +1991,24 @@ function extractZipToPayload({ zipPath, payloadRoot, mapEntry, shellPreset }) {
                 }
             }
             writeFileSync(destAbs, data);
+            if (stateGroups) {
+                const rel = normalizeContentPath(m.destRel);
+                if (rel.startsWith('resources/app/')) {
+                    const gameRel = rel.slice('resources/app/'.length);
+                    if (isOptionalContentPath(gameRel)) {
+                        const componentId =
+                            componentIdByPath?.get(gameRel) || installerOptionalComponentId(gameRel);
+                        if (!stateGroups.has(m.section)) stateGroups.set(m.section, new Map());
+                        const sectionMap = stateGroups.get(m.section);
+                        if (!sectionMap.has(componentId)) sectionMap.set(componentId, []);
+                        sectionMap.get(componentId).push({
+                            path: gameRel,
+                            size: data.length,
+                            md5: md5HexBuffer(data),
+                        });
+                    }
+                }
+            }
             bumpCount(counts, m.section, e.usize);
             n++;
             if (n % 2500 === 0) say(`  … 已解包 ${n} 个文件`);
@@ -1609,7 +2111,7 @@ function generateNsi({ tmpRoot, payloadRoot, exePath, displayName, ver, present,
     if (updateOnly) {
         // 更新包：只能覆盖在已安装的游戏上——找不到就说明玩家第一次装错了文件
         L.push('  ${If} $UpdateMode != "1"');
-        L.push('    MessageBox MB_OK|MB_ICONSTOP "未检测到已安装的无名杀。$\\r$\\n$\\r$\\n这是崩铁杀的更新包，只能覆盖在已安装的游戏上使用。$\\r$\\n请先下载基础包（或拓展包）安装并启动一次，再运行更新包。"');
+        L.push('    MessageBox MB_OK|MB_ICONSTOP "未检测到已安装的无名杀。$\\r$\\n$\\r$\\n这是崩铁杀的更新器，只能覆盖在已安装的游戏上使用。$\\r$\\n请先下载基础包（电脑安装器）安装并启动一次，再运行更新器。"');
         L.push('    Quit');
         L.push('  ${EndIf}');
         L.push('  IfSilent update_ready');
@@ -1691,6 +2193,11 @@ function generateNsi({ tmpRoot, payloadRoot, exePath, displayName, ver, present,
     }
     L.push('');
     L.push('Section -post');
+    // 记录基础包/安装器版本，运行层据此判断导入包要求的最低基础包版本。
+    L.push('  CreateDirectory "$INSTDIR\\resources\\app\\files\\bts"');
+    L.push('  FileOpen $0 "$INSTDIR\\resources\\app\\files\\bts\\base-version.txt" w');
+    L.push(`  FileWrite $0 "${ver}"`);
+    L.push('  FileClose $0');
     if (hasLauncher && !updateOnly) {
         L.push('  CreateDirectory "$SMPROGRAMS\\无名杀"');
         L.push('  CreateShortCut "$SMPROGRAMS\\无名杀\\无名杀.lnk" "$INSTDIR\\noname.exe"');
@@ -1736,6 +2243,83 @@ function generateNsi({ tmpRoot, payloadRoot, exePath, displayName, ver, present,
     return nsiPath;
 }
 
+/** 可选内容路径 → 与在线组件一致的组件 id（安装器状态片段用）。 */
+function installerOptionalComponentId(rel) {
+    const p = normalizeContentPath(rel);
+    if (p.startsWith('extension/崩铁杀/anim/')) return 'bts-anim';
+    if (p.startsWith('extension/')) {
+        const name = p.split('/')[1] || '';
+        return (
+            STOCK_EXTENSION_COMPONENT_IDS[name] ||
+            `stock-ext-${createHash('md5').update(name).digest('hex').slice(0, 8)}`
+        );
+    }
+    if (p.startsWith('image/character/')) return 'noname-character-art';
+    if (p.startsWith('image/emotion/')) return 'noname-emotion';
+    if (
+        p.startsWith('image/flappybird/') ||
+        p.startsWith('image/mode/') ||
+        p.startsWith('image/pointer/') ||
+        p.startsWith('image/zhanfa/')
+    )
+        return 'noname-mode-art';
+    if (p.startsWith('audio/skill/')) return 'noname-skill-voice';
+    if (p.startsWith('audio/die/')) return 'noname-die-voice';
+    if (p.startsWith('audio/background/')) return 'noname-bgm';
+    if (p.startsWith('audio/voice/')) return 'noname-common-voice';
+    const parts = p.split('/');
+    return `noname-media-${`${parts[0]}-${parts[1] || ''}`.replace(/[^\w-]/g, '_')}`;
+}
+
+const INSTALLER_COMPONENT_NAMES = {
+    'bts-anim': '终结技演出素材',
+    'noname-character-art': '角色立绘与皮肤',
+    'noname-emotion': '联机交流表情包',
+    'noname-mode-art': '模式专属素材',
+    'noname-skill-voice': '技能语音',
+    'noname-die-voice': '阵亡语音',
+    'noname-bgm': '背景音乐',
+    'noname-common-voice': '通用语音',
+};
+
+/** 把安装器载荷里实际携带的可选内容文件写成 per-section 状态片段，运行时合并进统一资源状态。 */
+function writeInstallerStateSnippets({ payloadRoot, stateGroups, version, componentInfoById = null }) {
+    let written = 0;
+    const INSTALLER_STATE_DIR = ['resources', 'app', 'files', 'bts', 'installer-content'];
+    const indexNames = [];
+    for (const [section, groups] of stateGroups.entries()) {
+        for (const [componentId, files] of groups.entries()) {
+            const safeId = String(componentId).replace(/[^\w.-]/g, '_');
+            const dir = join(payloadRoot, section, ...INSTALLER_STATE_DIR);
+            mkdirSync(dir, { recursive: true });
+            const specInfo = componentInfoById?.get(componentId);
+            const record = {
+                id: componentId,
+                name: specInfo?.name || INSTALLER_COMPONENT_NAMES[componentId] || componentId,
+                version: specInfo?.version || version,
+                archive: 'installer',
+                installedAt: new Date().toISOString(),
+                source: 'installer',
+                files,
+            };
+            const fileName = `${safeId}.json`;
+            writeFileSync(join(dir, fileName), JSON.stringify(record, null, 2), 'utf8');
+            indexNames.push(fileName);
+            written++;
+        }
+    }
+    // core 段始终安装：写索引列出可能存在的状态片段，运行层据此逐个读取，
+    // 未勾选的可选组件没有对应片段文件时直接跳过（无需遍历目录）。
+    const coreIndexDir = join(payloadRoot, 'core', ...INSTALLER_STATE_DIR);
+    mkdirSync(coreIndexDir, { recursive: true });
+    writeFileSync(
+        join(coreIndexDir, 'index.json'),
+        JSON.stringify([...new Set(indexNames)].sort(), null, 2),
+        'utf8',
+    );
+    return written;
+}
+
 async function runInstallerBuild({ zipPath, baseZip, dryRun, compressor, updateOnly = false }) {
     const info = classifyZip(zipPath);
     if (!['body', 'merged'].includes(info.kind)) throw new Error(`无法识别的本体包：${basename(zipPath)}（既无根 index.html，也非单层 wrapper 合体包）`);
@@ -1747,12 +2331,17 @@ async function runInstallerBuild({ zipPath, baseZip, dryRun, compressor, updateO
         if (!base || !existsSync(base)) throw new Error(`需要电脑基座但未找到可用基座（目录：${CFG.baseDir || '(未配置)'}），可用 --base 指定`);
     }
     if (updateOnly && baseZip) warn('更新模式下 --base 不适用，已忽略');
+    if (info.kind === 'body' && info.variant === 'update' && !updateOnly) {
+        throw new Error('所选为更新包本体，请使用更新器模式（--update 或交互菜单自动识别）');
+    }
+    if (updateOnly && info.kind === 'body' && info.variant && info.variant !== 'update' && !flags.has('--update')) {
+        throw new Error(`更新器需要更新包输入，但 ${basename(zipPath)} 是${bodyVariantLabel(info.variant)}`);
+    }
     const stem = basename(zipPath).replace(/\.zip$/i, '');
-    const exeOut = join(CFG.setupDir, `${stem}_${updateOnly ? '电脑更新器' : '电脑安装器'}.exe`);
-    const verGuess = detectGameVersion() || ((stem.match(/(\d+\.\d+(?:\.\d+)*)/) || [])[1] || '0.0');
-    const m = stem.match(/^v?(\d+\.\d+(?:\.\d+)*)_(.+)$/);
-    const displayName = m ? `无名杀 ${m[1]}（${m[2].split('_').join(' · ')}）` : `无名杀（${stem}）`;
-    const ver = m ? m[1] : verGuess;
+    const ver = stripV(info.version || (stem.match(/^v?(\d+\.\d+(?:\.\d+)*)/) || [])[1] || detectGameVersion() || '0.0');
+    const exeOut = join(CFG.setupDir, artifactFileName(updateOnly ? 'windows-updater' : 'windows-installer', { version: ver }));
+    const variantLabel = info.variant ? bodyVariantLabel(info.variant) : '电脑安装';
+    const displayName = `无名杀 ${ver}（${variantLabel}）`;
 
     const { counts, hasLauncher } = planInstallerPayload({ info, zipPath, baseZip: base, updateOnly });
     const totalBytes = [...counts.values()].reduce((sum, s) => sum + s.bytes, 0);
@@ -1766,7 +2355,7 @@ async function runInstallerBuild({ zipPath, baseZip, dryRun, compressor, updateO
     const missing = COMPONENTS.filter((c) => !counts.has(c.key)).map((c) => c.label);
     if (!updateOnly && missing.length) say(`  包中不存在（不显示）：${missing.join('、')}`);
     if (!updateOnly && !hasLauncher) warn('基座中未找到 noname.exe，安装器将不创建快捷方式/启动项');
-    if (updateOnly) say('  未检测到已安装的无名杀时，更新器会提示先装基础包/拓展包并退出');
+    if (updateOnly) say('  未检测到已安装的无名杀时，更新器会提示先装基础包（电脑安装器）并退出');
 
     // 桌面壳要硬编码的预置名单 = 基座自带扩展 + 本包带的扩展；安装器按组件勾选安装，
     // 运行时由壳逐个用目录存在性过滤（没勾选的组件没有目录 → 不登记）
@@ -1805,13 +2394,29 @@ async function runInstallerBuild({ zipPath, baseZip, dryRun, compressor, updateO
         throw new Error('未找到 NSIS makensis.exe。\n· 可放置到 _others/tools/nsis/<版本>/makensis.exe\n· 或在 dev-config.local.json 的 pack.nsisDir 指定\n· 或安装 NSIS 后重试（本项目已含 _others/tools/nsis/nsis-3.11）');
     }
     mkdirSync(CFG.setupDir, { recursive: true });
-    const tmpRoot = join(REPO_ROOT, '_others', '.tmp_installer', stem);
+    const tmpRoot = join(CFG.intermediateDir, '.tmp_installer', stem);
     rmSync(tmpRoot, { recursive: true, force: true });
     const payloadRoot = join(tmpRoot, 'payload');
     mkdirSync(payloadRoot, { recursive: true });
     const t0 = Date.now();
     try {
         const stats = new Map();
+        const stateGroups = new Map();
+        // 可选内容组件清单与安装器选包共用同一份内容计划：按文件路径映射到精确组件 id（含分卷 pN）。
+        const componentIdByPath = new Map();
+        const componentInfoById = new Map();
+        if (!updateOnly) {
+            try {
+                for (const spec of collectOptionalComponentSpecs()) {
+                    componentInfoById.set(spec.id, { name: spec.name, version: spec.version });
+                    for (const f of spec.files || []) {
+                        componentIdByPath.set(normalizeContentPath(f.rel), spec.id);
+                    }
+                }
+            } catch {
+                /* 缺少构建树/动画素材目录时退回按路径推导组件 id */
+            }
+        }
         if (base) {
             say(`解包基座 → payload：${basename(base)}`);
             const w = (() => {
@@ -1827,7 +2432,12 @@ async function runInstallerBuild({ zipPath, baseZip, dryRun, compressor, updateO
                 zipPath: base,
                 payloadRoot,
                 shellPreset,
-                mapEntry: (name) => (name.startsWith(w + '/') ? { section: 'core', destRel: name.slice(w.length + 1) } : null),
+                stateGroups,
+                componentIdByPath,
+                mapEntry: (name) => {
+                    if (name === `${w}/${ARTIFACT_META_ENTRY}`) return null;
+                    return name.startsWith(w + '/') ? { section: 'core', destRel: name.slice(w.length + 1) } : null;
+                },
             });
             mergeCounts(stats, c);
         }
@@ -1838,9 +2448,12 @@ async function runInstallerBuild({ zipPath, baseZip, dryRun, compressor, updateO
                 zipPath,
                 payloadRoot,
                 shellPreset,
+                stateGroups,
+                componentIdByPath,
                 mapEntry: (name) => {
                     if (!name.startsWith(info.wrapper + '/')) return null;
                     const dest = name.slice(info.wrapper.length + 1);
+                    if (dest === ARTIFACT_META_ENTRY) return null;
                     return { section: baseRef.has(dest) ? 'core' : routeGameRel(dest), destRel: dest };
                 },
             });
@@ -1851,7 +2464,10 @@ async function runInstallerBuild({ zipPath, baseZip, dryRun, compressor, updateO
             const c = extractZipToPayload({
                 zipPath,
                 payloadRoot,
+                stateGroups,
+                componentIdByPath,
                 mapEntry: (name) => {
+                    if (name === ARTIFACT_META_ENTRY) return null;
                     const dest = 'resources/app/' + name;
                     if (UPDATE_SKIP_RELS.has(dest)) {
                         skippedCfg = true;
@@ -1866,7 +2482,12 @@ async function runInstallerBuild({ zipPath, baseZip, dryRun, compressor, updateO
             const c = extractZipToPayload({
                 zipPath,
                 payloadRoot,
-                mapEntry: (name) => ({ section: routeGameRel('resources/app/' + name), destRel: 'resources/app/' + name }),
+                stateGroups,
+                componentIdByPath,
+                mapEntry: (name) => {
+                    if (name === ARTIFACT_META_ENTRY) return null;
+                    return { section: routeGameRel('resources/app/' + name), destRel: 'resources/app/' + name };
+                },
             });
             mergeCounts(stats, c);
         }
@@ -1887,6 +2508,13 @@ async function runInstallerBuild({ zipPath, baseZip, dryRun, compressor, updateO
                 );
             }
         }
+        const snippetCount = writeInstallerStateSnippets({
+            payloadRoot,
+            stateGroups,
+            version: ver,
+            componentInfoById,
+        });
+        if (snippetCount) say(`安装器可选内容状态片段：${snippetCount} 个组件（运行时合并为来源=安装时附带）`);
         const extractSecs = ((Date.now() - t0) / 1000).toFixed(1);
         say(`解包完成（${extractSecs} 秒），生成 NSIS 脚本并编译…`);
         const nsiPath = generateNsi({
@@ -1967,17 +2595,35 @@ async function interactiveBody() {
 }
 
 async function interactiveApk() {
-    const cands = scanZipDir(['body']);
+    const allCands = scanZipDir(['body']);
+    const cands = allCands.filter((c) => c.variant === 'slim');
     if (!cands.length) {
-        warn(`「本体打包」目录没有可用本体包：${CFG.bodyDir}\n请先执行 [1] 本体打包（不要勾选电脑基座）`);
+        warn(`「本体打包」目录没有可用基础包本体：${CFG.bodyDir}\nAndroid 只发布基础包 APK；请先执行 [1] 本体打包 → 基础包`);
         return;
     }
+    if (allCands.length > cands.length) {
+        warn('已过滤非基础包本体（Android 只发布基础包 APK，不再生成拓展包/更新包 APK）');
+    }
     const pick = await menu(
-        'APK 打包\n请选择本体包（不含电脑基座）',
+        'APK 打包\n请选择基础包本体（不含电脑基座）',
         cands.map((c) => ({ label: `${c.name}（${mb(c.size)}）`, value: c.path })),
     );
     if (!pick) return;
-    await runApkFromBody({ bodyZip: pick.value, dryRun: false, interactive: true });
+    const compat = await confirm('是否打包兼容版（额外内置 WebView 内核，产物名加 _兼容版）？');
+    let webviewApk = null;
+    if (compat) {
+        const def = CFG.webviewApk;
+        const input = await prompt(
+            `WebView 内核 APK 路径${def ? `（回车使用 ${def}）` : ''}: `,
+            { required: !def },
+        );
+        webviewApk = input || def || null;
+        if (!webviewApk) {
+            warn('未提供内核 APK，已取消兼容版');
+            return;
+        }
+    }
+    await runApkFromBody({ bodyZip: pick.value, dryRun: false, interactive: true, compat, webviewApk });
 }
 
 async function interactiveInstaller() {
@@ -1991,7 +2637,8 @@ async function interactiveInstaller() {
         cands.map((c) => ({ label: `${c.name}（${mb(c.size)}）${c.kind === 'merged' ? '（含电脑基座）' : ''}`, value: c.path })),
     );
     if (!pick) return;
-    const updateOnly = bodyVariantFromName(basename(pick.value)) === 'update';
+    const chosen = cands.find((c) => c.path === pick.value);
+    const updateOnly = chosen?.variant === 'update';
     await runInstallerBuild({ zipPath: pick.value, baseZip: null, dryRun: false, compressor: 'zlib', updateOnly });
 }
 
@@ -2000,33 +2647,252 @@ async function interactiveFlow() {
         { label: '1. 本体打包（电脑 / 网页 / 后续 APK 与安装器的原料）', value: 'body' },
         { label: '2. APK 打包（安卓；从本体打包目录选包封装）', value: 'apk' },
         { label: '3. 安装器打包（Windows 安装向导 exe）', value: 'installer' },
+        { label: '4. 组件打包（可选内容组件包 + components.json）', value: 'components' },
     ]);
     if (!kind) return;
     if (kind.value === 'body') await interactiveBody();
     else if (kind.value === 'apk') await interactiveApk();
     else if (kind.value === 'installer') await interactiveInstaller();
+    else if (kind.value === 'components') await runComponentsBuild({ dryRun: false });
 }
 
 // ─────────────────────────────────────────────────────────────────────────
 // 主入口
 // ─────────────────────────────────────────────────────────────────────────
+function printArtifactPlan() {
+    const specs = collectOptionalComponentSpecs();
+    const componentIds = specs.map((s) => s.id);
+    const rows = listArtifactPlan(btsVersion, { componentIds });
+    const labels = {
+        [ARTIFACT_CATEGORIES.PLAYER]: '玩家可见产物',
+        [ARTIFACT_CATEGORIES.MACHINE]: '机器消费资产',
+        [ARTIFACT_CATEGORIES.INTERMEDIATE]: '内部中间产物',
+    };
+    say(`产物计划（崩铁杀 ${btsVersion}；构建根 ${OUT_BASE}）`);
+    for (const category of [
+        ARTIFACT_CATEGORIES.PLAYER,
+        ARTIFACT_CATEGORIES.MACHINE,
+        ARTIFACT_CATEGORIES.INTERMEDIATE,
+    ]) {
+        console.log(`\n${labels[category]}（${category}）：`);
+        for (const row of rows.filter((r) => r.category === category)) {
+            console.log(
+                `  ${row.fileName}  [${row.dir}]${row.releaseUpload ? '  Release' : ''}  ← ${row.consumers.join('、')}`,
+            );
+        }
+    }
+}
+
+function escapeRegExp(text) {
+    return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * 打包自检：核对本版本产物清单、Release 白名单、中间产物未混入，
+ * 以及运行时能读取 components.json 与在线更新数据包结构。
+ */
+function runPackCheck({ allowMissing = false } = {}) {
+    const layout = LAYOUT;
+    const errors = [];
+    const notes = [];
+    const requireFile = (path, label) => {
+        if (existsSync(path)) return true;
+        const message = `缺少${label}：${path}`;
+        if (allowMissing) notes.push(message);
+        else errors.push(message);
+        return false;
+    };
+
+    // 1) 中间产物目录不得混入玩家/机器产物
+    if (existsSync(layout.intermediateDir)) {
+        for (const entry of readdirSync(layout.intermediateDir, { withFileTypes: true })) {
+            if (!entry.isFile()) continue;
+            const name = entry.name;
+            const allowed =
+                name.startsWith('.') ||
+                isIntermediateArtifactName(name) ||
+                /_合体_.*\.zip$/i.test(name);
+            if (!allowed) {
+                errors.push(`中间产物目录混入非中间文件：${name}`);
+                continue;
+            }
+            const full = join(layout.intermediateDir, name);
+            if (/\.zip$/i.test(name)) {
+                try {
+                    const info = classifyZip(full);
+                    if (!['body', 'merged'].includes(info.kind)) {
+                        errors.push(`中间产物无法识别为 body/merged：${name}`);
+                    } else if (info.kind === 'body' && !info.variant) {
+                        errors.push(`本体包缺少变体元数据：${name}（请重新打包）`);
+                    }
+                } catch (err) {
+                    errors.push(`中间产物无法解析：${name}（${err.message}）`);
+                }
+            }
+        }
+    } else if (!allowMissing) {
+        errors.push(`缺少中间产物目录：${layout.intermediateDir}`);
+    }
+
+    // 2) 机器资产目录：components.json 与组件归档一致性、在线更新数据包结构
+    let componentIds = [];
+    const manifestPath = join(layout.updateDir, artifactFileName('components-manifest', { version: btsVersion }));
+    if (existsSync(manifestPath)) {
+        try {
+            const check = assertComponentsManifestConsistency({ dir: layout.updateDir, version: btsVersion });
+            componentIds = (check.meta.components || []).map((c) => c.id).filter(Boolean);
+            notes.push(`components.json 与磁盘归档一致（${check.checked} 个组件）`);
+        } catch (err) {
+            errors.push(`可选内容清单校验失败：${err.message}`);
+        }
+    } else {
+        requireFile(manifestPath, '可选内容组件清单');
+    }
+
+    const updateDir = layout.updateDir;
+    if (existsSync(updateDir)) {
+        const allowedNames = new Set([
+            artifactFileName('components-manifest', { version: btsVersion }),
+            artifactFileName('update-data-zip', { version: btsVersion }),
+        ]);
+        for (const id of componentIds) {
+            allowedNames.add(artifactFileName('component-zip', { version: btsVersion, componentId: id }));
+        }
+        for (const entry of readdirSync(updateDir, { withFileTypes: true })) {
+            if (entry.isFile() && !allowedNames.has(entry.name) && !entry.name.startsWith('.')) {
+                errors.push(`机器资产目录出现多余文件：${entry.name}`);
+            }
+        }
+    } else {
+        requireFile(updateDir, '机器资产目录');
+    }
+
+    const updateZip = join(layout.updateDir, artifactFileName('update-data-zip', { version: btsVersion }));
+    if (requireFile(updateZip, '在线更新数据包')) {
+        try {
+            const z = openZip(updateZip);
+            try {
+                const names = new Set(z.entries.filter((e) => !e.isDir).map((e) => e.name));
+                for (const required of ['extension.js', 'Directory.json', 'source/content.js', 'source/rules/index.js']) {
+                    if (!names.has(required)) errors.push(`在线更新数据包缺少 ${required}`);
+                }
+                const forbidden = [...names].filter(
+                    (name) => name.startsWith('image/') || name.startsWith('audio/'),
+                );
+                if (forbidden.length) {
+                    errors.push(`在线更新数据包不应包含媒体：${forbidden.slice(0, 5).join('、')}`);
+                }
+                const extEntry = z.entries.find((e) => e.name === 'extension.js' && !e.isDir);
+                if (extEntry) {
+                    const text = readEntryData(z, extEntry).toString('utf8');
+                    if (!text.includes(`"${btsVersion}"`)) {
+                        errors.push(`在线更新数据包 extension.js 版本与当前版本 ${btsVersion} 不一致`);
+                    }
+                }
+            } finally {
+                z.close();
+            }
+            notes.push('在线更新数据包结构可读取');
+        } catch (err) {
+            errors.push(`在线更新数据包无法读取：${err.message}`);
+        }
+    }
+
+    // 3) 玩家产物目录：Release 白名单之外不得混入中间产物
+    const playerDir = layout.playerDir;
+    const expectedPlayer = [
+        artifactFileName('android-base-apk', { version: btsVersion, compat: false }),
+        artifactFileName('windows-installer', { version: btsVersion }),
+        artifactFileName('windows-updater', { version: btsVersion }),
+        artifactFileName('extension-import-zip', { version: btsVersion }),
+        ...componentIds.map((id) => artifactFileName('optional-offline-pack', { version: btsVersion, componentId: id })),
+    ];
+    const apkRegex = new RegExp(
+        `^${escapeRegExp(btsVersion)}_基础包(?:_兼容版)?\\.ApK$`,
+    );
+    const offlineRegex = new RegExp(`^${escapeRegExp(btsVersion)}_可选内容_.+\\.zip$`);
+    if (existsSync(playerDir)) {
+        for (const entry of readdirSync(playerDir, { withFileTypes: true })) {
+            if (!entry.isFile() || entry.name.startsWith('.')) continue;
+            const valid =
+                entry.name === artifactFileName('windows-installer', { version: btsVersion }) ||
+                entry.name === artifactFileName('windows-updater', { version: btsVersion }) ||
+                entry.name === artifactFileName('extension-import-zip', { version: btsVersion }) ||
+                apkRegex.test(entry.name) ||
+                offlineRegex.test(entry.name);
+            if (!valid || isIntermediateArtifactName(entry.name)) {
+                errors.push(`玩家产物目录出现非白名单/中间文件：${entry.name}`);
+            }
+        }
+    } else {
+        requireFile(playerDir, '玩家产物目录');
+    }
+    for (const name of expectedPlayer) {
+        requireFile(join(playerDir, name), '玩家产物');
+    }
+
+    const importZip = join(playerDir, artifactFileName('extension-import-zip', { version: btsVersion }));
+    if (existsSync(importZip)) {
+        try {
+            const z = openZip(importZip);
+            try {
+                const names = new Set(z.entries.filter((e) => !e.isDir).map((e) => e.name));
+                if (!names.has('extension.js')) errors.push('扩展导入包缺少 extension.js');
+                if (!names.has('source/content.js')) errors.push('扩展导入包缺少 source/content.js');
+                if (!names.has('Directory.json')) errors.push('扩展导入包缺少 Directory.json');
+                if (names.has('index.html') || names.has('noname.js')) {
+                    errors.push('扩展导入包不应包含无名杀引擎文件');
+                }
+            } finally {
+                z.close();
+            }
+            notes.push('扩展导入包结构可读取');
+        } catch (err) {
+            errors.push(`扩展导入包无法读取：${err.message}`);
+        }
+    }
+
+    // Release 白名单：仅注册表标记 releaseUpload 的产物可发布，且不得含中间产物
+    const releaseRows = listArtifactPlan(btsVersion, { componentIds }).filter((r) => r.releaseUpload);
+    const releaseNames = new Set(releaseRows.map((r) => r.fileName));
+    for (const name of releaseNames) {
+        if (isIntermediateArtifactName(name)) errors.push(`Release 白名单混入中间产物：${name}`);
+    }
+    notes.push(`Release 白名单：${[...releaseNames].join('、')}`);
+
+    if (notes.length) {
+        for (const note of notes) say(`检查：${note}`);
+    }
+    if (errors.length) {
+        for (const err of errors) fail(err);
+        throw new Error(`打包自检未通过：${errors.length} 项`);
+    }
+    ok(`打包自检通过（${btsVersion}：${expectedPlayer.length} 个玩家产物、${componentIds.length} 个组件）`);
+}
+
 function printUsage() {
-    console.log(`崩铁杀 · 一键打包（本体 / APK / 安装器）
+    console.log(`崩铁杀 · 一键打包（本体 / APK / 安装器 / 组件）
 用法：
   node scripts/pack.mjs                                       打印用法（非交互）
   node scripts/pack.mjs --interactive                         交互菜单（人类调试用）
   node scripts/pack.mjs body --variant full|slim|update [--with-bts] [--with-engine] [--base <基座zip>|--with-base] [--dry-run]
-        ① full=拓展包 / slim=基础包 / update=更新包（更新包强制含崩铁杀，默认只收 extension/崩铁杀）；
+        ① full=拓展包中间产物 / slim=基础包中间产物 / update=更新包中间产物（默认只收 extension/崩铁杀）；
         --with-bts 含崩铁杀（扩展+预设）；--with-engine 更新包额外带引擎程序文件（默认不带）；
         --base 指定基座合体；--with-base 自动挑默认基座合体
-  node scripts/pack.mjs apk --from <本体包zip> [--rebuild] [--dry-run]
-        将所选本体包封装为安卓 APK（--rebuild 先全量重建外壳；版本号按崩铁杀版本写入清单）
-  node scripts/pack.mjs installer --from <zip> [--update] [--best] [--dry-run]
-        生成 NSIS 安装向导；--update 或选中更新包时生成「电脑更新器」（覆盖到已安装目录）
+  node scripts/pack.mjs apk --from <基础包本体zip> [--compat --webview-apk <内核apk>] [--rebuild] [--dry-run]
+        将基础包本体封装为安卓基础包 APK（Android 只发布基础包 APK，不再生成拓展包/更新包 APK）
+        --compat 额外内置 WebView 内核（产物名加 _兼容版）；内核需 Chromium ≥91、带 lib/<abi>/*.so
+  node scripts/pack.mjs installer --from <本体包zip> [--update] [--best] [--dry-run]
+        生成 NSIS 安装向导；--update 或更新包本体自动生成「电脑更新器」
         （默认 zlib：快；--best 换 lzma：更小、慢数倍。已压缩媒体两档都直存）
+  node scripts/pack.mjs components [--only <id,id>] [--dry-run]
+        按功能分类生成可选内容组件包（内嵌 manifest）、components.json 与可选内容离线包
+  node scripts/pack.mjs plan                                  输出三类产物计划（不写盘）
+  node scripts/pack.mjs check [--allow-missing]               打包自检：产物清单、Release 白名单、中间产物隔离
   node scripts/pack.mjs bases                                 列出可用电脑基座包
-可选：--out/--build-tree/--desktop-app/--base-dir/--apk-src/--ks-props 覆盖路径（见文件头注释）。
-输出：默认写入 <仓库>/_others/打包目录/{本体打包|APK打包|安装器打包}。`);
+可选：--out/--build-tree/--desktop-app/--base-dir/--apk-src/--webview-apk/--ks-props 覆盖路径（见文件头注释）。
+目录分层：<构建根>/intermediate/（中间产物）、player/{版本}/（玩家产物）、update/{版本}/（机器资产）。
+默认构建根：<仓库>/_others/build。`);
 }
 
 async function main() {
@@ -2082,7 +2948,21 @@ async function main() {
             if (!cands.length) warn(`（目录为空：${CFG.bodyDir}；先执行 node scripts/pack.mjs body …）`);
             throw new Error('缺少 --from <本体包zip>');
         }
-        await runApkFromBody({ bodyZip: from, dryRun: DRY, interactive: false });
+        await runApkFromBody({
+            bodyZip: from,
+            dryRun: DRY,
+            interactive: false,
+            compat: flags.has('--compat'),
+            webviewApk: opts['--webview-apk'] || null,
+        });
+        return;
+    }
+    if (SUB === 'components') {
+        const only = String(opts['--only'] || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+        await runComponentsBuild({ only, dryRun: DRY });
         return;
     }
     if (SUB === 'installer') {
@@ -2096,12 +2976,21 @@ async function main() {
         }
         const baseZip = opts['--base'] ? resolve(opts['--base']) : null;
         if (baseZip && !existsSync(baseZip)) throw new Error(`基座包不存在：${baseZip}`);
-        // 更新包自动切更新模式；也允许显式 --update（例如包名被改过）
-        const updateOnly = flags.has('--update') || bodyVariantFromName(basename(from)) === 'update';
+        // 更新包按包内变体元数据自动切更新模式；也允许显式 --update
+        const info = classifyZip(from);
+        const updateOnly = flags.has('--update') || info.variant === 'update';
         await runInstallerBuild({ zipPath: from, baseZip, dryRun: DRY, compressor: flags.has('--best') ? 'lzma' : 'zlib', updateOnly });
         return;
     }
-    throw new Error(`未知子命令：${SUB}（可用：body | apk | installer | bases）`);
+    if (SUB === 'plan') {
+        printArtifactPlan();
+        return;
+    }
+    if (SUB === 'check') {
+        runPackCheck({ allowMissing: flags.has('--allow-missing') });
+        return;
+    }
+    throw new Error(`未知子命令：${SUB}（可用：body | apk | installer | components | plan | check | bases）`);
 }
 
 main()

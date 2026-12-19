@@ -1,5 +1,5 @@
 // 阿格莱雅（源 animal.lua L7350-7460）—— 衣匠忆灵组合模板。
-// 技能：共舞（必杀技·至高之姿+召唤衣匠）、金玫（伤害空手/麻痹/光目标弃牌）、名讳（回合末弃杀召唤衣匠）、
+// 技能：共舞（终结技·至高之姿+召唤衣匠）、金玫（伤害空手/麻痹/光目标弃牌）、名讳（回合末弃杀召唤衣匠）、
 //       衣匠：匠躯（受伤弃牌）、飞驰（出牌结束光属性关联）、刺纹（决斗指定光伤）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'huangjinyi';
@@ -48,12 +48,12 @@ export const characterSubstitute = {
 };
 
 export const skill = {
-    // ── 必杀技·共舞（源 st_gongwu = SkillCard + ZeroCardViewAsSkill，L7351-7377）──
+    // ── 终结技·共舞（源 st_gongwu = SkillCard + ZeroCardViewAsSkill，L7351-7377）──
     // 出牌阶段，失5怒气，附加3层至高之姿；召唤衣匠（已存在则回复至组合形态体力），然后执行额外回合。
     bts_sk_gongwu: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
-        // 召唤忆灵的技能均为 unique:true（定夺）
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
+        // 召唤忆灵的技能均为 unique:true（实现约定：防被复制或随技能检索异常）
         unique: true,
         enable: 'phaseUse',
         filter(event, player) {
@@ -67,7 +67,7 @@ export const skill = {
             await lib.bts.api.addBless(player, 'zhigaozhizi', 3, player);
             if (lib.bts.api.getPet(player, 'yijiang')) {
                 // 源 L7357-7359（GetPetLostHp L884-888）：已召唤衣匠 → 回复「忆灵上限−当前忆灵生命」
-                //（定夺统一生命池）。
+                //（D-008：统一生命池）。
                 const lost = lib.bts.api.getPetLostHp(player, 'yijiang');
                 if (lost) await player.recover(player, lost);
             } else {
@@ -77,6 +77,7 @@ export const skill = {
             // 源 L7362：addPlayerMark(player, "extra_turn") —— 额外回合
             lib.bts.api.extraTurn(player, 'bts_extra_turn');
             // 源 L7363-7365：Global_PlayPhaseTerminated（结束本出牌阶段），GetXiLian(爱诗) 时不结束
+            //（D-026：按拥有 bts_sk_aishi 判定）
             if (!player.hasSkill('bts_sk_aishi'))
                 lib.bts.api.endPlayPhase(player);
         },
@@ -125,7 +126,7 @@ export const skill = {
     // ── 触发技·名讳（源 st_minghui = TriggerSkill EventPhaseStart NotActive，L7392-7407）──
     // 回合结束后，可弃置一张【杀】：衣匠已存在则回复1点体力；否则召唤衣匠并执行额外回合。
     bts_sk_minghui: {
-        // 召唤忆灵的技能均为 unique:true（定夺）
+        // 召唤忆灵的技能均为 unique:true（实现约定：防被复制或随技能检索异常）
         unique: true,
         trigger: { player: 'phaseEnd' },
         filter(event, player) {
@@ -216,6 +217,7 @@ export const skill = {
     // ── 锁定技·刺纹（源 st_ciwen = TriggerSkill Compulsory TargetSpecified，L7439-7452）──
     // 你使用【决斗】指定目标后，对其造成1点虚数伤害。
     bts_sk_ciwen: {
+        bts_nature_player: true,
         trigger: { player: 'useCardToPlayered' },
         forced: true,
         filter(event) {
@@ -244,8 +246,9 @@ export const translate = {
     bts_ch_agelaiya_and_yijiang: '阿格莱雅&衣匠',
     bts_pet_yijiang: '衣匠',
     bts_pet_yijiang_info: `来源：${get.poptip('bts_sk_gongwu')}、${get.poptip('bts_sk_minghui')}召唤；忆灵体力：本体受伤等量扣减、回复等量回补（封顶忆灵上限），归零后离场并+1${get.poptip('bts_glossary_nuqi_faq')}`,
-    bts_sk_gongwu: '共舞',
-    bts_sk_gongwu_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，附加3层至高之姿${get.poptip('bts_glossary_bless_faq')}并召唤${get.poptip('bts_ch_yijiang')}；`
+    bts_sk_gongwu: '共舞吧，命定的衣匠',
+    bts_sk_gongwu_ab: '共舞',
+    bts_sk_gongwu_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，附加3层至高之姿${get.poptip('bts_glossary_bless_faq')}并召唤${get.poptip('bts_ch_yijiang')}；`
         + `若${get.poptip('bts_ch_yijiang')}已存在，改为回复体力。然后执行一个额外回合。`,
     bts_sk_jinmeiag: '金玫',
     bts_sk_jinmeiag_info: `锁定技，当你对${get.poptip('bts_glossary_nature_light_faq')}或处于${get.poptip('bts_glossary_mabi_faq')}的角色造成伤害后，若其有手牌，其弃置一张手牌。`,
@@ -279,7 +282,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_gongwu_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+3至高之姿，召唤${get.poptip('bts_ch_yijiang')}（已存在则改为+体力），额外回合`,
+    bts_sk_gongwu_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+3至高之姿，召唤${get.poptip('bts_ch_yijiang')}（已存在则改为+体力），额外回合`,
     bts_sk_jinmeiag_info: `锁；对${get.poptip('bts_glossary_nature_light_faq')}或${get.poptip('bts_glossary_mabi_faq')}角色造成伤害后其-1手牌`,
     bts_sk_minghui_info: `回合结束后，可-1杀：有${get.poptip('bts_ch_yijiang')}则+1体力，否则召唤${get.poptip('bts_ch_yijiang')}并执行额外回合`,
 };

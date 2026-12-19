@@ -1,5 +1,5 @@
 // 白露（源 animal.lua L6212-6287）—— 生息、珠露与济世。
-// 技能：雷音（必杀技·群体生息）、珠露（受伤后弃【杀】治疗）、济世（濒死回复至1点）。
+// 技能：雷音（终结技·群体生息）、珠露（受伤后弃【杀】治疗）、济世（濒死回复至1点）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'xianzhou';
 export const title = '雷·丰饶·衔药龙女'; // 属性·命途
 export const intro = `${B('白露')}发${get.poptip('bts_glossary_bless_shengxi_faq')}给队友，用${get.poptip('bts_glossary_bailu_zhulu_faq')}和${get.poptip('bts_sk_xuanhu')}帮忙回血。`;
@@ -12,15 +12,12 @@ export const character = {
     },
 };
 // 济世 AI 口径（cost 内联 ai 定发动）：只救友方——限定技每局一次，救敌方等于资敌（源 L6266-6286）。
-export function jishiWorth(player, target) {
-    return Boolean(target) && target !== player && get.attitude(player, target) > 0;
-}
 export const skill = {
-    // ── 必杀技·雷音（源 st_leiyin = SkillCard + ZeroCardViewAsSkill，L6213-6235）──
+    // ── 终结技·雷音（源 st_leiyin = SkillCard + ZeroCardViewAsSkill，L6213-6235）──
     // 出牌阶段，失4怒气，令你与至少一名其他角色各附加2层生息。
     bts_sk_leiyin: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L6232-6234）：怒气≥4 才可发动
@@ -84,10 +81,10 @@ export const skill = {
         limited: true,
         skillAnimation: true,
         animationColor: 'water',
-        // frequent:'check'：濒死事件频发，jishiWorth 成立（濒死者为友方）时引擎自动确认，
-        // 免去每次手点；不成立（敌方濒死）时照常弹询问。check 与 cost 内联 ai 共用 jishiWorth。
+        // frequent:'check'：濒死事件频发，lib.bts.aiHelpers.isAllyTarget(..., { alive: false }) 成立（濒死者为友方）时引擎自动确认，
+        // 免去每次手点；不成立（敌方濒死）时照常弹询问。check 与 cost 内联 ai 共用该判断。
         check(trigger, player) {
-            return jishiWorth(player, trigger.player);
+            return lib.bts.aiHelpers.isAllyTarget(player, trigger.player, { alive: false });
         },
         frequent: 'check',
         filter(event, player) {
@@ -107,11 +104,11 @@ export const skill = {
             // frequent 型触发技的自动确认须由 cost 转发 frequentSkill（本体·狂骨范式）
             if (event.frequentSkill) ask.set('frequentSkill', event.skill);
             event.result = await ask
-                .set('ai', () => jishiWorth(player, trigger.player))
+                .set('ai', () => lib.bts.aiHelpers.isAllyTarget(player, trigger.player, { alive: false }))
                 .forResult();
         },
         async content(event, trigger, player) {
-            player.addMark('bts_mk_xuanhu_used', 1);
+            lib.bts.api.addMark(player, 'bts_mk_xuanhu_used', 1);
             // 源 L6279：RecoverStruct(p, nil, 1 - dying.who:getHp())（trigger=dying 事件）
             if (trigger.player.hp < 1)
                 await trigger.player.recover(player, 1 - trigger.player.hp);
@@ -182,7 +179,7 @@ export const marks = {
             if (event.cards?.length) await player.discard(event.cards); // 弃置所选【杀】作为代价
             const target = trigger.player; // trigger=damageEnd 事件
             await target.recover(player); // 源 L6247：room:recover(player, RecoverStruct(p))
-            target.addMark('bts_sk_zhulu', 1); // 源 L6248：room:addPlayerMark(player, "st_zhulu")
+            lib.bts.api.addMark(target, 'bts_sk_zhulu', 1); // 源 L6248：room:addPlayerMark(player, "st_zhulu")
             // 源 L6249-6257：随机一名带标记的存活角色再次回复（适配：源版不限受伤，
             // 无名杀限定 isDamaged，避免满血空回复）
             const healed = game.filterPlayer(
@@ -202,8 +199,9 @@ export const marks = {
 export const translate = {
     bts_mk_xuanhu_used: '悬壶已用',
     bts_ch_bailu: '白露',
-    bts_sk_leiyin: '雷音',
-    bts_sk_leiyin_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}，你与至少一名其他角色各附加2层${get.poptip('bts_glossary_bless_shengxi_faq')}。`,
+    bts_sk_leiyin: '匏蛟跃渊先雷音',
+    bts_sk_leiyin_ab: '雷音',
+    bts_sk_leiyin_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}，你与至少一名其他角色各附加2层${get.poptip('bts_glossary_bless_shengxi_faq')}。`,
     bts_sk_zhulu: '珠露',
     bts_sk_zhulu_info: '其他角色受到伤害后，你可以弃置一张【杀】，令其回复1点体力，然后令一名以此法回复过体力的角色回复1点体力。',
     bts_sk_xuanhu: '悬壶',
@@ -220,7 +218,7 @@ export const translate = {
     bts_bless_shengxi_info: `来源：${get.poptip('bts_sk_leiyin')}赋予；附加或受伤后移除1层并回复1；回合结束自然减少1层`,
 };
 export const simpleTranslate = {
-    bts_sk_leiyin_info: `${get.poptip('bts_glossary_bisha_faq')}；-4${get.poptip('bts_glossary_nuqi_faq')}令自己与至少1名其他角色各+2${get.poptip('bts_glossary_bless_shengxi_faq')}`,
+    bts_sk_leiyin_info: `${get.poptip('bts_glossary_ultimate_faq')}；-4${get.poptip('bts_glossary_nuqi_faq')}令自己与至少1名其他角色各+2${get.poptip('bts_glossary_bless_shengxi_faq')}`,
     bts_sk_xuanhu_info: '限；他人濒死时可令其回复至1体力',
 };
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音
@@ -229,14 +227,14 @@ export const buffSkills = {
     bts_bless_shengxi: {
         markKind: 'bless',
         glossaryId: 'bts_glossary_bless_shengxi_faq',
-        // 附加此祝福或受伤后（源描述；源代码作被移除时——同族 7 处系统性笔误，定夺按描述方向实现：
-        // 监听 bts_mark_add；移除/回合结束自然减少不再触发回血）。
-        trigger: { player: 'damageEnd', global: 'bts_mark_add' },
+        // 附加此祝福或受伤后（源描述；源代码作被移除时——同族 7 处系统性笔误，按描述方向实现（D-007）：
+        // 监听 addMark；移除/回合结束自然减少不再触发回血）。
+        trigger: { player: 'damageEnd', global: 'addMark' },
         forced: true,
         silent: true,
         filter(event, player, triggername) {
             if (!player.isAlive()) return false;
-            if (triggername === 'bts_mark_add')
+            if (triggername === 'addMark')
                 return (
                     event.player === player &&
                     event.markName === 'bts_bless_shengxi' &&

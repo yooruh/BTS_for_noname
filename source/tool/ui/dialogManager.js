@@ -331,19 +331,6 @@ const DialogManager = (() => {
         }
     };
 
-    const _createSafeCallback = (callback) => {
-        return (...args) => {
-            if (_isClosing) return;
-            _isClosing = true;
-            try {
-                return callback(...args);
-            } finally {
-                // 确保状态锁释放
-                setTimeout(() => { _isClosing = false; }, 350);
-            }
-        };
-    };
-
     // ========== 公开方法 ==========
 
     return {
@@ -455,6 +442,34 @@ const DialogManager = (() => {
                 promptRow.className = 'lit-loading-prompt';
                 promptRow.style.display = 'none';
                 dialog.appendChild(promptRow);
+
+                // 可选「取消」按钮（如长耗时下载）：点击后立即禁用防重复点击，再交由调用方中断任务
+                let cancelBtn = null;
+                if (typeof options.onCancel === 'function') {
+                    const cancelRow = document.createElement('div');
+                    cancelRow.className = 'lit-ui-button-row';
+                    cancelBtn = _createButton(options.cancelText || '取消', {
+                        isCancel: true,
+                        onClick: () => {
+                            if (!cancelBtn || cancelBtn.disabled) return;
+                            cancelBtn.disabled = true;
+                            cancelBtn.textContent = options.cancellingText || '正在取消…';
+                            msgEl.textContent = options.cancellingMessage || '正在取消…';
+                            lastActivityAt = Date.now();
+                            try {
+                                const result = options.onCancel();
+                                if (result && typeof result.then === 'function') {
+                                    result.catch((error) => console.warn('[对话框] 取消回调失败:', error));
+                                }
+                            } catch (error) {
+                                console.warn('[对话框] 取消回调失败:', error);
+                            }
+                        },
+                    });
+                    cancelBtn.dataset.action = 'loading-cancel';
+                    cancelRow.appendChild(cancelBtn);
+                    dialog.appendChild(cancelRow);
+                }
 
                 overlay.appendChild(dialog);
                 document.body.appendChild(overlay);
@@ -1357,12 +1372,6 @@ const DialogManager = (() => {
             _isClosing = false;
         },
 
-        /**
-         * 获取当前打开的对话框数量
-         */
-        getDialogCount() {
-            return _dialogStack.length;
-        },
     };
 })();
 

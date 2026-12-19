@@ -1,10 +1,10 @@
 // 椒丘（源 animal.lua L7278+）—— 鼎阵与烧伤扩散。
-// 技能：鼎阵（必杀技·烧伤对齐最高值+鼎阵异常）、燔燎（失装备后弃杀加烧伤）、精味（必杀/燔燎/杀指定目标后加烧伤）。
+// 技能：鼎阵（终结技·烧伤对齐最高值+鼎阵异常）、燔燎（失装备后弃杀加烧伤）、精味（必杀/燔燎/杀指定目标后加烧伤）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
 export const title = '火·虚无·曜青丹士'; // 属性·命途
 export const intro =
-    `${B('椒丘')}把${get.poptip('bts_glossary_abnormal_burn_faq')}层数对齐到最高，${get.poptip('bts_glossary_bisha_faq')}、${get.poptip('bts_sk_fanliao')}和【杀】都能继续加炎伤。`;
+    `${B('椒丘')}把${get.poptip('bts_glossary_abnormal_burn_faq')}层数对齐到最高，${get.poptip('bts_glossary_ultimate_faq')}、${get.poptip('bts_sk_fanliao')}和【杀】都能继续加炎伤。`;
 
 export const character = {
     bts_ch_jiaoqiu: {
@@ -16,11 +16,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·鼎阵（源 st_dingzhen = SkillCard + ZeroCardViewAsSkill，L6917-6945）──
+    // ── 终结技·鼎阵（源 st_dingzhen = SkillCard + ZeroCardViewAsSkill，L6917-6945）──
     // 出牌阶段，失5怒气选至少一名其他角色：烧伤补至所选最高值，再各附加1层鼎阵异常。
     bts_sk_dingzhen: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L6943）：怒气≥5
@@ -136,7 +136,7 @@ export const skill = {
             lib.bts.api.addAbnormal(event.targets[0], 'dingzhen', 1, player);
             lib.bts.api.addAbnormal(event.targets[0], 'burn', 1, player);
             // 源精味联动：燔燎 SkillCard 触发 TargetSpecified → 再+1烧伤（无名杀直接结算；
-            // 曾漏触发，已补「必杀技/燔燎/杀」三联动中的燔燎分支）。
+            // 曾漏触发，已补「终结技/燔燎/杀」三联动中的燔燎分支）。
             if (player.hasSkill('bts_sk_jingwei'))
                 lib.bts.api.addAbnormal(event.targets[0], 'burn', 1, player);
         },
@@ -150,15 +150,15 @@ export const skill = {
     },
 
     // ── 锁定技·精味（源 st_jingwei = TriggerSkill Compulsory TargetSpecified，L6980-6996）──
-    // 你发动必杀技、发动燔燎或使用【杀】指定目标后，令其附加1层烧伤。
+    // 你发动终结技、发动燔燎或使用【杀】指定目标后，令其附加1层烧伤。
     bts_sk_jingwei: {
         trigger: { player: ['useCardToPlayered', 'useSkillAfter'] },
         forced: true,
         filter(event, player, triggername) {
             if (triggername === 'useSkillAfter') {
                 // 源 L6986：鼎阵 TargetSpecified → 各目标+1烧伤。无名杀鼎阵为主动技、不发牌事件，
-                // 改经 useSkillAfter 以 bts_bisha 判定（勿用子串匹配如 includes('st_')）。
-                return lib.skill[event.skill]?.bts_bisha === true;
+                // 改经 useSkillAfter 以 bts_ultimate 判定（勿用子串匹配如 includes('st_')）。
+                return lib.skill[event.skill]?.bts_ultimate === true;
             }
             // 源 L6986：使用【杀】指定目标 → 各目标+1烧伤（燔燎联动见 st_fanliao content）
             return event.card?.name === 'sha';
@@ -179,13 +179,14 @@ export const skill = {
 
 export const translate = {
     bts_ch_jiaoqiu: '椒丘',
-    bts_sk_dingzhen: '鼎阵',
-    bts_sk_dingzhen_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_dingzhen: '鼎阵妙法，奇正相生',
+    bts_sk_dingzhen_ab: '鼎阵',
+    bts_sk_dingzhen_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `将其${get.poptip('bts_glossary_abnormal_burn_faq')}层数补至所选角色中的最高值，然后各附加1层${get.poptip('bts_glossary_abnormal_dingzhen_faq')}。`,
     bts_sk_fanliao: '燔燎',
     bts_sk_fanliao_info: `失去装备区里的牌后，你可以弃置一张【杀】，令一名其他角色附加1层${get.poptip('bts_glossary_abnormal_dingzhen_faq')}和1层${get.poptip('bts_glossary_abnormal_burn_faq')}。`,
     bts_sk_jingwei: '精味',
-    bts_sk_jingwei_info: `锁定技，当你发动${get.poptip('bts_glossary_bisha_faq')}、发动${get.poptip('bts_sk_fanliao')}或使用【杀】指定目标后，令其附加1层${get.poptip('bts_glossary_abnormal_burn_faq')}。`,
+    bts_sk_jingwei_info: `锁定技，当你发动${get.poptip('bts_glossary_ultimate_faq')}、发动${get.poptip('bts_sk_fanliao')}或使用【杀】指定目标后，令其附加1层${get.poptip('bts_glossary_abnormal_burn_faq')}。`,
 
     '$bts_sk_dingzhen1': "承蒙诸位赏脸……",
     '$bts_sk_dingzhen2': "来都来了，不如吃过再走",
@@ -198,9 +199,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_dingzhen_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令目标${get.poptip('bts_glossary_abnormal_burn_faq')}对齐最高值并各+1${get.poptip('bts_glossary_abnormal_dingzhen_faq')}`,
+    bts_sk_dingzhen_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令目标${get.poptip('bts_glossary_abnormal_burn_faq')}对齐最高值并各+1${get.poptip('bts_glossary_abnormal_dingzhen_faq')}`,
     bts_sk_fanliao_info: `失装备后可-1杀令1名其他角色+1${get.poptip('bts_glossary_abnormal_dingzhen_faq')}和1${get.poptip('bts_glossary_abnormal_burn_faq')}`,
-    bts_sk_jingwei_info: `锁；${get.poptip('bts_glossary_bisha_faq')}/${get.poptip('bts_sk_fanliao')}/杀指定目标后+1${get.poptip('bts_glossary_abnormal_burn_faq')}`,
+    bts_sk_jingwei_info: `锁；${get.poptip('bts_glossary_ultimate_faq')}/${get.poptip('bts_sk_fanliao')}/杀指定目标后+1${get.poptip('bts_glossary_abnormal_burn_faq')}`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

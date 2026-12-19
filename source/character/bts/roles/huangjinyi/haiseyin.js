@@ -1,5 +1,5 @@
 // 海瑟音（源 animal.lua L9786-9906，V2.5）—— 绝海引爆、海妖同盟与泛音赠福。
-// 技能：海曲（必杀技·附加绝海祝福）、海妖（弃1摸1；同盟：未造成过伤害的角色视为拥有）、
+// 技能：海曲（终结技·附加绝海祝福）、海妖（弃1摸1；同盟：未造成过伤害的角色视为拥有）、
 // 泛音（任一角色出牌阶段弃【杀】后授予海妖祝福）。
 // 注：源侧 st_fanyin 有两份定义——L9886-9906 为**活代码**（无 view_as 的 TriggerSkill），
 // L9977-10016 的旧版（含 view_as_skill）在 `--[[ ]]--` 块注释内；生效的是前者，故本技能**不是**死代码。
@@ -19,11 +19,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·海曲（源 st_haiqu = SkillCard + ZeroCardViewAsSkill，L8487-8508）──
+    // ── 终结技·海曲（源 st_haiqu = SkillCard + ZeroCardViewAsSkill，L8487-8508）──
     // 出牌阶段，失5怒气，附加3层绝海祝福（组合形态时改为5层）。
     bts_sk_haiqu: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L8506）：怒气≥5
@@ -227,8 +227,9 @@ export const translate = {
     'bts_ch_haiseyin_skin6': '皮肤6',
     'bts_ch_haiseyin_skin7': '皮肤7',
     bts_ch_haiseyin: '海瑟音',
-    bts_sk_haiqu: '海曲',
-    bts_sk_haiqu_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，附加3层${get.poptip('bts_glossary_bless_haiqu_faq')}。`,
+    bts_sk_haiqu: '绝海回涛，噬魂舞曲',
+    bts_sk_haiqu_ab: '海曲',
+    bts_sk_haiqu_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，附加3层${get.poptip('bts_glossary_bless_haiqu_faq')}。`,
     bts_sk_haiyao: '海妖',
     bts_sk_haiyao_info: `你和全场未造成过伤害的角色于各自的出牌阶段限一次，可以弃置一张牌，然后摸一张牌。未造成过伤害的角色发动此技能前，你可以防止其发动此技能。`,
     bts_sk_haiyao_ally: '海妖',
@@ -250,7 +251,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_haiqu_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+3${get.poptip('bts_glossary_bless_haiqu_faq')}`,
+    bts_sk_haiqu_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+3${get.poptip('bts_glossary_bless_haiqu_faq')}`,
     bts_sk_haiyao_info: `你和全场未造成过伤害的角色于各自的出牌阶段限一次，可-1牌，然后+1牌；未造成过伤害的角色发动前，你可以防止之`,
     bts_sk_haiyao_ally_info: `（${get.poptip('bts_sk_haiyao')}·${get.poptip('bts_glossary_tongmeng_faq')}）出牌阶段限一次，可-1牌，然后+1牌；发动前海瑟音可以防止之`,
     bts_sk_fanyin_info: `任一角色出牌阶段弃杀后，可令其+1${get.poptip('bts_glossary_bless_haiyao_faq')}`,
@@ -277,7 +278,7 @@ export const buffSkills = {
                 `因【${get.translation('bts_bless_haiqu')}】，结算全场麻痹/烧伤/中毒`,
             );
             for (const target of lib.bts.api.seatOrder(game.filterPlayer()))
-                await lib.skill['bts_sk_mosuo'].util.kafuka(target, player);
+                await lib.bts.api.burstAbnormal(target, player);
         },
     },
     bts_bless_haiyao: {

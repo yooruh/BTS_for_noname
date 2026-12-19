@@ -10,6 +10,13 @@
 // ① 同步抛错先按 encodeURI 重试一次（中文/空格路径的 URI 解析修正）；② 仍失败则把异常
 // 转交失败回调（缺省仅 console.warn），调用方（getFileList 的 failure 分支等）按既有失败
 // 路径收尾（如资料卡跳过「可换肤」区块）。仅 cordova 环境安装；桌面/浏览器环境零影响。
+//
+// 适配层登记：
+// - 引擎依据：noname/init/cordova.js `getFileList` 等组装 `nonameInitialized + dir` 未编码；
+//   引擎 download 分支已用 encodeURI；原生 exec 遇中文路径同步抛 Java 异常。
+// - 影响范围：仅当前页面全局 `window.resolveLocalFileSystemURL/URI` 的同步抛错路径
+//   （先 encodeURI 重试一次，再转失败回调）；成功与异步失败路径不变。
+// - 移除条件：引擎文件接口统一 encodeURI 或原生桥修复同步抛错，且最低支持引擎版本已包含。
 
 /** 给 cordova 的文件解析函数套一层「同步异常 → 失败回调」的垫片。幂等。 */
 function wrapResolveFile(urlGetter = () => window.resolveLocalFileSystemURL) {

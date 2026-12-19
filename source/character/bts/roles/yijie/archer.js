@@ -1,5 +1,5 @@
 // Archer（源 animal.lua L9380-9487）—— 剑制、心眼与螺旋。
-// 技能：剑制（必杀技·暗属性伤害+心眼）、心眼（他人间伤害弃心眼摸牌）、螺旋（弃两张【杀】暴击伤害）。
+// 技能：剑制（终结技·暗属性伤害+心眼）、心眼（他人间伤害弃心眼摸牌）、螺旋（弃两张【杀】暴击伤害）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';import { extensionPath } from '../../../../tool/utils/paths.js';
 
 export const sort = 'yijie';
@@ -16,21 +16,16 @@ export const character = {
     },
 };
 
-// 心眼 AI 共用口径（顶层 check=默认 chooseBool 的「是否发动」询问；content 内层 chooseBool=实际执行
-// 确认；两层同源防口径漂移）：仅对敌方使用（不为友方白弃心眼），且视为【杀】的命中估值>0
+// 心眼 AI 共用口径（顶层 check 与 cost 内联 ai）：仅对敌方使用（不为友方白弃心眼），
+// 且视为【杀】的命中估值>0——通用判断见 lib.bts.aiHelpers.isEnemyCardEffectPositive
 //（源 animal.lua L9412-9436；源为单层 askForSkillInvoke）。
-export function xinyanWorth(player, target) {
-    if (!target || target === player || !target.isAlive()) return false;
-    if (get.attitude(player, target) >= 0) return false;
-    return get.effect(target, { name: 'sha', isCard: true }, player, player) > 0;
-}
 
 export const skill = {
-    // ── 必杀技·剑制（源 st_jianzhi = SkillCard + ZeroCardViewAsSkill，L9381-9410）──
+    // ── 终结技·剑制（源 st_jianzhi = SkillCard + ZeroCardViewAsSkill，L9381-9410）──
     // 出牌阶段，失5怒气，对一名其他角色造成1点量子伤害（星启为2点贯通量子伤害），获得2枚心眼。
     bts_sk_jianzhi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L9408）：怒气≥5
@@ -56,7 +51,7 @@ export const skill = {
             lib.bts.api.setDamageNature(damage, 'dark');
             await damage;
             // 源 L9395：player:gainMark("@st_xinyan", 2)
-            player.addMark('bts_sk_xinyan', 2);
+            lib.bts.api.addMark(player, 'bts_sk_xinyan', 2);
             // 源 L9396-9398：星启时令目标附加暗属性
             if (lib.bts.api.god(player)) await lib.bts.api.addNature(target, 'dark');
         },
@@ -99,10 +94,13 @@ export const skill = {
     // 直接摸一张——见迁移记录「简化」）。
     bts_sk_xinyan: {
         trigger: { global: 'damageEnd' },
-        // frequent:'check'：他人互伤频发，xinyanWorth 成立（受伤者为敌方且【杀】命中估值为正）时
-        // 引擎自动确认，免去每次手点；不成立时照常弹询问。check 与 cost 内联 ai 共用 xinyanWorth。
+        // frequent:'check'：他人互伤频发，受伤者为敌方且【杀】命中估值为正时
+        // 引擎自动确认，免去每次手点；不成立时照常弹询问。check 与 cost 内联 ai 共用同一判断。
         check(trigger, player) {
-            return xinyanWorth(player, trigger.player);
+            return lib.bts.aiHelpers.isEnemyCardEffectPositive(player, trigger.player, {
+                name: 'sha',
+                isCard: true,
+            });
         },
         frequent: 'check',
         filter(event, player) {
@@ -117,19 +115,24 @@ export const skill = {
         },
         async cost(event, trigger, player) {
             // 源 L9779-9780：askForSkillInvoke——是否弃1枚心眼；cost 型触发技：引擎不询顶层 check，
-            // 发动与否由此处内联 ai 定（xinyanWorth：仅对敌方、【杀】命中估值为正；源 L9412-9436）
+            // 发动与否由此处内联 ai 定（仅对敌方、【杀】命中估值为正；源 L9412-9436）
             const ask = player.chooseBool(
                 '心眼：是否弃1枚心眼，视为对其使用【杀】并摸1张牌？',
             );
             // frequent 型触发技的自动确认须由 cost 转发 frequentSkill（本体·狂骨范式）
             if (event.frequentSkill) ask.set('frequentSkill', event.skill);
             event.result = await ask
-                .set('ai', () => xinyanWorth(player, trigger.player))
+                .set('ai', () =>
+                    lib.bts.aiHelpers.isEnemyCardEffectPositive(player, trigger.player, {
+                        name: 'sha',
+                        isCard: true,
+                    }),
+                )
                 .forResult();
         },
         async content(event, trigger, player) {
             // 源 L9779-9780：loseMark("@st_xinyan")；trigger=damageEnd 事件
-            player.removeMark('bts_sk_xinyan', 1);
+            lib.bts.api.removeMark(player, 'bts_sk_xinyan', 1);
             // 源 L9781：视为对受伤者使用【杀】（target=trigger.player；死亡目标不可用牌，设存活守卫）。
             if (trigger.player.isAlive())
                 await player.useCard({ name: 'sha', isCard: true }, trigger.player);
@@ -217,8 +220,9 @@ export const translate = {
     // 可选皮肤显示名（皮肤N；scripts/migrate.mjs --skins 维护，图经 image/skin 目录扫描发现）。
     'bts_ch_archer_skin1': '皮肤1',
     bts_ch_archer: 'Archer',
-    bts_sk_jianzhi: '剑制',
-    bts_sk_jianzhi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，对一名其他角色造成1点${get.poptip('bts_glossary_nature_dark_dmg_faq')}伤害（${get.poptip('bts_glossary_xingqi_faq')}时为2点${get.poptip('bts_glossary_guantong_faq')}伤害），`
+    bts_sk_jianzhi: '无限剑制',
+    bts_sk_jianzhi_ab: '剑制',
+    bts_sk_jianzhi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，对一名其他角色造成1点${get.poptip('bts_glossary_nature_dark_dmg_faq')}伤害（${get.poptip('bts_glossary_xingqi_faq')}时为2点${get.poptip('bts_glossary_guantong_faq')}伤害），`
         + `获得2枚${get.poptip('bts_sk_xinyan')}。`,
     bts_sk_xinyan: '心眼',
     bts_sk_xinyan_info: `其他角色受到不为你造成的伤害后，你可以弃置1枚${get.poptip('bts_sk_xinyan')}标记，视为对其使用【杀】，然后摸一张牌并展示之。`,
@@ -239,7 +243,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_jianzhi_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}对1名其他角色造成量子属性伤害，得2${get.poptip('bts_sk_xinyan')}`,
+    bts_sk_jianzhi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}对1名其他角色造成量子属性伤害，得2${get.poptip('bts_sk_xinyan')}`,
     bts_sk_xinyan_info: `其他角色受到非你伤害后，可-1${get.poptip('bts_sk_xinyan')}，视为对其用杀并+1牌展示`,
     bts_sk_luoxuan_info: `出牌阶段-2杀对1名其他角色造成${get.poptip('bts_glossary_bless_critical_faq')}伤害并+1${get.poptip('bts_glossary_abnormal_luoxuan_faq')}`,
 };

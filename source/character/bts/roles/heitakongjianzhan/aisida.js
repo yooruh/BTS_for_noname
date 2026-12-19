@@ -1,8 +1,8 @@
-// 艾丝妲（源 animal.lua L2729-2813）—— 星空必杀技摸牌、星座锁定蓄能、星群弃杀五谷丰登。
+// 艾丝妲（源 animal.lua L2729-2813）—— 星空终结技摸牌、星座锁定蓄能、星群弃杀五谷丰登。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'heitakongjianzhan';
 export const title = '火·同谐·「黑塔」空间站站长'; // 属性·命途
 export const intro =
-    `${B('艾丝妲')}是过牌辅助：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_xingkong'))}与目标各摸牌，${B(get.poptip('bts_sk_xingzuo'))}随用牌积累${get.poptip('bts_glossary_bless_xuneng_faq')}，${B(get.poptip('bts_sk_xingqun'))}在手牌最多时弃【杀】开五谷丰登并给炎系角色附加${get.poptip('bts_glossary_nature_flame_faq')}。` +
+    `${B('艾丝妲')}是过牌辅助：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_xingkong'))}与目标各摸牌，${B(get.poptip('bts_sk_xingzuo'))}随用牌积累${get.poptip('bts_glossary_bless_xuneng_faq')}，${B(get.poptip('bts_sk_xingqun'))}在手牌最多时弃【杀】开五谷丰登并给炎系角色附加${get.poptip('bts_glossary_nature_flame_faq')}。` +
     `<li>${get.poptip('bts_glossary_bless_xuneng_faq')}满3层时，你造成伤害后会自动给目标附加${get.poptip('bts_glossary_nature_flame_faq')}`;
 
 export const character = {
@@ -15,10 +15,10 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·星空（源 st_xingkong = ZeroCardViewAsSkill，L2730-2749）──
+    // ── 终结技·星空（源 st_xingkong = ZeroCardViewAsSkill，L2730-2749）──
     bts_sk_xingkong: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 3);
@@ -33,7 +33,7 @@ export const skill = {
             lib.bts.api.loseAngry(player, 3); // 源 L2736
             // 自己与各目标同时摸一张牌（asyncDraw：多人同时摸）
             await game.asyncDraw([player, ...(event.targets || [])], 1);
-            if (lib.bts.api.god(player)) player.addMark('bts_mk_xingkong-clear', 1); // 星启防止蓄能移除
+            if (lib.bts.api.god(player)) lib.bts.api.addMark(player, 'bts_mk_xingkong-clear', 1); // 星启防止蓄能移除
         },
         ai: {
             // AI 口径：3怒气换「自己与友方各摸1张」；无友方不发动（对敌=白送牌），友方越多越值
@@ -153,8 +153,9 @@ export const translate = {
     'bts_ch_aisida_skin2': '皮肤2',
     'bts_mk_xingkong-clear': '星空已用',
     bts_ch_aisida: '艾丝妲',
-    bts_sk_xingkong: '星空',
-    bts_sk_xingkong_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_xingkong: '星空祝言',
+    bts_sk_xingkong_ab: '星空',
+    bts_sk_xingkong_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `你与这些角色各摸一张牌，若你为${get.poptip('bts_glossary_xingqi_faq')}，防止你于此回合内因${get.poptip('bts_glossary_bless_xuneng_faq')}的效果移除${get.poptip('bts_glossary_bless_faq')}。`,
     bts_sk_xingzuo: '星座',
     bts_sk_xingzuo_info: `锁定技，当你使用牌指定一个目标后，附加1层${get.poptip('bts_glossary_bless_xuneng_faq')}（若其处于${get.poptip('bts_glossary_abnormal_burn_faq')}或为${get.poptip('bts_glossary_nature_flame_faq')}角色则改为2层）。`,
@@ -173,7 +174,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xingkong_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}与至少1名其他角色各+1牌；${get.poptip('bts_glossary_xingqi_faq')}则此回合${get.poptip('bts_glossary_bless_xuneng_faq')}不消耗`,
+    bts_sk_xingkong_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}与至少1名其他角色各+1牌；${get.poptip('bts_glossary_xingqi_faq')}则此回合${get.poptip('bts_glossary_bless_xuneng_faq')}不消耗`,
     bts_sk_xingzuo_info: `锁；你使用牌指定目标后，+1层${get.poptip('bts_glossary_bless_xuneng_faq')}（目标${get.poptip('bts_glossary_abnormal_burn_faq')}/炎则+2）`,
     bts_sk_xingqun_info: `手牌最多时，-1杀视为用五谷丰登，然后令处于${get.poptip('bts_glossary_abnormal_burn_faq')}或为炎属性的目标各附加炎属性`,
 };

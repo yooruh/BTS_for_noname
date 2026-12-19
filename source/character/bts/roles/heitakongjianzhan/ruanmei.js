@@ -1,8 +1,8 @@
-// 阮梅（源 animal.lua L3074-3163）—— 摇缎必杀技残梅贯通、分型令失手牌者绽放、慢捻准备阶段弦外音。
+// 阮梅（源 animal.lua L3074-3163）—— 摇缎终结技残梅贯通、分型令失手牌者绽放、慢捻准备阶段弦外音。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'heitakongjianzhan';
 export const title = '冰·同谐·疏影三迭'; // 属性·命途
 export const intro =
-    `${B('阮梅')}是${get.poptip('bts_glossary_bless_faq')}辅助：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_yaoduan'))}给自己和队友叠${get.poptip('bts_glossary_bless_canmei_faq')}与${get.poptip('bts_glossary_guantong_faq')}，${B(get.poptip('bts_sk_fenxing'))}令失去手牌的角色${get.poptip('bts_glossary_abnormal_zhanfang_faq')}（跳过摸牌），${B(get.poptip('bts_sk_mannian'))}在准备阶段弃【杀】叠加${get.poptip('bts_glossary_bless_xianwaiyin_faq')}。` +
+    `${B('阮梅')}是${get.poptip('bts_glossary_bless_faq')}辅助：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_yaoduan'))}给自己和队友叠${get.poptip('bts_glossary_bless_canmei_faq')}与${get.poptip('bts_glossary_guantong_faq')}，${B(get.poptip('bts_sk_fenxing'))}令失去手牌的角色${get.poptip('bts_glossary_abnormal_zhanfang_faq')}（跳过摸牌），${B(get.poptip('bts_sk_mannian'))}在准备阶段弃【杀】叠加${get.poptip('bts_glossary_bless_xianwaiyin_faq')}。` +
     `<li>${get.poptip('bts_glossary_bless_canmei_faq')}让拥有${get.poptip('bts_glossary_guantong_faq')}的角色摸牌+1，${get.poptip('bts_glossary_abnormal_zhanfang_faq')}跳过摸牌阶段`;
 
 export const character = {
@@ -17,20 +17,11 @@ export const character = {
 // 分型 AI 口径（顶层 check 与 cost 内联 ai 共用）：只对敌方发动——绽放令其进入摸牌阶段时跳过
 //（≈少摸2张）；友方/死者不发动（源 L3099-3133）。check 成立即「失去所有手牌者为敌方」，
 // 给敌方附加1层绽放无任何代价 → 满足 ≥90% 门槛。
-export function fenxingWorth(player, target) {
-    return (
-        Boolean(target) &&
-        target !== player &&
-        target.isAlive() &&
-        get.attitude(player, target) < 0
-    );
-}
-
 export const skill = {
-    // ── 必杀技·摇缎（源 st_yaoduan = ZeroCardViewAsSkill，L3075-3098）──
+    // ── 终结技·摇缎（源 st_yaoduan = ZeroCardViewAsSkill，L3075-3098）──
     bts_sk_yaoduan: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 5);
@@ -76,9 +67,9 @@ export const skill = {
         trigger: { global: 'loseAfter' },
         logTarget: 'player',
         // frequent:'check'：check 成立（失去所有手牌者为敌方）时引擎自动确认，免去每次手点；
-        // 不成立时照常弹询问。check 与 cost 内联 ai 共用 fenxingWorth。
+        // 不成立时照常弹询问。check 与 cost 内联 ai 共用 lib.bts.aiHelpers.isEnemyTarget。
         check(trigger, player) {
-            return fenxingWorth(player, trigger.player);
+            return lib.bts.aiHelpers.isEnemyTarget(player, trigger.player);
         },
         frequent: 'check',
         filter(event, player) {
@@ -101,7 +92,7 @@ export const skill = {
             // 转发 frequentSkill（引擎只把它挂在 <技能>_cost 事件上）；此处仅在引擎判定命中时转发。
             if (event.frequentSkill) ask.set('frequentSkill', event.skill);
             event.result = await ask
-                .set('ai', () => fenxingWorth(player, trigger.player))
+                .set('ai', () => lib.bts.aiHelpers.isEnemyTarget(player, trigger.player))
                 .forResult();
         },
         async content(event, trigger, player) {
@@ -176,8 +167,9 @@ export const translate = {
     // 可选皮肤显示名（皮肤N；scripts/migrate.mjs --skins 维护，图经 image/skin 目录扫描发现）。
     'bts_ch_ruanmei_skin1': '皮肤1',
     bts_ch_ruanmei: '阮梅',
-    bts_sk_yaoduan: '摇缎',
-    bts_sk_yaoduan_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_yaoduan: '摇花缎水，沾衣不摘',
+    bts_sk_yaoduan_ab: '摇缎',
+    bts_sk_yaoduan_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `你附加2层${get.poptip('bts_glossary_bless_canmei_faq')}，和这些角色各附加2层${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}。`
         + `（若你为${get.poptip('bts_glossary_xingqi_faq')}则上述改为3层）`,
     bts_sk_fenxing: '分型',
@@ -201,7 +193,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_yaoduan_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_bless_canmei_faq')}+2${get.poptip('bts_glossary_guantong_faq')}并令至少1名其他角色各+2${get.poptip('bts_glossary_guantong_faq')}（${get.poptip('bts_glossary_xingqi_faq')}改3）`,
+    bts_sk_yaoduan_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_bless_canmei_faq')}+2${get.poptip('bts_glossary_guantong_faq')}并令至少1名其他角色各+2${get.poptip('bts_glossary_guantong_faq')}（${get.poptip('bts_glossary_xingqi_faq')}改3）`,
     bts_sk_fenxing_info: `其他角色失去所有手牌后，若你有${get.poptip('bts_glossary_bless_canmei_faq')}且其未${get.poptip('bts_glossary_abnormal_zhanfang_faq')}，`
         + `可令其+1层${get.poptip('bts_glossary_abnormal_zhanfang_faq')}`,
     bts_sk_mannian_info: `准备阶段，-1杀令至少1名其他角色与你各+3${get.poptip('bts_glossary_bless_xianwaiyin_faq')}`,

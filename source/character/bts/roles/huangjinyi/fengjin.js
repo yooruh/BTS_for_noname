@@ -43,20 +43,25 @@ export const characterSubstitute = {
 // 晴空 AI 共用口径（cost 内联 chooseBool=发动决策；content 只执行）：
 // 仅救治友方，且自身体力高于当前诅咒+1——每层诅咒会在你下次受伤时追加等量伤害
 //（rules/globalBuffs.js DamageInflicted 结算；源 StarRail-ai.lua st_qingkong：asFriend 且自身不虚弱）。
+// 保留模块级函数（棘轮允许项）：门槛依赖角色专属诅咒层数与自身体力，无通用下沉项。
 export function qingkongWorth(player, target) {
-    if (!target || target === player || !target.isAlive()) return false;
-    if (get.attitude(player, target) <= 0) return false;
+    if (!lib.bts.aiHelpers.isAllyTarget(player, target)) return false;
     return player.hp > lib.bts.api.getCurse(player) + 1;
 }
 
+// 晨昏回复量：源 GetXiLian 拥有爱诗时 1→2（D-026 显式跨角色判定唯一入口）。
+export function chenhunHeal(player) {
+    return player.hasSkill('bts_sk_aishi') ? 2 : 1;
+}
+
 export const skill = {
-    // ── 必杀技·晨昏（源 st_chenhun = SkillCard + ZeroCardViewAsSkill，L7961-7995）──
+    // ── 终结技·晨昏（源 st_chenhun = SkillCard + ZeroCardViewAsSkill，L7961-7995）──
     // 出牌阶段，失5怒气并选择至少一名其他角色，你附加3层雨过天晴祝福并召唤小伊卡；
     // 若你为星启，你与这些角色各附加2层体力上限祝福。然后你与这些角色各回复1点体力。
     bts_sk_chenhun: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
-        // 召唤忆灵的技能均为 unique:true（定夺：防被复制/随技能检索异常）
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
+        // 召唤忆灵的技能均为 unique:true（实现约定：防被复制或随技能检索异常）
         unique: true,
         enable: 'phaseUse',
         filter(event, player) {
@@ -82,7 +87,7 @@ export const skill = {
                     await lib.bts.api.addBless(target, 'maxhp', 2, player);
             }
             // 源 L7976-7983：n=1；拥有爱诗（bts_sk_aishi）时 n=2，自己与目标各回复 n 点
-            const amount = player.hasSkill('bts_sk_aishi') ? 2 : 1;
+            const amount = chenhunHeal(player);
             await player.recover(player, amount);
             for (const target of event.targets.filter((target) =>
                 target.isAlive(),
@@ -121,7 +126,7 @@ export const skill = {
                 player: 0.6,
                 // 受动方：可回复量（下限1.5：相对 player:0.6，敌方 attitude 为负时计分必为负，多目标不误选敌方）
                 target: (player, target) => {
-                    const heal = player.hasSkill('bts_sk_aishi') ? 2 : 1;
+                    const heal = chenhunHeal(player);
                     let v = Math.max(
                         1.5,
                         Math.min(heal, Math.max(0, target.maxHp - target.hp)),
@@ -154,7 +159,7 @@ export const skill = {
     // 准备阶段开始时，可弃置一张【杀】并选择受伤的其他角色，召唤小伊卡并令其回复1点体力；
     // 若你的体力值为场上最低，你可以选择任意名角色。
     bts_sk_hongguang: {
-        // 召唤忆灵的技能均为 unique:true（定夺）
+        // 召唤忆灵的技能均为 unique:true（实现约定：防被复制或随技能检索异常）
         unique: true,
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
@@ -274,6 +279,7 @@ export const skill = {
     // ── 锁定技·走开（源 st_zoukai，L8082-8094）──
     // 结束阶段开始时，若你拥有雨过天晴祝福，对上个对你造成伤害的角色造成1点风属性伤害。
     bts_sk_zoukai: {
+        bts_nature_player: true,
         trigger: { player: 'phaseJieshuBegin' },
         forced: true,
         filter(event, player) {
@@ -300,7 +306,7 @@ export const skill = {
 
     // ── 锁定技·展落（源 st_zhanluo，L8104 起）──
     // 源壳为空（效果硬编码在 AddPet/RemovePet）；监听 bts_pet_add（登场/重复召唤 +1 怒气，
-    // 源 L819-822）与 bts_pet_remove（离场摸 1）。
+    // 源 L819-822）与 bts_pet_remove（离场摸 1）（D-008）。
     bts_sk_zhanluo: {
         charlotte: true,
         trigger: { player: ['bts_pet_add', 'bts_pet_remove'] },
@@ -332,8 +338,9 @@ export const translate = {
     bts_ch_fengjin: '风堇',
     bts_ch_xiaoyika: '小伊卡',
     bts_ch_fengjin_and_xiaoyika: '风堇&小伊卡',
-    bts_sk_chenhun: '晨昏',
-    bts_sk_chenhun_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
+    bts_sk_chenhun: '飞入晨昏的我们',
+    bts_sk_chenhun_ab: '晨昏',
+    bts_sk_chenhun_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `你附加3层${get.poptip('bts_glossary_bless_yuguotianqing_faq')}并召唤${get.poptip('bts_ch_xiaoyika')}。若你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `你与这些角色各附加2层${get.poptip('bts_glossary_bless_maxhp_faq')}。然后你与这些角色各回复1点体力。`,
     bts_sk_yuchen: '愈晨',
@@ -358,7 +365,7 @@ export const translate = {
     '$bts_sk_hongguang2': "大家等我们很久啦~",
     '$bts_sk_qingkong1': "未来，一定是光明的",
     '$bts_sk_zoukai1': "彻底迷失心智了吗…",
-    '$bts_sk_qingkong2': "天我会以虹桥为指引",
+    '$bts_sk_qingkong2': "我会以虹桥为指引",
     '$bts_sk_zoukai2': "请冷静下来",
     '~bts_ch_fengjin': "先祖，我还没……",
     '~bts_ch_xiaoyika': "先祖，我还没……",
@@ -369,7 +376,7 @@ export const translate = {
     '$bts_sk_zhanluo1': "荧荧微光，也将汇成璀璨星河",
 };
 export const simpleTranslate = {
-    bts_sk_chenhun_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+3${get.poptip('bts_glossary_bless_yuguotianqing_faq')}并召唤${get.poptip('bts_ch_xiaoyika')}，`
+    bts_sk_chenhun_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+3${get.poptip('bts_glossary_bless_yuguotianqing_faq')}并召唤${get.poptip('bts_ch_xiaoyika')}，`
         + `${get.poptip('bts_glossary_xingqi_faq')}时你与目标各+2${get.poptip('bts_glossary_bless_maxhp_faq')}；然后你与目标各+1体力`,
     bts_sk_yuchen_info: `锁；回复体力前+${get.poptip('bts_glossary_bless_maxhp_faq')}，未${get.poptip('bts_glossary_abnormal_scary_faq')}则+${get.poptip('bts_glossary_abnormal_scary_faq')}`,
     bts_sk_hongguang_info: `准备阶段开始时，可-1杀选择1名受伤的其他角色，召唤${get.poptip('bts_ch_xiaoyika')}并令其+1体力；若你体力为全场最低，可选择任意名角色`,

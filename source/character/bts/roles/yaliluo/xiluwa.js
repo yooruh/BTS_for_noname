@@ -1,8 +1,8 @@
-// 希露瓦（源 animal.lua L3365-3432）—— 热潮必杀技麻痹、和弦空手回怒、电光弃杀点麻痹。
+// 希露瓦（源 animal.lua L3365-3432）—— 热潮终结技麻痹、和弦空手回怒、电光弃杀点麻痹。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '雷·智识·贯通天穹的一曲'; // 属性·命途
 export const intro =
-    `${B('希露瓦')}是${get.poptip('bts_glossary_mabi_faq')}控制：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_rechao'))}令目标${get.poptip('bts_glossary_mabi_faq')}，${B(get.poptip('bts_sk_hexian'))}空手时回复${get.poptip('bts_glossary_nuqi_faq')}，${B(get.poptip('bts_sk_dianguang'))}摸牌阶段弃【杀】点${get.poptip('bts_glossary_mabi_faq')}。` +
+    `${B('希露瓦')}是${get.poptip('bts_glossary_mabi_faq')}控制：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_rechao'))}令目标${get.poptip('bts_glossary_mabi_faq')}，${B(get.poptip('bts_sk_hexian'))}空手时回复${get.poptip('bts_glossary_nuqi_faq')}，${B(get.poptip('bts_sk_dianguang'))}摸牌阶段弃【杀】点${get.poptip('bts_glossary_mabi_faq')}。` +
     `<li>${get.poptip('bts_glossary_mabi_faq')}会令目标少摸牌并受额外伤害`;
 
 export const character = {
@@ -15,12 +15,12 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·热潮（源 st_rechao = SkillCard + ZeroCardViewAsSkill，L3366-3389）──
+    // ── 终结技·热潮（源 st_rechao = SkillCard + ZeroCardViewAsSkill，L3366-3389）──
     // 出牌阶段，失3怒气并选择至少一名处于麻痹的其他角色，这些角色各附加2层麻痹
     //（若你为星启，也可选择不处于麻痹的角色，仅附加1层）。
     bts_sk_rechao: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L3387）：怒气≥3
@@ -175,8 +175,9 @@ export const translate = {
     'bts_ch_xiluwa_skin4': '皮肤4',
     'bts_ch_xiluwa_skin5': '皮肤5',
     bts_ch_xiluwa: '希露瓦',
-    bts_sk_rechao: '热潮',
-    bts_sk_rechao_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名处于${get.poptip('bts_glossary_mabi_faq')}的其他角色，`
+    bts_sk_rechao: '机械热潮登场！',
+    bts_sk_rechao_ab: '热潮',
+    bts_sk_rechao_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名处于${get.poptip('bts_glossary_mabi_faq')}的其他角色，`
         + `这些角色各附加2层${get.poptip('bts_glossary_mabi_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}，也可选择不处于${get.poptip('bts_glossary_mabi_faq')}的角色，`
         + `仅附加1层）。`,
     bts_sk_hexian: '和弦',
@@ -194,7 +195,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_rechao_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令至少1名${get.poptip('bts_glossary_mabi_faq')}角色各+2${get.poptip('bts_glossary_mabi_faq')}（${get.poptip('bts_glossary_xingqi_faq')}可对非${get.poptip('bts_glossary_mabi_faq')}角色+1）`,
+    bts_sk_rechao_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令至少1名${get.poptip('bts_glossary_mabi_faq')}角色各+2${get.poptip('bts_glossary_mabi_faq')}（${get.poptip('bts_glossary_xingqi_faq')}可对非${get.poptip('bts_glossary_mabi_faq')}角色+1）`,
     bts_sk_hexian_info: `锁；出牌阶段开始时，若无手牌则+1${get.poptip('bts_glossary_nuqi_faq')}`,
     bts_sk_dianguang_info: `摸牌阶段，放弃摸牌并-1杀令1名角色+2${get.poptip('bts_glossary_mabi_faq')}`,
 };

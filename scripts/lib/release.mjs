@@ -127,11 +127,13 @@ export function syncVersionFiles(version, dryRun = false) {
 }
 
 export function writeVersionJson(manifest, dryRun = false) {
-    const previousZip = readZipMetaMap();
+    const previousMeta = readArtifactMetaMap();
     const next = manifestToVersionJson(manifest);
     for (const entry of next.versions) {
-        if (previousZip.has(entry.extensionVersion))
-            entry.zip = previousZip.get(entry.extensionVersion);
+        const previous = previousMeta.get(entry.extensionVersion);
+        if (!previous) continue;
+        if (previous.zip) entry.zip = previous.zip;
+        if (previous.package) entry.package = previous.package;
     }
     return writeWholeFile(
         PATHS.versionJson,
@@ -140,21 +142,37 @@ export function writeVersionJson(manifest, dryRun = false) {
     );
 }
 
-export function patchVersionJsonZip(version, zipInfo) {
+/**
+ * 统一写入 version.json 中的产物元数据（打包/发布脚本都经此一处写盘）。
+ * - kind='code'：在线更新数据包（字段 `zip`，含 branch，供逐文件更新）；
+ * - kind='package'：扩展导入包（字段 `package`，供 PC 端整包覆盖入口）。
+ */
+export function patchVersionJsonArtifact(version, kind, info) {
     const content = JSON.parse(readText(PATHS.versionJson));
     const entry = content.versions?.find(
         (item) => stripV(item.extensionVersion) === stripV(version),
     );
     if (!entry) throw new Error(`version.json 中未找到版本 ${version}`);
-    entry.zip = {
-        filename: zipInfo.filename,
-        size: zipInfo.size,
-        md5: zipInfo.md5,
-        branch: zipInfo.branch,
-        tag: zipInfo.tag,
+    const field = kind === 'code' ? 'zip' : 'package';
+    const data = {
+        filename: info.filename,
+        size: info.size,
+        md5: info.md5,
+        tag: info.tag,
     };
+    if (kind === 'code') data.branch = info.branch;
+    entry[field] = data;
     writeText(PATHS.versionJson, `${JSON.stringify(content, null, 2)}\n`);
-    return entry.zip;
+    return entry[field];
+}
+
+export function patchVersionJsonZip(version, zipInfo) {
+    return patchVersionJsonArtifact(version, 'code', zipInfo);
+}
+
+/** 回填 version.json 版本条目的整包元数据（`package`）：扩展导入包 `{版本}崩铁杀.zip`。 */
+export function patchVersionJsonPackage(version, info) {
+    return patchVersionJsonArtifact(version, 'package', info);
 }
 
 /**
@@ -442,14 +460,17 @@ function writeWholeFile(filePath, next, dryRun) {
     return { file: basename(filePath), changed: previous !== next };
 }
 
-function readZipMetaMap() {
+function readArtifactMetaMap() {
     if (!existsSync(PATHS.versionJson)) return new Map();
     try {
         const previous = JSON.parse(readText(PATHS.versionJson));
         return new Map(
             (previous.versions || [])
-                .filter((entry) => entry.zip?.filename)
-                .map((entry) => [stripV(entry.extensionVersion), entry.zip]),
+                .filter((entry) => entry.zip?.filename || entry.package?.filename)
+                .map((entry) => [
+                    stripV(entry.extensionVersion),
+                    { zip: entry.zip, package: entry.package },
+                ]),
         );
     } catch {
         return new Map();

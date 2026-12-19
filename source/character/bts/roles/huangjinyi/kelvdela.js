@@ -1,6 +1,6 @@
 // 刻律德菈（源 animal.lua L8709-8844）—— 升变与可授予的军功。
-// 技能：世棋（必杀技·升变标记）、凯撒（失升变后转移/交换牌）、升变（结束阶段弃杀+标记并授予军功）、
-//       军功（用/弃杀积累升变、结束阶段分摊伤害、防止必杀技伤害）。
+// 技能：世棋（终结技·升变标记）、凯撒（失升变后转移/交换牌）、升变（结束阶段弃杀+标记并授予军功）、
+//       军功（用/弃杀积累升变、结束阶段分摊伤害、防止终结技伤害）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 // 军功分摊的 sourceDamage 过滤谓词（内联两处）：源 damaged-play 仅在伤害来源处于出牌阶段时记录
 //（源 L1364-1365），并于每名角色出牌阶段开始被 -play 清扫（源 L1563-1569）→ 只计「本出牌阶段」受害者；
@@ -21,11 +21,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·世棋（源 st_shiqi = SkillCard + ZeroCardViewAsSkill，L8710-8730）──
+    // ── 终结技·世棋（源 st_shiqi = SkillCard + ZeroCardViewAsSkill，L8710-8730）──
     // 出牌阶段，失5怒气，获得2枚升变标记；若你为星启，将手牌补至五张。
     bts_sk_shiqi: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L8728）：怒气≥5
@@ -34,7 +34,7 @@ export const skill = {
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_shiqi');
             lib.bts.api.loseAngry(player, 5); // 源 L8714：LoseAngry(player, 5)
-            player.addMark('bts_mk_shengbian', 2); // 源 L8715：gainMark(@st_shengbian, 2)
+            lib.bts.api.addMark(player, 'bts_mk_shengbian', 2); // 源 L8715：gainMark(@st_shengbian, 2)
             // 源 L8716-8718：星启且手牌<5时补至5张
             if (lib.bts.api.god(player) && player.countCards('h') < 5)
                 await player.draw(player, 5 - player.countCards('h'));
@@ -63,9 +63,9 @@ export const skill = {
     // 源描述：「当其他角色获得升变标记后，你获得其一张牌，然后交给其一张牌；
     // 当你获得升变标记后，若有其他角色拥有『军功』，你将全部升变标记转移给其。」
     // 源代码作失去方向（gain<0）——同族 7 处 gain 方向与描述相反的系统性笔误，
-    // 定夺按描述方向实现（bts_mark_add，两分支结算对象随描述重构）。
+    // 按描述方向实现（D-007；addMark，两分支结算对象随描述重构）。
     bts_sk_kaisa: {
-        trigger: { global: 'bts_mark_add' },
+        trigger: { global: 'addMark' },
         forced: true,
         filter(event) {
             return event.markName === 'bts_mk_shengbian' && event.num > 0;
@@ -85,8 +85,8 @@ export const skill = {
                 if (!owner) return;
                 const count = player.countMark('bts_mk_shengbian');
                 if (count) {
-                    player.removeMark('bts_mk_shengbian', count);
-                    owner.addMark('bts_mk_shengbian', count);
+                    lib.bts.api.removeMark(player, 'bts_mk_shengbian', count);
+                    lib.bts.api.addMark(owner, 'bts_mk_shengbian', count);
                 }
                 return;
             }
@@ -151,7 +151,7 @@ export const skill = {
                     filterTarget: () => true,
                     ai1,
                     // AI 口径：只给友方（军功=用杀/决斗攒升变并在出牌阶段结束分摊伤害，敌方持有反成
-                    // 威胁）；自己保底（世棋为非伤害必杀，不受「防止你必杀技伤害」副作用影响）；
+                    // 威胁）；自己保底（世棋为非伤害必杀，不受「防止你终结技伤害」副作用影响）；
                     // 全负→引擎取消（源 AI 优先持「身炬」的友方、其次任意友方，StarRail-ai.lua L1396-1407）
                     ai2: (target) => {
                         if (target === player) return 0.5;
@@ -164,10 +164,11 @@ export const skill = {
         async content(event, trigger, player) {
             // cost 所选弃牌/目标在技能事件 event.cards/event.targets（标准约定）
             if (event.cards) await player.discard(event.cards); // 源：弃【杀】移入 content 结算
-            player.addMark('bts_mk_shengbian', 1); // 源 L8824：gainMark(@st_shengbian)
+            lib.bts.api.addMark(player, 'bts_mk_shengbian', 1); // 源 L8824：gainMark(@st_shengbian)
             const target = event.targets?.[0];
             if (target) {
                 // 源 L8834：acquireSkill(target, "st_jungong") —— 授予军功
+                // 内部子技能，不触发 changeSkills 事件
                 await target.addSkill('bts_sk_jungong');
                 target.setStorage('bts_mk_jungong_owner', true, true);
             }
@@ -181,7 +182,7 @@ export const skill = {
 
     // ── 锁定技·军功（源 st_jungong = TriggerSkill Compulsory CardUsed/CardsMoveOneTime/EventPhaseEnd/DamageCaused，L8768-8817）──
     // 使用【杀】或【决斗】、弃置【杀】后获得1枚升变标记；出牌阶段结束时，升变不少于6枚则弃6枚，
-    // 对本阶段受到过你伤害的角色造成分摊伤害；防止你必杀技造成的伤害（源 L8810-8814）。
+    // 对本阶段受到过你伤害的角色造成分摊伤害；防止你终结技造成的伤害（源 L8810-8814）。
     // 爱诗『律法』诗：升变拥有者（刻律德菈）拥有爱诗时，分摊额外+1升变（源 L8800）。
     bts_sk_jungong: {
         charlotte: true,
@@ -214,14 +215,14 @@ export const skill = {
                         )
                         .length > 0
                 );
-            // 源 L8810-8814：DamageCaused 且为必杀技 → return true 防止（判定用 bts_bisha 标签，
+            // 源 L8810-8814：DamageCaused 且为终结技 → return true 防止（判定用 bts_ultimate 标签，
             // 勿用 includes('st_')；同混乱/海妖祝福 DamageCaused 防止范式）
-            return lib.bts.api.isBishaReason(event.reason);
+            return lib.bts.api.isUltimateReason(event.reason);
         },
         async content(event, trigger, player) {
             if (event.triggername === 'useCard' || event.triggername === 'loseAfter') {
                 // 源 L8777/L8784：gainMark(@st_shengbian)
-                player.addMark('bts_mk_shengbian', 1);
+                lib.bts.api.addMark(player, 'bts_mk_shengbian', 1);
                 return;
             }
             if (event.triggername === 'damageBegin1') {
@@ -247,7 +248,7 @@ export const skill = {
                     targets.push(evt.player);
                 }
             }
-            player.removeMark('bts_mk_shengbian', 6); // 源 L8798：loseMark(@st_shengbian, 6)
+            lib.bts.api.removeMark(player, 'bts_mk_shengbian', 6); // 源 L8798：loseMark(@st_shengbian, 6)
             // 源 L8800：若有升变拥有者（刻律德菈）拥有爱诗，军功持有者额外+1升变（『律法』诗）
             if (
                 game.filterPlayer(
@@ -255,7 +256,7 @@ export const skill = {
                         p.hasSkill('bts_sk_shengbian') && p.hasSkill('bts_sk_aishi'),
                 ).length > 0
             )
-                player.addMark('bts_mk_shengbian', 1);
+                lib.bts.api.addMark(player, 'bts_mk_shengbian', 1);
             for (const target of targets) {
                 // 源 L8805-8807：room:damage(... sum/人数)
                 const damage = target.damage(
@@ -289,8 +290,9 @@ export const translate = {
     'bts_ch_kelvdela_skin5': '皮肤5',
     'bts_ch_kelvdela_skin6': '皮肤6',
     bts_ch_kelvdela: '刻律德菈',
-    bts_sk_shiqi: '世棋',
-    bts_sk_shiqi_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，获得2枚${get.poptip('bts_glossary_shengbian_faq')}标记；`
+    bts_sk_shiqi: '世事如棋，四步堪杀',
+    bts_sk_shiqi_ab: '世棋',
+    bts_sk_shiqi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，获得2枚${get.poptip('bts_glossary_shengbian_faq')}标记；`
         + `若你为${get.poptip('bts_glossary_xingqi_faq')}，将手牌补至五张。`,
     bts_sk_kaisa: '凯撒',
     bts_sk_kaisa_info: `锁定技，当其他角色获得${get.poptip('bts_glossary_shengbian_faq')}标记后，你获得其一张牌，然后交给其一张牌；当你获得${get.poptip('bts_glossary_shengbian_faq')}标记后，`
@@ -299,7 +301,7 @@ export const translate = {
     bts_sk_shengbian_info: `结束阶段开始时，你可以弃置一张【杀】获得1枚${get.poptip('bts_glossary_shengbian_faq')}；若没有角色拥有${get.poptip('bts_sk_jungong')}，你选择一名角色获得${get.poptip('bts_sk_jungong')}。`,
     bts_sk_jungong: '军功',
     bts_sk_jungong_info: `锁定技，使用【杀】或【决斗】、弃置【杀】后获得${get.poptip('bts_glossary_shengbian_faq')}；出牌阶段结束时，${get.poptip('bts_glossary_shengbian_faq')}不少于6枚则弃6枚，`
-        + `对本阶段受到过你伤害的角色各造成（本阶段总伤害÷目标数，向下取整且至少1）点伤害；防止你${get.poptip('bts_glossary_bisha_faq')}造成的伤害。`,
+        + `对本阶段受到过你伤害的角色各造成（本阶段总伤害÷目标数，向下取整且至少1）点伤害；防止你${get.poptip('bts_glossary_ultimate_faq')}造成的伤害。`,
     bts_mk_shengbian: '升变',
 
     '$bts_sk_shiqi1': "败者成灰，胜者为王……",
@@ -313,12 +315,12 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_shiqi_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_shengbian_faq')}，${get.poptip('bts_glossary_xingqi_faq')}补满5张手牌`,
+    bts_sk_shiqi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_shengbian_faq')}，${get.poptip('bts_glossary_xingqi_faq')}补满5张手牌`,
     bts_sk_kaisa_info: `锁；其他角色获得${get.poptip('bts_glossary_shengbian_faq')}后，你+其1牌，然后给其1牌；你获得${get.poptip('bts_glossary_shengbian_faq')}后，`
         + `若有人拥有${get.poptip('bts_sk_jungong')}，你将全部${get.poptip('bts_glossary_shengbian_faq')}转移给其`,
     bts_sk_shengbian_info: `结束阶段，可-1杀+1${get.poptip('bts_glossary_shengbian_faq')}；若没有角色拥有${get.poptip('bts_sk_jungong')}，你选择一名角色获得之`,
     bts_sk_jungong_info: `锁；使用杀或决斗、弃置杀后，你获得${get.poptip('bts_glossary_shengbian_faq')}；出牌阶段结束时，若${get.poptip('bts_glossary_shengbian_faq')}不少于6枚，`
-        + `-6枚并对本阶段受到过你伤害的角色各造成（本阶段总伤害÷目标数，向下取整且至少1）点伤害；防止你${get.poptip('bts_glossary_bisha_faq')}造成的伤害`,
+        + `-6枚并对本阶段受到过你伤害的角色各造成（本阶段总伤害÷目标数，向下取整且至少1）点伤害；防止你${get.poptip('bts_glossary_ultimate_faq')}造成的伤害`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音
@@ -328,6 +330,6 @@ export const glossary = [
     {
         id: 'bts_glossary_shengbian_faq',
         name: '|升变|',
-        info: `刻律德菈专属：${get.poptip('bts_sk_shiqi')}${get.poptip('bts_glossary_bisha_faq')}、${get.poptip('bts_sk_shengbian')}结束弃杀、${get.poptip('bts_sk_jungong')}用/失杀各+1枚；出牌阶段结束时满6消费6枚，对最近伤害者造成伤害。`,
+        info: `刻律德菈专属：${get.poptip('bts_sk_shiqi')}${get.poptip('bts_glossary_ultimate_faq')}、${get.poptip('bts_sk_shengbian')}结束弃杀、${get.poptip('bts_sk_jungong')}用/失杀各+1枚；出牌阶段结束时满6消费6枚，对最近伤害者造成伤害。`,
     },
 ];

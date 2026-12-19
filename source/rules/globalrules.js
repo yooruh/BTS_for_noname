@@ -14,12 +14,111 @@ import {
 function clearSuffixMarks(player, suffix) {
     for (const mark of Object.keys(player.storage || {})) {
         if (mark.endsWith(suffix) && player.countMark(mark) > 0) {
-            player.removeMark(mark, player.countMark(mark));
+            lib.bts.api.removeMark(player, mark, player.countMark(mark));
         }
     }
 }
 
-// 伤害结算：damageBegin1（_critical 归一化/星启必杀+1/元素相克）＋ damageEnd（怒气/属性/伤害链/忆灵/暴击回怒）。
+// 定时封锁器解除（A19）：技能失效统一走 skillBlocker，不再用 filter 自判失效标记。
+const START_BLOCKERS = ['bts_sk_baihua_blocker', 'bts_sk_canku_blocker'];
+
+function removeSkillBlockerIfPresent(player, id) {
+    if (player?.storage?.skill_blocker?.includes(id)) player.removeSkillBlocker(id);
+}
+
+function clearCankuGiftBlocker() {
+    if (game.hasPlayer((p) => p.isAlive() && p.countMark('bts_mk_canku-start') > 0)) return;
+    for (const p of game.players) removeSkillBlockerIfPresent(p, 'bts_sk_canku_gift_blocker');
+}
+
+function clearStartBlockers(player) {
+    for (const id of START_BLOCKERS) removeSkillBlockerIfPresent(player, id);
+    clearCankuGiftBlocker();
+}
+
+// 目标合法性规则：按技能顶层标签 bts_untargetable 统一处理目标封锁（A18 原生优先）。
+// 不覆写引擎方法：mod.targetEnabled 覆盖卡牌默认过滤/AI 估值；onChooseToUse 与
+// useCard/target 事件的 Before 触发覆盖自定义 filterTarget 与直接 useCard 路径。
+function guardTargetFilter(event) {
+    const api = lib.bts.api;
+    if (
+        !event ||
+        !api?.targetable ||
+        typeof event.filterTarget !== 'function' ||
+        event.filterTarget.__btsTargetGuarded
+    )
+        return;
+    const original = event.filterTarget;
+    const guarded = function (card, player, target) {
+        return api.targetable(player, target) && original.apply(this, arguments);
+    };
+    guarded.__btsTargetGuarded = true;
+    event.filterTarget = guarded;
+}
+
+function hasUntargetableOpponent(player) {
+    const api = lib.bts.api;
+    if (!api?.untargetable) return false;
+    return (game.players || []).some(
+        (target) => target !== player && api.untargetable(target),
+    );
+}
+
+export const bts_gamerule_target = {
+    global: true,
+    charlotte: true,
+    silent: true,
+    popup: false,
+    priority: Infinity,
+    mod: {
+        targetEnabled(card, player, target) {
+            if (
+                player !== target &&
+                lib.bts.api?.untargetable?.(target)
+            )
+                return false;
+        },
+    },
+    onChooseToUse(event) {
+        guardTargetFilter(event);
+    },
+    trigger: {
+        global: [
+            'useCardBefore',
+            'chooseTargetBefore',
+            'chooseCardTargetBefore',
+            'chooseButtonTargetBefore',
+        ],
+    },
+    filter(event, player, triggername) {
+        if (event.player !== player) return false;
+        if (triggername === 'useCardBefore')
+            return (
+                Array.isArray(event.targets) &&
+                event.targets.some(
+                    (target) =>
+                        target !== event.player &&
+                        lib.bts.api?.untargetable?.(target),
+                )
+            );
+        return hasUntargetableOpponent(player);
+    },
+    async content(event, trigger, player) {
+        if (event.triggername === 'useCardBefore') {
+            trigger.targets = trigger.targets.filter(
+                (target) =>
+                    target === trigger.player ||
+                    !lib.bts.api.untargetable(target),
+            );
+            // 全部目标均不可指定：视为未发生这次使用（同引擎步骤首步 err 分支的 finish）。
+            if (!trigger.targets.length) trigger.finish();
+            return;
+        }
+        guardTargetFilter(trigger);
+    },
+};
+
+// 伤害结算：damageBegin1（_critical 归一化/星启终结技+1/元素相克）＋ damageEnd（怒气/属性/伤害链/忆灵/暴击回怒）。
 export const bts_gamerule_damage = {
     global: true,
     charlotte: true,
@@ -42,10 +141,10 @@ export const bts_gamerule_damage = {
             if (trigger._cancelled) return;
             // 暴击（_critical）由各技能 markDamage 自标（刃·万死/万敌·血仇/Archer·螺旋等），
             // 本处不做归一化（源 IsSpecial/AddNew L266 以 reason 含 "_critical" 识别；定夺 G-06）。
-            // 星启必杀+1（源 ConfirmDamage L1100：God(player) 且 reason 含 "max_"，
-            // 无 _common 排除）；无名杀以 isBishaReason 判定（勿用 includes('st_')）。
-            if (lib.bts.api.god(player) && lib.bts.api.isBishaReason(trigger.reason)) {
-                game.log(player, '因星启，此必杀技伤害+1');
+            // 星启终结技+1（源 ConfirmDamage L1100：God(player) 且 reason 含 "max_"，
+            // 无 _common 排除）；无名杀以 isUltimateReason 判定（勿用 includes('st_')）。
+            if (lib.bts.api.god(player) && lib.bts.api.isUltimateReason(trigger.reason)) {
+                game.log(player, '因星启，此终结技伤害+1');
                 trigger.num += 1;
             }
             // 元素相克：伤害属性与目标附加属性不同 → 伤害+1、移除目标旧属性（源 L1103-1110）。
@@ -79,7 +178,7 @@ export const bts_gamerule_damage = {
             if (nature && !trigger.reason?.includes('_bts_reason_nature'))
                 await lib.bts.api.addNature(player, nature);
             if (trigger.source) {
-                trigger.source.addMark(
+                lib.bts.api.addMark(trigger.source, 
                     `${MARKS.DAMAGE_LINK_PREFIX}${player.playerid}`,
                     trigger.num,
                     false,
@@ -123,7 +222,7 @@ export const bts_gamerule_recover = {
             }
             if (trigger.source)
                 // 源 HpRecover L1357-1358：标记加在「被治疗者」身上、键=治疗者（RecoverLink<治疗者>）。
-                player.addMark(
+                lib.bts.api.addMark(player, 
                     `${MARKS.RECOVER_LINK_PREFIX}${trigger.source.playerid}`,
                     trigger.num,
                     false,
@@ -147,13 +246,22 @@ export const bts_gamerule_phase = {
     charlotte: true,
     silent: true,
     popup: false,
-    trigger: { global: ['phaseUseBegin', 'phaseBeforeStart', 'phaseAfter'] },
+    // dieAfter 在死亡内容标 dead 后派发，引擎 filterTrigger 默认拦截已死亡玩家的触发，须 forceDie（见 baie/moze 同例）。
+    forceDie: true,
+    trigger: { global: ['phaseUseBegin', 'phaseBeforeStart', 'phaseAfter', 'dieAfter'] },
     filter(event, player) {
         // 仅清理「当前阶段归属者」自己的后缀标记（阶段事件 event.player 为回合归属者）；
         // 修复前无过滤会把全场所有人的同后缀标记一并清掉，语义错误。
         return event.player === player;
     },
     async content(event, trigger, player) {
+        if (event.triggername === 'dieAfter') {
+            // 残酷·赠牌计时：目标死亡后不再计入存活目标，清掉其计时标记并解除赠牌封锁（A19）。
+            const marks = player.countMark('bts_mk_canku-start');
+            if (marks > 0) lib.bts.api.removeMark(player, 'bts_mk_canku-start', marks);
+            clearCankuGiftBlocker();
+            return;
+        }
         // 触发点名存于 event.triggername（phase 事件本体没有该字段，误用会让后缀标记永不清理）。
         // 三个点名即 engine phase 内容段的真实 fire 名：content.js L4154/L4319 直发
         // phaseBeforeStart/phaseAfter；phaseUseBegin 为逐阶段 Begin。
@@ -163,6 +271,7 @@ export const bts_gamerule_phase = {
             phaseAfter: '-clear',
         }[event.triggername];
         if (suffix) clearSuffixMarks(player, suffix);
+        if (event.triggername === 'phaseBeforeStart') clearStartBlockers(player);
     },
 };
 
@@ -259,17 +368,17 @@ export const glossary = [
     {
         id: 'bts_glossary_nuqi_faq',
         name: '怒气',
-        info: `释放${get.poptip('bts_glossary_bisha_faq')}与部分主动技能的资源。受到伤害后回复等量${get.poptip('bts_glossary_nuqi_faq')}（受${get.poptip('bts_glossary_bless_fatal_faq')}伤害时不回复）；${get.poptip('bts_glossary_bless_critical_faq')}伤害来源回复1点${get.poptip('bts_glossary_nuqi_faq')}；部分技能效果也会回复或消耗${get.poptip('bts_glossary_nuqi_faq')}。`,
+        info: `释放${get.poptip('bts_glossary_ultimate_faq')}与部分主动技能的资源。受到伤害后回复等量${get.poptip('bts_glossary_nuqi_faq')}（受${get.poptip('bts_glossary_bless_fatal_faq')}伤害时不回复）；${get.poptip('bts_glossary_bless_critical_faq')}伤害来源回复1点${get.poptip('bts_glossary_nuqi_faq')}；部分技能效果也会回复或消耗${get.poptip('bts_glossary_nuqi_faq')}。`,
     },
     {
-        id: 'bts_glossary_bisha_faq',
-        name: '必杀技',
-        info: `角色的强力技能，消耗${get.poptip('bts_glossary_nuqi_faq')}或其他资源发动，无次数限制，仅受${get.poptip('bts_glossary_nuqi_faq')}门槛与${get.poptip('bts_glossary_nuqi_faq')}资源制约。处于${get.poptip('bts_glossary_xingqi_faq')}状态时，你发动必杀技造成的伤害+1。`,
+        id: 'bts_glossary_ultimate_faq',
+        name: '终结技',
+        info: `角色的强力技能，消耗${get.poptip('bts_glossary_nuqi_faq')}或其他资源发动，无次数限制，仅受${get.poptip('bts_glossary_nuqi_faq')}门槛与${get.poptip('bts_glossary_nuqi_faq')}资源制约。处于${get.poptip('bts_glossary_xingqi_faq')}状态时，你发动终结技造成的伤害+1。`,
     },
     {
         id: 'bts_glossary_xingqi_faq',
         name: '星启',
-        info: `角色的特殊状态，来源为${get.poptip('bts_glossary_bless_god_faq')}层数或主公星启。处于星启状态时：你发动${get.poptip('bts_glossary_bisha_faq')}造成的伤害+1；技能描述中标注「若你为星启」的效果生效。`,
+        info: `角色的特殊状态，来源为${get.poptip('bts_glossary_bless_god_faq')}层数或主公星启。处于星启状态时：你发动${get.poptip('bts_glossary_ultimate_faq')}造成的伤害+1；技能描述中标注「若你为星启」的效果生效。`,
     },
     {
         id: 'bts_glossary_hudun_faq',
@@ -309,7 +418,7 @@ export const glossary = [
     {
         id: 'bts_glossary_bless_god_faq',
         name: '星启祝福',
-        info: `你视为处于${get.poptip('bts_glossary_xingqi_faq')}状态：你发动${get.poptip('bts_glossary_bisha_faq')}造成的伤害+1；技能描述中标注「若你为星启」的效果生效。你的结束阶段开始时，此${get.poptip('bts_glossary_bless_faq')}减少1层。`,
+        info: `你视为处于${get.poptip('bts_glossary_xingqi_faq')}状态：你发动${get.poptip('bts_glossary_ultimate_faq')}造成的伤害+1；技能描述中标注「若你为星启」的效果生效。你的结束阶段开始时，此${get.poptip('bts_glossary_bless_faq')}减少1层。`,
     },
     {
         id: 'bts_glossary_bless_yingzi_faq',
@@ -324,7 +433,7 @@ export const glossary = [
     {
         id: 'bts_glossary_bless_zengfu_faq',
         name: '增幅祝福',
-        info: `你发动${get.poptip('bts_glossary_bisha_faq')}造成的伤害+1；发动${get.poptip('bts_glossary_bisha_faq')}结算完毕后，若拥有至少2层，摸（层数-1）张牌。你的结束阶段开始时，此${get.poptip('bts_glossary_bless_faq')}减少1层。`,
+        info: `你发动${get.poptip('bts_glossary_ultimate_faq')}造成的伤害+1；发动${get.poptip('bts_glossary_ultimate_faq')}结算完毕后，若拥有至少2层，摸（层数-1）张牌。你的结束阶段开始时，此${get.poptip('bts_glossary_bless_faq')}减少1层。`,
     },
     {
         id: 'bts_glossary_bless_cifu_faq',
@@ -387,9 +496,29 @@ export const glossary = [
         info: `异常状态：由技能效果赋予；额定摸牌数-1，摸牌阶段开始时受到1点无来源伤害；引爆时每层造成1点无来源伤害（回复体力会移除异常）。`,
     },
     {
+        id: 'bts_glossary_dmg_normal_faq',
+        name: '通常伤害',
+        info: `未附带暴击、致命、${get.poptip('bts_glossary_guantong_faq')}性质的伤害。技能描述写「通常伤害」时，该伤害不会被${get.poptip('bts_glossary_bless_critical_faq')}、${get.poptip('bts_glossary_bless_fatal_faq')}、${get.poptip('bts_glossary_bless_through_faq')}改变性质，也不计入${get.poptip('bts_glossary_dmg_special_faq')}。`,
+    },
+    {
+        id: 'bts_glossary_dmg_critical_faq',
+        name: '暴击伤害',
+        info: `伤害类型之一：造成该伤害的角色回复1点${get.poptip('bts_glossary_nuqi_faq')}。由${get.poptip('bts_glossary_bless_critical_faq')}或技能指定。`,
+    },
+    {
+        id: 'bts_glossary_dmg_fatal_faq',
+        name: '致命伤害',
+        info: `伤害类型之一：受到该伤害的角色不因此回复${get.poptip('bts_glossary_nuqi_faq')}。由${get.poptip('bts_glossary_bless_fatal_faq')}或技能指定。`,
+    },
+    {
+        id: 'bts_glossary_dmg_special_faq',
+        name: '特殊伤害',
+        info: `${get.poptip('bts_glossary_dmg_critical_faq')}、${get.poptip('bts_glossary_dmg_fatal_faq')}、${get.poptip('bts_glossary_guantong_faq')}伤害的统称；同一伤害可同时具备多种性质。`,
+    },
+    {
         id: 'bts_glossary_guantong_faq',
         name: '贯通',
-        info: `特殊的伤害类型，可无视${get.poptip('bts_glossary_hudun_faq')}。`,
+        info: `伤害类型之一：可无视${get.poptip('bts_glossary_hudun_faq')}；持${get.poptip('bts_glossary_bless_through_faq')}者无视其他角色的防具。`,
     },
     {
         id: 'bts_glossary_nature_frost_faq',

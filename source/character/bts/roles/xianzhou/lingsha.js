@@ -1,5 +1,5 @@
 // 灵砂（源 animal.lua L6998-7094）—— 醇醉、浮元与火属性追击。
-// 技能：燎霞（必杀技·醇醉异常+星启弃牌）、氛氲（得失技能后治疗受伤角色）、飞彩（受伤弃杀获浮元）、
+// 技能：燎霞（终结技·醇醉异常+星启弃牌）、氛氲（得失技能后治疗受伤角色）、飞彩（受伤弃杀获浮元）、
 //       浮元（必杀后/结束阶段视为用杀，防伤弃牌+炎+治疗，3次后失去）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xianzhou';
@@ -17,11 +17,11 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·燎霞（源 st_liaoxia = SkillCard + ZeroCardViewAsSkill，L6999-7026）──
+    // ── 终结技·燎霞（源 st_liaoxia = SkillCard + ZeroCardViewAsSkill，L6999-7026）──
     // 出牌阶段，失5怒气，令至少一名其他角色各附加2层醇醉异常；若你为星启，弃置这些角色各一张手牌。
     bts_sk_liaoxia: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L7024）：怒气≥5
@@ -164,11 +164,11 @@ export const skill = {
     },
 
     // ── 触发技·浮元（源 st_fuyuan = TriggerSkill CardFinished/EventPhaseStart，L7059-7092）──
-    // 发动必杀技后或结束阶段开始时，可视为对攻击范围内一名其他角色使用【杀】；
+    // 发动终结技后或结束阶段开始时，可视为对攻击范围内一名其他角色使用【杀】；
     // 此【杀】造成伤害时防止伤害、弃牌+炎+治疗（见 resolver damageBegin1 浮元链）；
     // 累计发动3次后失去此技能。
     bts_sk_fuyuan: {
-        // 源 st_fuyuan = TriggerSkill CardFinished/EventPhaseStart（L7059-7092），非必杀技——不标 bts_bisha
+        // 源 st_fuyuan = TriggerSkill CardFinished/EventPhaseStart（L7059-7092），非终结技——不标 bts_ultimate
         charlotte: true,
         // damageBegin1（源 DamageCaused L1153-1175，自 resolver 迁入）：浮元【杀】造成伤害时结算浮元链。
         trigger: {
@@ -180,12 +180,12 @@ export const skill = {
                 return (
                     event.card?.storage?.bts_sk_fuyuan && event.num > 0
                 );
-            // 源 L7064-7071：使用必杀技（max_ 技能牌）或结束阶段开始。
-            // 无名杀以 bts_bisha 标签判定（勿用子串匹配如 includes('st_')）。
+            // 源 L7064-7071：使用终结技（max_ 技能牌）或结束阶段开始。
+            // 无名杀以 bts_ultimate 标签判定（勿用子串匹配如 includes('st_')）。
             // 另需存在可用【杀】命中的其他角色（cost 的 filterTarget 同款判据），否则无目标可选。
             if (
                 triggername !== 'phaseJieshuBegin' &&
-                lib.skill[event.skill]?.bts_bisha !== true
+                lib.skill[event.skill]?.bts_ultimate !== true
             )
                 return false;
             return game.hasPlayer(
@@ -283,10 +283,10 @@ export const skill = {
                 'bts_sk_fuyuan',
             );
             // 源 L7084：gainMark("@fuyuan") —— 计数
-            player.addMark('bts_mk_fuyuan', 1);
+            lib.bts.api.addMark(player, 'bts_mk_fuyuan', 1);
             // 源 L7085-7087：累计>2 次后移除浮元
             if (player.countMark('bts_mk_fuyuan') > 2) {
-                player.removeMark('bts_mk_fuyuan', player.countMark('bts_mk_fuyuan'));
+                lib.bts.api.removeMark(player, 'bts_mk_fuyuan', player.countMark('bts_mk_fuyuan'));
                 // 走 removeSkills 包装以触发 changeSkills 事件（氛氲 bts_sk_fenyun 依赖此时机）
                 await player.removeSkills(['bts_sk_fuyuan']);
             }
@@ -303,15 +303,16 @@ export const marks = {
 
 export const translate = {
     bts_ch_lingsha: '灵砂',
-    bts_sk_liaoxia: '燎霞',
-    bts_sk_liaoxia_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并令至少一名其他角色各附加2层${get.poptip('bts_glossary_abnormal_chunzui_faq')}；`
+    bts_sk_liaoxia: '幔亭缭霞',
+    bts_sk_liaoxia_ab: '燎霞',
+    bts_sk_liaoxia_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并令至少一名其他角色各附加2层${get.poptip('bts_glossary_abnormal_chunzui_faq')}；`
         + `若你为${get.poptip('bts_glossary_xingqi_faq')}，弃置这些角色各一张手牌。`,
     bts_sk_fenyun: '氛氲',
     bts_sk_fenyun_info: '当你获得或失去技能后，你可以令一名受伤角色回复1点体力。',
     bts_sk_feicai: '飞彩',
     bts_sk_feicai_info: `受到伤害后，你可以弃置一张【杀】，获得${get.poptip('bts_glossary_fuyuan_faq')}。`,
     bts_sk_fuyuan: '浮元',
-    bts_sk_fuyuan_info: `发动${get.poptip('bts_glossary_bisha_faq')}后或结束阶段开始时，你可以视为对攻击范围内一名其他角色使用【杀】：此【杀】造成伤害时防止伤害，令其弃置等同于伤害值的手牌并附加${get.poptip('bts_glossary_nature_flame_faq')}，`
+    bts_sk_fuyuan_info: `发动${get.poptip('bts_glossary_ultimate_faq')}后或结束阶段开始时，你可以视为对攻击范围内一名其他角色使用【杀】：此【杀】造成伤害时防止伤害，令其弃置等同于伤害值的手牌并附加${get.poptip('bts_glossary_nature_flame_faq')}，`
         + `令因你而回复过体力的角色中体力值最少的角色回复1点体力；累计发动3次后失去此技能。`,
 
     '$bts_sk_liaoxia1': "金鳞燃犀，洞若观火",
@@ -329,11 +330,11 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_liaoxia_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+2${get.poptip('bts_glossary_abnormal_chunzui_faq')}，`
+    bts_sk_liaoxia_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+2${get.poptip('bts_glossary_abnormal_chunzui_faq')}，`
         + `${get.poptip('bts_glossary_xingqi_faq')}各-1手牌`,
     bts_sk_fenyun_info: '获得或失去技能后，可令1名受伤角色+1体力',
     bts_sk_feicai_info: `受伤后可-1杀+1${get.poptip('bts_glossary_fuyuan_faq')}`,
-    bts_sk_fuyuan_info: `${get.poptip('bts_glossary_bisha_faq')}后或结束阶段可用${get.poptip('bts_glossary_fuyuan_faq')}杀：防伤、-N牌+炎、+最低关联者体力；3次后失去`,
+    bts_sk_fuyuan_info: `${get.poptip('bts_glossary_ultimate_faq')}后或结束阶段可用${get.poptip('bts_glossary_fuyuan_faq')}杀：防伤、-N牌+炎、+最低关联者体力；3次后失去`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

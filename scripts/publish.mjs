@@ -7,11 +7,11 @@
  * 已安装并登录 GitHub CLI（gh auth login）。
  *
  * 只处理「zips 分支 + v{版本} 分支 + Release」，不运行构建、不触碰 main：
- *   1. 校验 version.json 与 ../_others/ 中代码包的 size/md5 一致
+ *   1. 校验 version.json 与 _others/build/update/{版本}/ 中在线更新数据包的 size/md5 一致
  *   2. 把代码包提交到 zips 分支 release/code/ 并推送（GitHub 必需，Gitee 尽力）
  *   3. 推送 v{版本} 分支（基于当前 HEAD、移除 version.json）
- *   4. 打 v{版本} 标签并推送；调 zip 脚本生成完整安装包（含 image/、audio/，仅上传 Release）
- *   5. 用 gh 创建 GitHub Release，附加「代码包 + 完整安装包」两个资产
+ *   4. 打 v{版本} 标签并推送；调 zip 脚本生成扩展导入包 {版本}崩铁杀.zip（仅上传 Release）
+ *   5. 用 gh 创建 GitHub Release，只附加注册表标记可发布的产物：在线更新数据包、扩展导入包、components.json 与组件 zip
  *
  * 用法:
  *   node scripts/publish.mjs              正式发布
@@ -24,6 +24,7 @@ import {
     existsSync,
     statSync,
     readFileSync,
+    readdirSync,
     copyFileSync,
     mkdirSync,
     writeFileSync,
@@ -50,15 +51,23 @@ import {
     getCurrentReleaseVersion,
 } from './lib/release.mjs';
 import { zipProject } from './zip.mjs';
+import {
+    artifactFileName,
+    getDefaultBuildBase,
+    isIntermediateArtifactName,
+    listArtifactPlan,
+    resolveBuildLayout,
+} from './lib/artifacts.mjs';
+import { assertComponentsManifestConsistency } from './lib/components-check.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 const SELF_PATH = fileURLToPath(import.meta.url);
 
-const OUT_DIR = resolve(ROOT, '..', '_others');
+const BUILD_BASE = getDefaultBuildBase();
 const ZIP_BRANCH = 'zips';
-const WORKTREE = resolve(ROOT, '..', '.zips-worktree');
-const VERSION_WORKTREE = resolve(ROOT, '..', '.version-worktree');
+const WORKTREE = resolve(BUILD_BASE, 'intermediate', '.zips-worktree');
+const VERSION_WORKTREE = resolve(BUILD_BASE, 'intermediate', '.version-worktree');
 const REPO = 'yooruh/BTS_for_noname';
 const GITHUB_PUSH = 'https://github.com/yooruh/BTS_for_noname.git';
 const GITEE_PUSH = 'https://gitee.com/yooruh/BTS_for_noname.git';
@@ -180,7 +189,7 @@ function md5Hex(buf) {
     return createHash('md5').update(buf).digest('hex');
 }
 
-/** 读取 version.json 与 _others 中的代码包并交叉校验 size/md5 */
+/** 读取 version.json 与构建产物目录中的在线更新数据包并交叉校验 size/md5 */
 function resolveTarget() {
     let vj;
     try {
@@ -204,11 +213,20 @@ function resolveTarget() {
             `version.json 的 zip.branch 为 ${branch}，本脚本固定发布到 ${ZIP_BRANCH} 分支`,
         );
     }
-
-    const absPath = resolve(OUT_DIR, filename);
+    const layout = resolveBuildLayout({ outBase: BUILD_BASE, version });
+    const expectedName = artifactFileName('update-data-zip', { version });
+    if (filename !== expectedName) {
+        throw new Error(
+            `version.json 的代码包名（${filename}）与产物注册表（${expectedName}）不一致\n请重新运行 npm run build`,
+        );
+    }
+    if (isIntermediateArtifactName(filename)) {
+        throw new Error(`Release 资产不得使用中间产物：${filename}`);
+    }
+    const absPath = join(layout.updateDir, filename);
     if (!existsSync(absPath)) {
         throw new Error(
-            `未找到代码包: ${filename}\n请先运行 npm run build 重新生成`,
+            `未找到在线更新数据包: ${absPath}\n请先运行 npm run build 重新生成`,
         );
     }
     const realSize = statSync(absPath).size;
@@ -235,7 +253,7 @@ function resolveTarget() {
         /* manifest 校验失败忽略，不影响发布 */
     }
 
-    return { version, filename, absPath, size: realSize, md5: realMd5, tag };
+    return { version, filename, absPath, size: realSize, md5: realMd5, tag, layout };
 }
 
 /** 把 {{poptip:a|b}} 与轻量 HTML 转为纯文本（用于 Release notes） */
@@ -618,36 +636,102 @@ function ensureTag(dryRun, target, sha) {
 }
 
 /**
- * 调用 zip 打包脚本生成完整安装包（含 image/、audio/）到 ../_others/。
- * 完整安装包只上传 GitHub Release，不进入 zips 分支。
- * @returns {string} 完整安装包绝对路径（dry-run 不写入文件，仅用于预览展示）
+ * 调用 zip 打包脚本生成扩展导入包 `{版本}崩铁杀.zip` 到 `_others/build/player/{版本}/`。
+ * 扩展导入包只上传 GitHub Release，不进入 zips 分支；只用于不自带本扩展的无名杀版本。
+ * @returns {string} 扩展导入包绝对路径（dry-run 不写入文件，仅用于预览展示）
  */
 function ensureReleaseZip(dryRun, target) {
-    const filename = `${target.version}崩铁杀.zip`;
-    const outputPath = resolve(OUT_DIR, filename);
+    const filename = artifactFileName('extension-import-zip', { version: target.version });
+    const outputPath = join(target.layout.playerDir, filename);
     if (dryRun) {
         log.info(
-            `[DRY-RUN] 调用 zip 脚本生成完整安装包 ${filename}（预览模式不写入）`,
+            `[DRY-RUN] 调用 zip 脚本生成扩展导入包 ${filename}（输出 ${outputPath}，预览模式不写入）`,
         );
         return outputPath;
     }
     const result = zipProject({
         codeOnly: false,
         explicitVersion: target.version,
+        outputDirectory: target.layout.base,
         silent: true,
     });
+    if (result.outputPath !== outputPath) {
+        throw new Error(`扩展导入包输出路径异常：${result.outputPath}（期望 ${outputPath}）`);
+    }
+    if (isIntermediateArtifactName(result.file)) {
+        throw new Error(`Release 资产不得使用中间产物：${result.file}`);
+    }
     log.ok(
-        `已生成完整安装包 ${result.file}（${(result.zipSize / 1024 / 1024).toFixed(2)} MB）`,
+        `已生成扩展导入包 ${result.file}（${(result.zipSize / 1024 / 1024).toFixed(2)} MB，仅上传 GitHub Release）`,
     );
     return result.outputPath;
 }
 
-/** 用 gh 创建 GitHub Release（标签 v{版本}-code-zip）并附加代码包 + 完整安装包资产 */
-function ensureRelease(dryRun, target, notes, fullZipPath = null) {
+/**
+ * 收集可选内容组件资产（components.json + 组件包）。
+ * 清单与磁盘归档、归档内嵌 manifest 必须一致；目录内出现未引用或中间产物直接报错。
+ */
+function collectOptionalComponentAssets(version, layout) {
+    const dir = layout.updateDir;
+    if (!existsSync(dir)) {
+        throw new Error(
+            `缺少机器资产目录：${dir}\n请先执行 node scripts/pack.mjs components 生成 components.json 与组件包。`,
+        );
+    }
+    const manifest = join(dir, artifactFileName('components-manifest', { version }));
+    if (!existsSync(manifest)) {
+        throw new Error(
+            `缺少可选内容清单：${manifest}\n请先执行 node scripts/pack.mjs components 生成。`,
+        );
+    }
+    const check = assertComponentsManifestConsistency({ dir, version });
+    const meta = check.meta;
+    const allowedNames = new Set([
+        artifactFileName('components-manifest', { version }),
+        artifactFileName('update-data-zip', { version }),
+    ]);
+    for (const c of meta.components) allowedNames.add(c.archive);
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isFile() || entry.name.startsWith('.')) continue;
+        if (isIntermediateArtifactName(entry.name)) {
+            throw new Error(`机器资产目录混入中间产物：${entry.name}`);
+        }
+        if (!allowedNames.has(entry.name)) {
+            throw new Error(`机器资产目录出现多余文件：${entry.name}`);
+        }
+    }
+    const assets = [manifest];
+    for (const c of [...meta.components].sort((a, b) => String(a.archive).localeCompare(String(b.archive)))) {
+        assets.push(join(dir, c.archive));
+    }
+    return { assets, meta, metaInfo: check };
+}
+
+/** 输出分类产物计划（player / machine / intermediate），标明 Release 白名单。 */
+function printArtifactPlan(version, componentIds) {
+    const rows = listArtifactPlan(version, { componentIds });
+    const labels = { player: '玩家可见产物', machine: '机器消费资产', intermediate: '内部中间产物' };
+    log.info(`产物计划（版本 ${version}）`);
+    for (const category of ['player', 'machine', 'intermediate']) {
+        console.log(`  [${labels[category]} / ${category}]`);
+        for (const row of rows.filter((r) => r.category === category)) {
+            console.log(
+                `    ${row.fileName}${row.releaseUpload ? '  ← Release 白名单' : '  （不上传 Release）'}`,
+            );
+        }
+    }
+}
+
+/** 用 gh 创建 GitHub Release（标签 v{版本}-code-zip）并附加代码包 + 扩展导入包 + 可选内容组件资产 */
+function ensureRelease(dryRun, target, notes, fullZipPath = null, componentAssets = []) {
     const tag = releaseTag(target.version);
     if (dryRun) {
+        const extra = [
+            fullZipPath ? ` <${fullZipPath}>` : '',
+            ...componentAssets.map((p) => ` <${p}>`),
+        ].join('');
         log.info(
-            `[DRY-RUN] Release: gh release create ${tag} <${target.absPath}>${fullZipPath ? ` <${fullZipPath}>` : ''} --repo ${REPO}`,
+            `[DRY-RUN] Release: gh release create ${tag} <${target.absPath}>${extra} --repo ${REPO}`,
         );
         return;
     }
@@ -657,7 +741,8 @@ function ensureRelease(dryRun, target, notes, fullZipPath = null) {
     writeFileSync(notesPath, notes, 'utf-8');
     const absPath = target.absPath.replace(/\\/g, '/'); // gh 在 Windows 上对反斜杠路径更友好
     const fullPath = fullZipPath ? fullZipPath.replace(/\\/g, '/') : null;
-    const assets = fullPath ? [absPath, fullPath] : [absPath];
+    const componentPaths = (componentAssets || []).map((p) => p.replace(/\\/g, '/'));
+    const assets = [absPath, ...(fullPath ? [fullPath] : []), ...componentPaths];
     try {
         const res = run(
             'gh',
@@ -677,7 +762,8 @@ function ensureRelease(dryRun, target, notes, fullZipPath = null) {
         );
         if (res.status === 0) {
             log.ok(
-                `已创建 GitHub Release ${tag} 并附加代码包${fullPath ? '与完整安装包' : ''}资产`,
+                `已创建 GitHub Release ${tag} 并附加代码包${fullPath ? '、扩展导入包' : ''}` +
+                    `${componentPaths.length ? `与 ${componentPaths.length} 个可选内容资产` : ''}`,
             );
             return;
         }
@@ -700,7 +786,8 @@ function ensureRelease(dryRun, target, notes, fullZipPath = null) {
             );
             if (upload.status === 0) {
                 log.ok(
-                    `已更新 Release ${tag} 的资产${fullPath ? '（代码包 + 完整安装包）' : ''}`,
+                    `已更新 Release ${tag} 的资产` +
+                        `（代码包${fullPath ? ' + 扩展导入包' : ''}${componentPaths.length ? ` + ${componentPaths.length} 个可选内容资产` : ''}）`,
                 );
             } else {
                 throw new Error(
@@ -737,7 +824,7 @@ function printSummary(target, { changed, sha }) {
         `  Release:   https://github.com/${REPO}/releases/tag/${target.tag}`,
     );
     console.log(
-        `  完整安装包: ${target.version}崩铁杀.zip（仅上传 GitHub Release，不进 zips 分支）`,
+        `  扩展导入包: ${target.version}崩铁杀.zip（仅用于不自带本扩展的无名杀版本，仅上传 GitHub Release，不进 zips 分支）`,
     );
     console.log('');
     console.log(
@@ -779,8 +866,15 @@ function main() {
         // 推送 v{版本} 分支（基于当前 HEAD，移除 version.json）
         pushVersionBranch(target.version, { dryRun, force });
 
-        // 调用 zip 脚本生成完整安装包（仅上传 Release，不进 zips 分支）
+        // 调用 zip 脚本生成扩展导入包（仅上传 Release，不进 zips 分支）
         const fullZipPath = ensureReleaseZip(dryRun, target);
+        const componentInfo = collectOptionalComponentAssets(target.version, target.layout);
+        const componentAssets = componentInfo.assets;
+        const componentIds = (componentInfo.meta.components || []).map((c) => c.id).filter(Boolean);
+        if (componentAssets.length) {
+            log.info(`可选内容资产: ${componentAssets.length} 个（components.json + 组件包）`);
+        }
+        printArtifactPlan(target.version, componentIds);
 
         if (dryRun) {
             log.info(
@@ -791,6 +885,7 @@ function main() {
                 target,
                 buildReleaseNotes(target.version),
                 fullZipPath,
+                componentAssets,
             );
             console.log('\n\x1b[33m（预览模式，未执行任何写操作）\x1b[0m');
             printSummary(target, { changed, sha });
@@ -804,6 +899,7 @@ function main() {
                 target,
                 buildReleaseNotes(target.version),
                 fullZipPath,
+                componentAssets,
             );
         }
         printSummary(target, { changed, sha });

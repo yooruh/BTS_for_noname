@@ -89,7 +89,7 @@ export const buffSkills = {
         markKind: 'bless',
         glossaryId: 'bts_glossary_bless_busi_faq',
         // 触发仅 dying（防死）。归零→濒死不在此监听：层数归零时本技能已被 content.js 生命周期
-        // removeSkill 卸载（收不到自身 bts_mark_remove），改在 utils.js removeBless 的 busi 钩子统一
+        // removeSkill 卸载（收不到自身 removeMark），改在 utils.js removeBless 的 busi 钩子统一
         // 结算（源 MarkChanged L570-571，覆盖衰减/倏忽等全部移除路径）。
         trigger: { player: 'dying' },
         forced: true,
@@ -160,7 +160,7 @@ export const buffSkills = {
             if (player.hp <= 1)
                 // 须补 isAlive()：源 L1707 遍历 room:getAlivePlayers()，game.filterPlayer 含阵亡角色。
                 n += game.filterPlayer(
-                    (p) => p.hasSkill('bts_sk_shengji') && p.isAlive(),
+                    (p) => p.isAlive() && lib.bts.api.hasSkillTag(p, 'bts_zhiyu_bonus'),
                 ).length;
             game.log(
                 player,
@@ -179,17 +179,17 @@ export const buffSkills = {
         silent: true,
         filter(event, player, triggername) {
             if (triggername === 'useSkillAfter') {
-                // 源 L1085-1086：使用 SkillCard 且技能名含 "max_"（必杀技）；以 bts_bisha 标签判定（勿子串匹配）。
+                // 源 L1085-1086：使用 SkillCard 且技能名含 "max_"（终结技）；以 bts_ultimate 标签判定（勿子串匹配）。
                 return (
                     event.player === player &&
-                    lib.skill[event.skill]?.bts_bisha === true
+                    lib.skill[event.skill]?.bts_ultimate === true
                 );
             }
-            // 源 L1103：damage.reason 含 "max_"（必杀技含 _common 通常伤害如乖离）；以 isBishaReason 判定。
+            // 源 L1103：damage.reason 含 "max_"（终结技含 _common 通常伤害如乖离）；以 isUltimateReason 判定。
             return (
                 event.source === player &&
                 event.num > 0 &&
-                lib.bts.api.isBishaReason(event.reason)
+                lib.bts.api.isUltimateReason(event.reason)
             );
         },
         async content(event, trigger, player) {
@@ -198,16 +198,16 @@ export const buffSkills = {
                 const num = lib.bts.api.getBless(player, 'zengfu', -1) - 1;
                 game.log(
                     player,
-                    `因【${get.translation('bts_bless_zengfu')}】，发动必杀技后摸${num}张牌`,
+                    `因【${get.translation('bts_bless_zengfu')}】，发动终结技后摸${num}张牌`,
                 );
                 await player.draw(player, num);
                 return;
             }
             game.log(
                 player,
-                `因【${get.translation('bts_bless_zengfu')}】，此必杀技伤害+1`,
+                `因【${get.translation('bts_bless_zengfu')}】，此终结技伤害+1`,
             );
-            trigger.num += 1; // 增幅祝福：必杀技伤害+1
+            trigger.num += 1; // 增幅祝福：终结技伤害+1
         },
     },
     bts_bless_cifu: {
@@ -384,7 +384,7 @@ export const buffSkills = {
             let n = 1;
             if (player.countMark('bts_sk_jingxi') > 0) {
                 n = 2; // 惊喜标记：改为失去2点并移除（源 L1581-1584）
-                player.removeMark('bts_sk_jingxi', player.countMark('bts_sk_jingxi'));
+                lib.bts.api.removeMark(player, 'bts_sk_jingxi', player.countMark('bts_sk_jingxi'));
             }
             game.log(
                 player,
@@ -410,7 +410,7 @@ export const buffSkills = {
             return (
                 event.source === player &&
                 event.num > 0 &&
-                !lib.skill['bts_sk_canmeng']?.util?.canmengActive?.()
+                !lib.bts.api.isGloballySuppressed('buff')
             );
         },
         async content(event, trigger, player) {
@@ -589,7 +589,7 @@ export const translate = {
         + `每层+1${get.poptip('bts_glossary_bless_maxhp_faq')}（${get.poptip('bts_glossary_bless_yuguotianqing_faq')}时翻倍）；`
         + `回合结束自然减少1层`,
     bts_bless_god: '星启祝福',
-    bts_bless_god_info: `来源：${get.poptip('bts_sk_tianque')}、${get.poptip('bts_sk_xingchen')}赋予；视为处于${get.poptip('bts_glossary_xingqi_faq')}状态：发动${get.poptip('bts_glossary_bisha_faq')}造成的伤害+1；`
+    bts_bless_god_info: `来源：${get.poptip('bts_sk_tianque')}、${get.poptip('bts_sk_xingchen')}赋予；视为处于${get.poptip('bts_glossary_xingqi_faq')}状态：发动${get.poptip('bts_glossary_ultimate_faq')}造成的伤害+1；`
         + `回合结束自然减少1层`,
     bts_bless_yingzi: '契约祝福',
     bts_bless_yingzi_info: `来源：${get.poptip('bts_sk_shengju')}、${get.poptip('bts_sk_sibao')}赋予；额定摸牌+1；回合结束自然减少1层`,
@@ -597,7 +597,7 @@ export const translate = {
     bts_bless_zhiyu_info: `来源：${get.poptip('bts_sk_jingyan')}、${get.poptip('bts_sk_xinsheng')}、${get.poptip('bts_sk_jiuhu')}赋予；准备阶段回复1；回合结束自然减少1层`,
     bts_bless_zengfu: '增幅祝福',
     bts_bless_zengfu_info: `来源：${get.poptip('bts_sk_yuewang')}、${get.poptip('bts_glossary_abnormal_luandie_faq')}、${get.poptip('bts_sk_zaixian')}赋予；`
-        + `${get.poptip('bts_glossary_bisha_faq')}伤害+1，用后摸牌；回合结束自然减少1层`,
+        + `${get.poptip('bts_glossary_ultimate_faq')}伤害+1，用后摸牌；回合结束自然减少1层`,
     bts_bless_cifu: '赐福祝福',
     bts_bless_cifu_info: `来源：${get.poptip('bts_sk_qizha')}、${get.poptip('bts_sk_heyun')}赋予；无属性杀→虚数；回合结束自然减少1层`,
     bts_abnormal_freeze: '冻结',

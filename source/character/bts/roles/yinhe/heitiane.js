@@ -13,21 +13,12 @@ export const character = {
 // 机杼 AI 口径（顶层 check 与 cost 内联 ai 共用）：只对敌方追加中毒（中毒=弃牌阶段失去1体力
 // 且手牌上限-1，源 gamerule_ex L1577-1587）；友方不加深（源 L4612-4629）。check 成立即
 //「异常伤害的受伤者为敌方」，追加1层中毒无任何代价 → 满足 ≥90% 门槛。
-export function jizhuWorth(player, target) {
-    return (
-        Boolean(target) &&
-        target !== player &&
-        target.isAlive() &&
-        get.attitude(player, target) < 0
-    );
-}
-
 export const skill = {
-    // ── 必杀技·臂湾（源 st_biwan = SkillCard + ZeroCardViewAsSkill，L4589-4610）──
+    // ── 终结技·臂湾（源 st_biwan = SkillCard + ZeroCardViewAsSkill，L4589-4610）──
     // 出牌阶段，失5怒气并令至少一名其他角色各附加2层揭露异常。
     bts_sk_biwan: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L4608）：怒气≥5
@@ -84,9 +75,9 @@ export const skill = {
         trigger: { global: 'damageEnd' },
         logTarget: 'player',
         // frequent:'check'：check 成立（异常伤害的受伤者为敌方）时引擎自动确认，免去每次手点；
-        // 不成立时照常弹询问。check 与 cost 内联 ai 共用 jizhuWorth。
+        // 不成立时照常弹询问。check 与 cost 内联 ai 共用 lib.bts.aiHelpers.isEnemyTarget。
         check(trigger, player) {
-            return jizhuWorth(player, trigger.player);
+            return lib.bts.aiHelpers.isEnemyTarget(player, trigger.player);
         },
         frequent: 'check',
         filter(event, player) {
@@ -105,7 +96,7 @@ export const skill = {
             // 转发 frequentSkill（引擎只把它挂在 <技能>_cost 事件上）；此处仅在引擎判定命中时转发。
             if (event.frequentSkill) ask.set('frequentSkill', event.skill);
             event.result = await ask
-                .set('ai', () => jizhuWorth(player, trigger.player))
+                .set('ai', () => lib.bts.aiHelpers.isEnemyTarget(player, trigger.player))
                 .forResult();
         },
         async content(event, trigger, player) {
@@ -164,8 +155,9 @@ export const skill = {
 };
 export const translate = {
     bts_ch_heitiane: '黑天鹅',
-    bts_sk_biwan: '臂湾',
-    bts_sk_biwan_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并令至少一名其他角色各附加2层${get.poptip('bts_glossary_abnormal_jielu_faq')}。`,
+    bts_sk_biwan: '沉醉于彼界的臂湾',
+    bts_sk_biwan_ab: '臂湾',
+    bts_sk_biwan_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并令至少一名其他角色各附加2层${get.poptip('bts_glossary_abnormal_jielu_faq')}。`,
     bts_sk_jizhu: '机杼',
     bts_sk_jizhu_info: `当其他角色于其回合内受到异常伤害后，你可以令其附加1层${get.poptip('bts_glossary_zhongdu_faq')}。`,
     bts_sk_shizhui: '失坠',
@@ -181,7 +173,7 @@ export const translate = {
     bts_abnormal_jielu: '揭露',
 };
 export const simpleTranslate = {
-    bts_sk_biwan_info: `${get.poptip('bts_glossary_bisha_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色+2${get.poptip('bts_glossary_abnormal_jielu_faq')}`,
+    bts_sk_biwan_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色+2${get.poptip('bts_glossary_abnormal_jielu_faq')}`,
     bts_sk_jizhu_info: `他人回合内受异常伤害后可令其+1${get.poptip('bts_glossary_zhongdu_faq')}`,
     bts_sk_shizhui_info: `结束阶段可-1杀令全部${get.poptip('bts_glossary_zhongdu_faq')}角色各+1${get.poptip('bts_glossary_zhongdu_faq')}`,
 };
@@ -244,7 +236,7 @@ export const buffSkills = {
             let n = 1;
             if (player.countMark('bts_sk_jingxi') > 0) {
                 n = 2; // 惊喜标记：改为失去2点并移除（源 L1581-1584）
-                player.removeMark('bts_sk_jingxi', player.countMark('bts_sk_jingxi'));
+                lib.bts.api.removeMark(player, 'bts_sk_jingxi', player.countMark('bts_sk_jingxi'));
             }
             game.log(
                 player,

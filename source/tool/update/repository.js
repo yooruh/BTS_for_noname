@@ -210,6 +210,17 @@ class GitAdapter {
         }
         return urls;
     }
+
+    /**
+     * 整包覆盖下载地址：完整安装包只作为 GitHub Release 资产发布（Gitee 无 Release），
+     * 因此不论当前更新源都指向 GitHub；Gitee 源下由 UI 说明下载来源。
+     */
+    getPackageURLs(pkgMeta = {}) {
+        const filename = pkgMeta.filename;
+        const tag = pkgMeta.tag;
+        if (!filename || !tag) return [];
+        return [`https://github.com/${this.owner}/${this.repo}/releases/download/${tag}/${encodeURIComponent(filename)}`];
+    }
 }
 
 export { Environment, Environment as updateEnvironment, TokenManager, GitAdapter };

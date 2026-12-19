@@ -90,4 +90,4 @@ class UpdateLogger {
 
 // 全局单例：整个更新会话共用，出错时统一写入日志文件
 const logger = new UpdateLogger();
-export { logger as updateLogger, UpdateLogger };
+export { logger as updateLogger };

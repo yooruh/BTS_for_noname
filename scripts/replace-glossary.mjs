@@ -20,8 +20,9 @@
  *    最短 id 并提示（远征 base/friend 等）；
  *  - 幂等：替换结果为 `get.poptip` 调用/`⟨id⟩` 标记，重跑不再命中。
  *
- * 用法：node scripts/replace-glossary.mjs [--dry-run]
+ * 用法：node scripts/replace-glossary.mjs [--dry-run] [--only <正则>]
  *   --dry-run：只打印将替换的明细（文件|区域|词→id|上下文）与统计，不写盘。
+ *   --only：只处理 id 命中该正则的词（例：`--only "^bts_glossary_dmg_"`），用于新增词条单独挂载。
  */
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -37,10 +38,14 @@ const GLOBAL_FILES = [
     { label: 'rules/globalMarks.js', path: join(ROOT, 'source', 'rules', 'globalMarks.js') },
 ];
 const dryRun = process.argv.includes('--dry-run');
+// --only <正则>：只替换 id 命中该正则的词（如 `^bts_glossary_dmg_` 仅挂伤害类型），其余词条/技能/角色名不动
+const onlyIdx = process.argv.indexOf('--only');
+const ONLY_RE = onlyIdx >= 0 ? new RegExp(process.argv[onlyIdx + 1]) : null;
+const allowId = (id) => !ONLY_RE || ONLY_RE.test(id);
 
 // ── 静态词条表（词条 id → 匹配词；长词优先自动排序）────────────────────────
 const REPLACEMENTS = [
-    ['bts_glossary_bisha_faq', ['必杀技', '必杀']],
+    ['bts_glossary_ultimate_faq', ['终结技', '终结']],
     ['bts_glossary_bless_dark_faq', ['暗之祝福']],
     ['bts_glossary_bless_cifu_faq', ['赐福祝福', '赐福']],
     ['bts_glossary_bless_huqi_faq', ['狐祈祝福', '狐祈']],
@@ -50,6 +55,12 @@ const REPLACEMENTS = [
     ['bts_glossary_bless_fatal_faq', ['致命祝福', '致命']],
     ['bts_glossary_bless_through_faq', ['贯通祝福']],
     ['bts_glossary_bless_critical_faq', ['暴击祝福', '暴击']],
+    // 伤害类型（V2.6 源 term 补齐）：比「暴击/致命」等短词长，排序后优先命中
+    ['bts_glossary_dmg_normal_faq', ['通常伤害']],
+    ['bts_glossary_dmg_critical_faq', ['暴击伤害']],
+    ['bts_glossary_dmg_fatal_faq', ['致命伤害']],
+    ['bts_glossary_dmg_special_faq', ['特殊伤害']],
+    ['bts_glossary_guantong_faq', ['贯通伤害']],
     ['bts_glossary_bless_busi_faq', ['不死祝福', '不死']],
     ['bts_glossary_bless_maxhp_faq', ['体力上限祝福', '体力上限']],
     ['bts_glossary_bless_god_faq', ['星启祝福']],
@@ -137,6 +148,7 @@ const REPLACEMENTS = [
 
 const STATIC_MAP = new Map();
 for (const [id, words] of REPLACEMENTS) {
+    if (!allowId(id)) continue;
     for (const word of words) {
         const prev = STATIC_MAP.get(word);
         if (prev && prev !== id) {
@@ -152,6 +164,7 @@ const skillDict = new Map(); // word -> [{ id, owner }]
 const charDict = new Map(); // word -> [{ id, owner }]
 const selfNameByFile = new Map(); // 角色相对路径 -> 主角色显示名（该文件内保持纯文本）
 const addEntry = (map, word, entry) => {
+    if (!allowId(entry.id)) return;
     if (!map.has(word)) map.set(word, []);
     const list = map.get(word);
     if (!list.some((e) => e.id === entry.id)) list.push(entry);
@@ -184,7 +197,11 @@ const WORD_OVERRIDES = new Map([
     ['乐手', 'bts_ch_qingkongyueshou'],
 ]);
 // 文件×词 级跳过：泛用词误报（黑塔 intro 的「压制输出」是玩法类别描述，不指佩拉技能「压制」）。
-const FILE_WORD_SKIPS = new Set(['heitakongjianzhan/heita.js::压制']);
+const FILE_WORD_SKIPS = new Set([
+    'heitakongjianzhan/heita.js::压制',
+    // 「通常伤害」词条自身的正文提到该词：自链接无意义
+    'rules/globalrules.js::通常伤害',
+]);
 
 // ── 合并词表与总正则（长词优先）──────────────────────────────────────────
 const ALL_WORDS = [

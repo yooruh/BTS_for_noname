@@ -1,8 +1,8 @@
 // 黄泉（源 animal.lua L4760-4876）—— 残梦累积与终结出牌阶段。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 // 残梦封锁（源 st_canmeng flag L669-680）：任一存活角色带标记期间全场生效。
-// 特化方法经 bts_sk_canmeng.util 挂载（跨文件以 lib.skill['bts_sk_canmeng'].util.canmengActive 访问；
-// 消费方：globalBuffs 混乱守卫、utils.getBless 残梦期间祝福无效）。
+// 同文件模块函数（导出便于回归脚本直测）；全场祝福/护盾失效由标记 bts_mk_canmeng_active 的
+// bts_global_suppress 声明与规则层统一门控承担。
 export function canmengActive() {
     return game.hasPlayer(
         (player) =>
@@ -23,11 +23,9 @@ export const character = {
 };
 export const skill = {
     bts_sk_canmeng: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
-        bts_bisha_angry: false, // 资源型必杀（残梦发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryBisha 门控）
-        // 特化方法（叁岛 util 范式）：残梦封锁判定 canmengActive，见文件上方导出。
-        util: { canmengActive },
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
+        bts_ultimate_angry: false, // 资源型必杀（残梦发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryUltimate 门控）
         // 残梦封锁（源 setPlayerCardLimitation "use,response"）：残梦结算期间全场不能使用/打出任何牌。
         // 触发挂 bts_sk_canmeng（封锁器白名单放行）；与发动分支共用一个技能对象，以 triggername 区分。
         trigger: { global: ['chooseToUseBegin', 'chooseToRespondBegin'] },
@@ -39,8 +37,7 @@ export const skill = {
         enable: 'phaseUse',
         filter(event, player, triggername) {
             // 触发分支（残梦封锁）：残梦期间全场禁牌（resolver chooseToUseBegin 迁入）。
-            if (triggername)
-                return lib.skill['bts_sk_canmeng']?.util?.canmengActive?.();
+            if (triggername) return canmengActive();
             // 发动分支：需9枚残梦标记。
             return player.countMark('bts_mk_canmeng') >= 9;
         },
@@ -57,16 +54,16 @@ export const skill = {
             // 否则整场封锁开始却没有任何「发动了残梦」的记录。
             player.logSkill('bts_sk_canmeng');
             lib.bts.aiGuard.record(player, 'bts_sk_canmeng');
-            player.removeMark('bts_mk_canmeng', 9);
+            lib.bts.api.removeMark(player, 'bts_mk_canmeng', 9);
             // 源 L4766-4778：全场技能/祝福/护盾无效、不能使用/打出手牌；封锁器白名单放行残梦本体
             // 与「蚀」子技（bts_sk_canmeng_dis）。
-            player.addMark('bts_mk_canmeng_active', 1);
+            lib.bts.api.addMark(player, 'bts_mk_canmeng_active', 1);
             const alive = lib.bts.api.seatOrder(
                 game.filterPlayer((target) => target.isAlive()),
             );
             for (const target of alive)
                 target.addSkillBlocker('bts_sk_canmeng_blocker');
-            player.removeMark('bts_mk_canmeng_dis_used', player.countMark('bts_mk_canmeng_dis_used'));
+            lib.bts.api.removeMark(player, 'bts_mk_canmeng_dis_used', player.countMark('bts_mk_canmeng_dis_used'));
             // 源 L4780 ExtraPhase(Play)：真实额外出牌阶段，期间只能以「蚀」子技行动，
             // 出牌阶段结束由 finisher 对被蚀角色造成伤害并解除封锁。
             lib.bts.api.extraPhase(player, 'phaseUse');
@@ -128,11 +125,11 @@ export const skill = {
                 async content(event, trigger, player) {
                     lib.bts.aiGuard.record(player, 'bts_sk_canmeng_dis');
                     const target = event.targets[0];
-                    player.addMark('bts_mk_canmeng_dis_used', 1);
+                    lib.bts.api.addMark(player, 'bts_mk_canmeng_dis_used', 1);
                     await player
                         .discardPlayerCard('he', target, true)
                         .set('logSkill', ['bts_sk_canmeng', target]);
-                    target.addMark('bts_mk_canmeng_damage', 1);
+                    lib.bts.api.addMark(target, 'bts_mk_canmeng_damage', 1);
                 },
             },
             // 残梦出牌阶段结束结算（源 st_canmeng L4826-4842）：
@@ -156,19 +153,21 @@ export const skill = {
                                     t.countMark('bts_mk_canmeng_damage'),
                             ),
                         )) {
-                            target.removeMark('bts_mk_canmeng_damage', target.countMark('bts_mk_canmeng_damage'));
+                            lib.bts.api.removeMark(target, 'bts_mk_canmeng_damage', target.countMark('bts_mk_canmeng_damage'));
                             const damage = target.damage(player, 1, 'nocard');
                             damage.reason = 'bts_sk_canmeng'; // 源 DamageStruct(max_canmeng)：供星启必杀+1 识别
                             await damage;
                         }
                     }
                     // 解除封锁与标记（死亡兜底同样释放）
+                    // 第三参 includeOut：燔世被除名（out，仍 alive）者不在默认遍历里，而 blocker
+                    // 持久挂在 player 上，漏解会让其回场后技能永久失效（源 getAllPlayers 全体清）。
                     for (const target of lib.bts.api.seatOrder(
-                        game.filterPlayer((t) => t.isAlive()),
+                        game.filterPlayer((t) => t.isAlive(), [], true),
                     ))
                         target.removeSkillBlocker('bts_sk_canmeng_blocker');
-                    player.removeMark('bts_mk_canmeng_active', player.countMark('bts_mk_canmeng_active'));
-                    player.removeMark('bts_mk_canmeng_dis_used', player.countMark('bts_mk_canmeng_dis_used'));
+                    lib.bts.api.removeMark(player, 'bts_mk_canmeng_active', player.countMark('bts_mk_canmeng_active'));
+                    lib.bts.api.removeMark(player, 'bts_mk_canmeng_dis_used', player.countMark('bts_mk_canmeng_dis_used'));
                     const chooseEvent = trigger?.getParent?.('chooseToUse');
                     if (chooseEvent) chooseEvent._skillChoice = void 0;
                 },
@@ -177,7 +176,7 @@ export const skill = {
         ai: {
             // AI 口径：9枚残梦=收尾大招（全场技能/祝福/护盾封锁+禁牌，随后「蚀」限三次弃牌、
             // 被蚀者各1伤害）；敌方有牌可蚀才发动——无人可蚀则整段空转、白弃9枚（源 L4760-4876）。
-            // 注：残梦期间 getBless/getShield 经 canmengActive 门控恒无效（utils.js），估值勿按常规加成
+            // 注：残梦期间 getBless/getShield 经 bts_global_suppress 门控恒无效（utils.js），估值勿按常规加成
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_canmeng')) return -1;
                 const targets = game.countPlayer(
@@ -203,9 +202,9 @@ export const skill = {
     },
     bts_sk_chigui: {
         // 源 st_chigui（L4846-4864）监听 MarkChanged；源代码 gain 方向与翻译描述相反——同族 7 处
-        //（赤鬼/揭露/凯撒/生德/顺风/生息/升格）系统性笔误，定夺统一按描述方向实现：
-        //「其他角色附加异常/诅咒后」触发（bts_mark_add 事件）。
-        trigger: { global: 'bts_mark_add' },
+        //（赤鬼/揭露/凯撒/生德/顺风/生息/升格）系统性笔误，按描述方向实现（裁定 D-007）：
+        //「其他角色附加异常/诅咒后」触发（addMark 事件）。
+        trigger: { global: 'addMark' },
         forced: true,
         filter(event, player) {
             return (
@@ -216,7 +215,7 @@ export const skill = {
             );
         },
         async content(event, trigger, player) {
-            player.addMark('bts_mk_canmeng', 1);
+            lib.bts.api.addMark(player, 'bts_mk_canmeng', 1);
         },
     },
     bts_sk_feidu: {
@@ -246,13 +245,16 @@ export const skill = {
         async content(event, trigger, player) {
             // cost 所选【杀】在技能事件 event.cards，结算弃置
             await player.discard(event.cards);
-            player.addMark('bts_mk_canmeng', 1);
+            lib.bts.api.addMark(player, 'bts_mk_canmeng', 1);
         },
         ai: { result: { player: 1 } },
     },
 };
 export const marks = {
-    bts_mk_canmeng_active: { markKind: 'record' },
+    bts_mk_canmeng_active: {
+        markKind: 'record',
+        bts_global_suppress: ['bless', 'shield', 'buff'],
+    },
     bts_mk_canmeng_damage: { markKind: 'record' },
     bts_mk_canmeng_dis_used: { markKind: 'record' },
     bts_mk_canmeng: {
@@ -278,8 +280,9 @@ export const translate = {
     bts_mk_canmeng_damage: '残梦伤害',
     bts_mk_canmeng_dis_used: '蚀已用',
     bts_ch_huangquan: '黄泉',
-    bts_sk_canmeng: '残梦',
-    bts_sk_canmeng_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以弃9枚${get.poptip('bts_glossary_canmeng_faq')}标记，令所有角色于此技能结算完毕前所有技能、${get.poptip('bts_glossary_bless_faq')}、${get.poptip('bts_glossary_hudun_faq')}无效且不能使用或打出手牌；`
+    bts_sk_canmeng: '残梦尽染，一刀缭断',
+    bts_sk_canmeng_ab: '残梦',
+    bts_sk_canmeng_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以弃9枚${get.poptip('bts_glossary_canmeng_faq')}标记，令所有角色于此技能结算完毕前所有技能、${get.poptip('bts_glossary_bless_faq')}、${get.poptip('bts_glossary_hudun_faq')}无效且不能使用或打出手牌；`
         + `然后限三次，你可以弃置一名角色一张牌；结算完毕后，对这些角色各造成1点伤害。`,
     bts_sk_chigui: '赤鬼',
     bts_sk_chigui_info: `锁定技，当其他角色附加异常或诅咒后，若你的${get.poptip('bts_glossary_canmeng_faq')}少于9枚，你获得1枚${get.poptip('bts_glossary_canmeng_faq')}。`,
@@ -297,7 +300,7 @@ export const translate = {
     bts_mk_canmeng_info: `来源：${get.poptip('bts_sk_chigui')}、${get.poptip('bts_sk_feidu')}赋予；${get.poptip('bts_glossary_canmeng_faq')}：满9发动`,
 };
 export const simpleTranslate = {
-    bts_sk_canmeng_info: `${get.poptip('bts_glossary_bisha_faq')}；-9${get.poptip('bts_glossary_canmeng_faq')}，全场技能/${get.poptip('bts_glossary_bless_faq')}/${get.poptip('bts_glossary_hudun_faq')}无效且禁出牌，`
+    bts_sk_canmeng_info: `${get.poptip('bts_glossary_ultimate_faq')}；-9${get.poptip('bts_glossary_canmeng_faq')}，全场技能/${get.poptip('bts_glossary_bless_faq')}/${get.poptip('bts_glossary_hudun_faq')}无效且禁出牌，`
         + `可三次-目标1牌，结束时各造成1点伤害`,
     bts_sk_chigui_info: `锁；他人附加异常/诅咒后，${get.poptip('bts_glossary_canmeng_faq')}<9则+1`,
     bts_sk_feidu_info: `准备阶段可-1杀+1${get.poptip('bts_glossary_canmeng_faq')}`,

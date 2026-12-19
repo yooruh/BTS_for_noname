@@ -1,8 +1,8 @@
-// 阿兰（源 animal.lua L2814-2880）—— 狂裁必杀技拿牌、至痛锁定防异常伤害、解禁反伤。
+// 阿兰（源 animal.lua L2814-2880）—— 狂裁终结技拿牌、至痛锁定防异常伤害、解禁反伤。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'heitakongjianzhan';
 export const title = '雷·毁灭·「黑塔」防卫科负责人'; // 属性·命途
 export const intro =
-    `${B('阿兰')}是续航反击：${get.poptip('bts_glossary_bisha_faq')}${B(get.poptip('bts_sk_kuangcai'))}花${get.poptip('bts_glossary_nuqi_faq')}拿走多人手牌，${B(get.poptip('bts_sk_zhitong'))}免疫异常伤害但防止伤害后再次受伤会失去此技能，${B(get.poptip('bts_sk_jiejin'))}受伤后叠${get.poptip('bts_glossary_bless_busi_faq')}并反伤。` +
+    `${B('阿兰')}是续航反击：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_kuangcai'))}花${get.poptip('bts_glossary_nuqi_faq')}拿走多人手牌，${B(get.poptip('bts_sk_zhitong'))}免疫异常伤害但防止伤害后再次受伤会失去此技能，${B(get.poptip('bts_sk_jiejin'))}受伤后叠${get.poptip('bts_glossary_bless_busi_faq')}并反伤。` +
     `<li>${get.poptip('bts_sk_zhitong')}防止异常伤害后，再受到一次伤害就会失去此技能，注意时机`;
 
 export const character = {
@@ -15,10 +15,10 @@ export const character = {
 };
 
 export const skill = {
-    // ── 必杀技·狂裁（源 st_kuangcai = ZeroCardViewAsSkill，L2815-2838）──
+    // ── 终结技·狂裁（源 st_kuangcai = ZeroCardViewAsSkill，L2815-2838）──
     bts_sk_kuangcai: {
-        // 终结技（源必杀技 max_*，描述以「必杀技」开头；bts_bisha 标签供技能按 id 识别终结技）
-        bts_bisha: true,
+        // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
+        bts_ultimate: true,
         enable: 'phaseUse',
         filter(event, player) {
             return lib.bts.api.getAngry(player, 3);
@@ -91,7 +91,7 @@ export const skill = {
         },
         async content(event, trigger, player) {
             trigger.cancel(); // 防止此异常伤害（取消触发事件 damageBegin2）
-            player.addMark('bts_sk_zhitong', 1);
+            lib.bts.api.addMark(player, 'bts_sk_zhitong', 1);
         },
         group: ['bts_sk_zhitong_lose'],
         subSkill: {
@@ -101,11 +101,11 @@ export const skill = {
                     return player.countMark('bts_sk_zhitong') > 0 && event.num > 0;
                 },
                 async content(event, trigger, player) {
-                    player.removeMark(
+                    lib.bts.api.removeMark(player,
                         'bts_sk_zhitong',
                         player.countMark('bts_sk_zhitong'),
                     );
-                    player.removeSkill('bts_sk_zhitong'); // 源 detachSkillFromPlayer：失去此技能
+                    await player.removeSkills('bts_sk_zhitong'); // 源 detachSkillFromPlayer：失去可见技能，走 changeSkills 事件
                 },
             },
         },
@@ -148,8 +148,9 @@ export const translate = {
     // 可选皮肤显示名（皮肤N；scripts/migrate.mjs --skins 维护，图经 image/skin 目录扫描发现）。
     'bts_ch_alan_skin1': '皮肤1',
     bts_ch_alan: '阿兰',
-    bts_sk_kuangcai: '狂裁',
-    bts_sk_kuangcai_info: `${get.poptip('bts_glossary_bisha_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择X名有手牌的其他角色（X为你已损失的体力值且至少为1，`
+    bts_sk_kuangcai: '狂者制裁',
+    bts_sk_kuangcai_ab: '狂裁',
+    bts_sk_kuangcai_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择X名有手牌的其他角色（X为你已损失的体力值且至少为1，`
         + `若你为${get.poptip('bts_glossary_xingqi_faq')}则无限制），获得这些角色各一张牌（手牌或装备牌）。`,
     bts_sk_zhitong: '至痛',
     bts_sk_zhitong_info: `锁定技，当你受到由异常造成的伤害时，防止此伤害。若你以此法防止过伤害，你下一次受到伤害后，失去此技能。`,
@@ -166,7 +167,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_kuangcai_info: `${get.poptip('bts_glossary_bisha_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}+最多X名（X=已损失体力，${get.poptip('bts_glossary_xingqi_faq')}无限制）有手牌角色各1牌`,
+    bts_sk_kuangcai_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}+最多X名（X=已损失体力，${get.poptip('bts_glossary_xingqi_faq')}无限制）有手牌角色各1牌`,
     bts_sk_zhitong_info: '锁；防止异常造成的伤害；若曾以此法防止伤害，受到伤害后失去此技能',
     bts_sk_jiejin_info: `受到伤害后，若体力≥1可+1${get.poptip('bts_glossary_bless_busi_faq')}并对来源造成1点伤害`,
 };
