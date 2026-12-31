@@ -6,7 +6,7 @@
  * 遍历「全局 buff/标记 + 全部角色 buffSkills/marks」定义上的自定义标签
  * （markKind / permanent / glossaryId），自动生成 source/generated/buffRegistry.js：
  *   MARKS_REGISTRY / BLESSES / ABNORMALS / PERMANENT_BLESSES / BUFF_GLOSSARY
- * 运行时静态 import 本表（加载期不遍历技能，符合「build 复杂度可增、加载复杂度不增」）。
+ * 技能的 bts_profile 生成 source/generated/skillProfiles.js。运行时直接导入两张静态表。
  *
  * 标签缺失兜底：markKind 按键前缀推断（bts_bless_→bless …）；permanent 仅认显式 true。
  *
@@ -27,6 +27,7 @@ const SELF_PATH = fileURLToPath(import.meta.url);
 const SOURCE = resolve(ROOT, 'source');
 const GENERATED_DIR = resolve(SOURCE, 'generated');
 const GENERATED_PATH = resolve(GENERATED_DIR, 'buffRegistry.js');
+const PROFILES_PATH = resolve(GENERATED_DIR, 'skillProfiles.js');
 
 const KNOWN_KINDS = ['bless', 'abnormal', 'shield', 'curse', 'pet', 'mark', 'record'];
 // 孤儿裸键：不得再以裸键形式出现在 lib.translate 绑定的对象键上（应使用完整 bts_ 键）。
@@ -91,9 +92,10 @@ function scanSourceText(errors) {
 }
 
 /**
- * 汇总全部标记定义并校验。
- * @returns {{byKind: Object<string,string[]>, permanent: string[],
- *            glossary: Object<string,string>, warnings: string[], errors: string[]}}
+ * 汇总标记定义和技能分支，校验后生成两张静态表。
+ * @returns {Promise<{byKind: Object<string,string[]>, permanent: string[],
+ *            profiles: object[],
+ *            glossary: Object<string,string>, warnings: string[], errors: string[]}>}
  */
 async function collect() {
     const { errors: roleErrors } = await scanRoles();
@@ -210,18 +212,78 @@ async function collect() {
 
     scanSourceText(errors);
 
-    // 输出稳定排序
+    const profiles = collectProfiles(roleMods, globalrulesMod, errors);
     const sorted = (arr) => [...arr].sort((a, b) => a.localeCompare(b));
     const sortedGlossary = Object.fromEntries(
         Object.entries(glossary).sort(([a], [b]) => a.localeCompare(b)),
     );
     return {
+        profiles,
         byKind: Object.fromEntries(KNOWN_KINDS.map((k) => [k, sorted(byKind[k])])),
         permanent: sorted(permanent),
         glossary: sortedGlossary,
         warnings,
         errors,
     };
+}
+
+// 从主形态、变身和额外授予的技能收集分支。共用定义只在持有者处展开。
+export function collectProfiles(roles, globals, errors) {
+    const result = [];
+    for (const { file, mod } of roles) {
+        const [role] = Object.keys(mod.character);
+        const forms = [mod.character[role], ...Object.values(mod.transformCharacter || {})];
+        const defs = { ...mod.skill, ...mod.marks, ...mod.buffSkills };
+        const declared = Object.keys(defs);
+        for (const [name, def] of Object.entries(defs)) {
+            for (const [sub, data] of Object.entries(def.subSkill || {})) defs[name + '_' + sub] = data;
+        }
+        const expected = new Set(forms.flatMap(form => form.skills || []));
+        for (const key of declared) {
+            if (/^bts_(diy_)?sk_/.test(key) && mod.translate[key + '_info']) expected.add(key);
+        }
+        if (!expected.size) errors.push(file + ' 缺少技能');
+        for (const [id, def] of Object.entries(defs)) {
+            if (def.bts_profile && !expected.has(id)) errors.push(file + ' 无归属的技能特征 ' + id);
+        }
+        for (const skill of expected) {
+            const def = defs[skill] ?? globals[skill];
+            const name = file + ' ' + skill;
+            if (!Array.isArray(def?.bts_profile) || !def.bts_profile.length) {
+                errors.push(name + ' 缺少 bts_profile');
+                continue;
+            }
+            const acquire = mod.character[role].skills.includes(skill) ? '初始' : def.bts_acquire;
+            if (!acquire?.trim()) errors.push(name + ' 未说明获得条件');
+            const seen = new Set();
+            for (const branch of def.bts_profile) {
+                if (['role','skill','acquire'].some(k => Object.hasOwn(branch || {}, k)) ||
+                    ['timing','condition','cost','target','choice','duration','effect'].some(k =>
+                    typeof branch?.[k] !== 'string' || !branch[k].trim()) ||
+                    !['自动','可选','自动含可选分支','他人决定','协商','必选其一'].includes(branch.choice) ||
+                    !Array.isArray(branch.tags) || !branch.tags.length ||
+                    branch.tags.some(tag => typeof tag !== 'string' || !tag.trim()) ||
+                    new Set(branch.tags).size !== branch.tags.length) {
+                    errors.push(name + ' 分支字段不完整或标签无效');
+                    continue;
+                }
+                const key = JSON.stringify([branch.timing, branch.condition]);
+                if (seen.has(key)) errors.push(name + ' 重复分支 ' + key);
+                seen.add(key);
+                result.push({ role, skill, acquire, ...branch });
+            }
+        }
+    }
+    return result;
+}
+
+function renderProfiles(rows) {
+    return [
+        '// 由 scripts/generate.mjs 从技能 bts_profile 生成，勿手改。',
+        'export const skillProfiles = [',
+        ...rows.map(row => '    ' + JSON.stringify(row) + ','),
+        '];', '',
+    ].join('\n');
 }
 
 function render(data) {
@@ -244,26 +306,32 @@ function render(data) {
 /**
  * 生成/校验派生数据表。
  * @param {{checkOnly?: boolean, silent?: boolean}} [opts]
- * @returns {Promise<{file: string, changed: boolean, errorCount: number, warningCount: number}>}
+ * @returns {Promise<{files: Array<{file:string, changed:boolean}>, changed:boolean, errorCount:number, warningCount:number}>}
  */
 export async function generateProject({ checkOnly = false, silent = false } = {}) {
     installBtsLoader();
     const data = await collect();
-    const next = render(data);
-    const previous = readTextSafe(GENERATED_PATH);
-    const changed = previous !== next;
-    if (changed && !checkOnly) {
-        mkdirSync(GENERATED_DIR, { recursive: true });
-        writeText(GENERATED_PATH, next);
-    }
+    const files = [[GENERATED_PATH, render(data)], [PROFILES_PATH, renderProfiles(data.profiles)]]
+        .map(([path, next]) => {
+            const changed = readTextSafe(path) !== next;
+            if (changed && !checkOnly && !data.errors.length) {
+                mkdirSync(GENERATED_DIR, { recursive: true });
+                writeText(path, next);
+            }
+            return { file: relative(ROOT, path).replaceAll('\\', '/'), changed };
+        });
+    const changed = files.some(item => item.changed);
     for (const w of data.warnings) log.warn(w);
     for (const e of data.errors) log.error(e);
     if (!silent) {
         const counts = `校验 ${Object.values(data.byKind).reduce((s, a) => s + a.length, 0)} 个标记定义`;
+        log.info('技能特征分支 ' + data.profiles.length);
         if (data.errors.length) {
-            log.error(`${counts}；${data.errors.length} 处错误（${checkOnly ? '--check' : '已写入'}）`);
+            log.error(`${counts}；${data.errors.length} 处错误，未写入派生表`);
         } else if (changed) {
-            log.ok(`${counts}；${checkOnly ? '存在待同步的派生表' : '已同步派生表'}`);
+            const names = files.filter(item => item.changed).map(item => item.file).join('、');
+            if (checkOnly) log.error(`${counts}；派生表过期：${names}`);
+            else log.ok(`${counts}；已同步：${names}`);
         } else {
             log.ok(`${counts}；派生表已是最新`);
         }
@@ -272,7 +340,7 @@ export async function generateProject({ checkOnly = false, silent = false } = {}
         }
     }
     return {
-        file: 'source/generated/buffRegistry.js',
+        files,
         changed,
         errorCount: data.errors.length,
         warningCount: data.warnings.length,
@@ -290,7 +358,7 @@ function readTextSafe(filePath) {
 async function runInteractive() {
     try {
         const choice = await menu('请选择派生数据操作:', [
-            { label: '生成 buffRegistry.js（默认）', value: 'generate' },
+            { label: '生成标记表和技能特征表（默认）', value: 'generate' },
             { label: '校验模式（--check，不写盘）', value: 'check' },
         ]);
         if (!choice) {
@@ -317,7 +385,7 @@ async function run(checkOnly) {
 function printUsage() {
     console.log(`用法:
   node scripts/generate.mjs --check        只比对不写盘（漂移/校验失败退出码 1）
-  node scripts/generate.mjs --write        生成并写盘 source/generated/buffRegistry.js
+  node scripts/generate.mjs --write        生成并写盘 buffRegistry.js 和 skillProfiles.js
   node scripts/generate.mjs --interactive  交互菜单（人类调试用；AI 勿用）`);
 }
 

@@ -1,7 +1,13 @@
 // 米沙（源 animal.lua L4533-4632）—— 传冲随机冻结/伤害与充能。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'pinuokangni';
 export const title = '冰·毁灭·逐梦的门童'; // 属性·命途
-export const intro = `${B('米沙')}捡别人弃的【杀】、自己也弃【杀】攒${get.poptip('bts_glossary_st_mengchong_faq')}；${get.poptip('bts_glossary_st_mengchong_faq')}多了，对范围内的人多砸几发${get.poptip('bts_glossary_abnormal_freeze_faq')}或伤害。`;
+export const intro =
+    `${B('米沙')}　全场有人弃【杀】，你就能攒${get.poptip('bts_glossary_st_mengchong_faq')}。第二轮起，自己获牌后也可以用${get.poptip('bts_sk_fuwu')}弃【杀】。花三点${get.poptip('bts_glossary_nuqi_faq')}发动${get.poptip('bts_sk_mengchong')}，在攻击范围内随机打出伤害或${get.poptip('bts_glossary_abnormal_freeze_faq')}。` +
+    `<br><b>主公</b>　${get.poptip('bts_glossary_xingqi_faq')}时冲击次数多，先控住最危险的反贼。` +
+    `<br><b>忠臣</b>　留好武器，让主公身旁的敌人进入射程。` +
+    `<br><b>反贼</b>　只选主公，别把冲击分给忠臣。` +
+    `<br><b>内奸</b>　人少时，靠自己获牌后弃【杀】攒次数。` +
+    `<br><b>克制</b>　【杀】能用就别弃，拆武器也能让他够不到你。`;
 export const character = {
     bts_ch_misha: {
         sex: 'male',
@@ -15,6 +21,13 @@ export const skill = {
     // ── 锁定技·机纵（源 st_jizong = TriggerSkill Compulsory CardsMoveOneTime，L4378-4394）──
     // 当角色弃置【杀】后，你获得1枚传冲标记。
     bts_sk_jizong: {
+        bts_profile: [
+            {
+                timing: '角色弃牌后', condition: '存活角色弃置了杀', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获得传冲', tags: ['观察弃杀'],
+            },
+        ],
         trigger: { global: 'loseAfter' },
         forced: true,
         filter(event, player) {
@@ -31,16 +44,23 @@ export const skill = {
         },
     },
 
-    // ── 锁定技·服务（源 st_fuwu = TriggerSkill Compulsory CardsMoveOneTime，L4619-4632）──
-    // 当你获得牌后，可弃置一张【杀】，获得1枚传冲标记。
+    // ── 触发技·服务（源 st_fuwu = TriggerSkill Compulsory CardsMoveOneTime，L4619-4632）──
+    // 从第二轮起，当你获得牌后，可弃置一张【杀】，获得1枚传冲标记。
     bts_sk_fuwu: {
+        bts_profile: [
+            {
+                timing: '第二轮起获得牌后', condition: '有一张可弃的手牌杀', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '可弃杀获得一枚传冲', tags: ['弃杀', '获牌后弃杀'],
+            },
+        ],
         trigger: { player: 'gainAfter' },
         filter(event, player) {
             // 源 L4625：非首轮且获得牌到手牌、手牌有【杀】可弃（首轮 roundNumber==1，以 >=2 判非首轮）。
             return (
                 game.roundNumber >= 2 &&
                 event.cards?.length &&
-                player.getCards('h').some((card) => get.name(card) === 'sha')
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player))
             );
         },
         async cost(event, trigger, player) {
@@ -52,8 +72,7 @@ export const skill = {
                 .chooseCard(
                     'h',
                     (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     '服务：选择弃置一张【杀】获得1枚传冲？',
                 )
                 .set('ai', (card) => {
@@ -82,6 +101,13 @@ export const marks = {
     // 失3怒气选至多三名攻击范围内其他角色，随机进行 3+传冲数 次冲击（星启额外+4）——
     // 每次随机目标 30% 附加冻结、否则受1点伤害。
     bts_sk_mengchong: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒，范围内至多三人', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '按传冲数量追加随机冲击，冻结或伤害', tags: ['施加冻结', '概率伤害', '终结技', '怒气终结技'],
+            },
+        ],
         markKind: 'mark',
         glossaryId: 'bts_glossary_st_mengchong_faq',
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
@@ -191,13 +217,14 @@ export const translate = {
     bts_ch_misha: '米沙',
     bts_sk_mengchong: '要…要迟到了！',
     bts_sk_mengchong_ab: '传冲',
-    bts_sk_mengchong_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至多三名攻击范围内的其他角色，`
-        + `随机进行3次（每枚${get.poptip('bts_glossary_st_mengchong_faq')}标记额外1次冲击，若你为${get.poptip('bts_glossary_xingqi_faq')}则改为7次）冲击：目标附加${get.poptip('bts_glossary_abnormal_freeze_faq')}，`
-        + `或受到1点伤害。`,
+    bts_sk_mengchong_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}，选择至多三名攻击范围内的其他角色，`
+        + `清空你的全部${get.poptip('bts_glossary_st_mengchong_faq')}标记，然后随机进行（3+清空的${get.poptip('bts_glossary_st_mengchong_faq')}标记数）次冲击（若你为${get.poptip('bts_glossary_xingqi_faq')}则额外+4次）。`
+        + `每次冲击有30%概率生效，未生效则空过；生效时从仍存活的目标中随机选择一名当前体力值最大的角色（并列随机）：本次技能中首次被选中的目标附加1层${get.poptip('bts_glossary_abnormal_freeze_faq')}，`
+        + `已被选中的目标则有30%概率附加1层${get.poptip('bts_glossary_abnormal_freeze_faq')}，否则受到1点伤害。`,
     bts_sk_jizong: '机纵',
     bts_sk_jizong_info: `锁定技，当角色弃置【杀】后，你获得1枚${get.poptip('bts_glossary_st_mengchong_faq')}标记。`,
     bts_sk_fuwu: '服务',
-    bts_sk_fuwu_info: `锁定技，当你获得牌后，你可以弃置一张【杀】获得1枚${get.poptip('bts_glossary_st_mengchong_faq')}标记。`,
+    bts_sk_fuwu_info: `从第二轮起，当你获得牌后，你可以弃置一张【杀】获得1枚${get.poptip('bts_glossary_st_mengchong_faq')}标记。`,
 
     '$bts_sk_mengchong1': "不知道时间还剩多少…",
     '$bts_sk_mengchong2': "又、又要来不及了呜啊啊啊——！对不起…",
@@ -209,7 +236,7 @@ export const translate = {
 };
 export const simpleTranslate = {
     bts_sk_jizong_info: `锁；有人弃杀就+1${get.poptip('bts_glossary_st_mengchong_faq')}`,
-    bts_sk_fuwu_info: `锁；拿到牌后可-1杀换+1${get.poptip('bts_glossary_st_mengchong_faq')}`,
+    bts_sk_fuwu_info: `从第二轮起，获得牌后可-1杀换+1${get.poptip('bts_glossary_st_mengchong_faq')}`,
 };
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音
 

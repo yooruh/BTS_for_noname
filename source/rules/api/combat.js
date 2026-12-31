@@ -9,6 +9,18 @@ export const combatApi = {
     // 常用口径直接传参：额外回合总数 = { extra: true }；「当前结束后还剩几次」再加 includeCurrent: false；
     // 正常回合 = { extra: false }。
 
+    // 只替换 useCard 的虚拟牌。额外效果、祝福消耗和归还时机由触发方负责。
+    convertToDuel(trigger, player, reason) {
+        const card = trigger.card;
+        const duel = get.autoViewAs(
+            { name: 'juedou', suit: card.suit, number: card.number },
+            trigger.cards,
+        );
+        duel.storage = { ...(card.storage || {}) };
+        trigger.card = duel;
+        game.log(player, '触发了' + reason + (card.name === 'sha' ? '，此【杀】视为【决斗】' : ''));
+    },
+
     getAngry(player, amount, maxskill = true) {
         const value = player.countMark(MARKS.ANGRY);
         return amount == null

@@ -21,6 +21,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
     artifactFileName,
+    artifactReleaseName,
     getDefaultBuildBase,
     resolveBuildLayout,
 } from './lib/artifacts.mjs';
@@ -186,7 +187,10 @@ export function zipProject({
     if (codeOnly) {
         patchVersionJsonArtifact(version, 'code', { ...meta, branch: ZIP_BRANCH });
     } else {
-        patchVersionJsonArtifact(version, 'package', meta);
+        patchVersionJsonArtifact(version, 'package', {
+            ...meta,
+            assetName: artifactReleaseName('extension-import-zip', { version }),
+        });
     }
     const result = {
         file: filename,

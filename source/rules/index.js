@@ -188,11 +188,10 @@ export function installMarkSourceTrack() {
 // Player 原型，也不再派发镜像事件。
 
 /**
- * 崩铁杀自定义事件注册：bts_pet_add / bts_pet_remove / bts_resource_add /
- * bts_shield_removed / bts_funny_act_after。
- * 派发点见 rules/utils.js emit()；事件名须命中 lib.hookmap 门禁，安装期统一置位（幂等）。
+ * 崩铁杀自定义事件注册。派发点见 rules/api/core.js emit()；事件名须命中 lib.hookmap 门禁，安装期统一置位（幂等）。
  */
 const CUSTOM_EVENTS = [
+    'bts_nature_added', // 首附或异元素替换完成（natureApi.addNature）
     'bts_pet_add', // 忆灵登场/重复召唤（utils.addPet）
     'bts_pet_remove', // 忆灵离场（utils.removePet，先于形态还原派发）
     'bts_resource_add', // 怒气/祝福/护盾被附加（utils.addAngry/addBless/addShield）

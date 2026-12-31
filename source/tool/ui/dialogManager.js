@@ -486,6 +486,9 @@ const DialogManager = (() => {
                 overlay.close = () => _close(overlay, () => { }, 'programmatic');
 
                 resolve({
+                    disableCancel: () => {
+                        if (cancelBtn) cancelBtn.disabled = true;
+                    },
                     updateText: (text) => {
                         lastActivityAt = Date.now();
                         msgEl.textContent = text;

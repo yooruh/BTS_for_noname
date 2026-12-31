@@ -168,6 +168,17 @@ export const coreApi = {
     },
 
 
+    // 保留 chooseToDiscard 事件（包括只有一张候选时）。数量与手牌上限由技能决定。
+    chooseHandDiscard(player, reason, count = 1) {
+        const prompt = reason + '：弃置' + get.cnNumber(count) + '张手牌';
+        return player.chooseToDiscard(prompt, 'h', count === 1 ? 1 : [count, count], true);
+    },
+
+    // 发动条件和选择器都要使用持牌人的牌名及禁弃规则。
+    canDiscardSha(card, player) {
+        return get.name(card, player) === 'sha' && lib.filter.cardDiscardable(card, player);
+    },
+
     // 存活角色数（掠袭「全场仅剩2人」退出判据，定夺恢复源版条件；源 getAllPlayers(true) 口径）。
     alivePlayerCount() {
         return game.players.filter((p) => p.isAlive()).length;

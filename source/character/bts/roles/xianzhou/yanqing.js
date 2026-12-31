@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xianzhou';
 export const title = '冰·巡猎·云骑骁卫'; // 属性·命途
 export const intro =
-    `${B('彦卿')}靠${get.poptip('bts_glossary_hudun_faq')}打架：${get.poptip('bts_sk_kuaiyu')}${get.poptip('bts_glossary_bless_fatal_faq')}、${get.poptip('bts_sk_hujian')}${get.poptip('bts_glossary_abnormal_freeze_faq')}追击、${get.poptip('bts_sk_sanchi')}续盾。`;
+    `${B('彦卿')}　有${get.poptip('bts_glossary_hudun_faq')}才好连打。出牌结束弃一张【杀】用${get.poptip('bts_sk_sanchi')}拿盾。带盾时能避开黑【杀】，自己的【杀】打中后还能追一刀，追刀命中改为${get.poptip('bts_glossary_abnormal_freeze_faq')}。${get.poptip('bts_sk_kuaiyu')}也能打出${get.poptip('bts_glossary_dmg_fatal_faq')}。` +
+    `<br><b>主公</b>　给${get.poptip('bts_sk_sanchi')}留张【杀】，防住下轮黑【杀】。` +
+    `<br><b>忠臣</b>　冻住准备对主公出手的反贼。` +
+    `<br><b>反贼</b>　趁盾还在先打主公，别拖到被拆盾。` +
+    `<br><b>内奸</b>　对方只剩黑【杀】时，保盾比多出一刀更划算。` +
+    `<br><b>克制</b>　先用红【杀】或伤害锦囊破盾，再用黑【杀】。`;
 
 export const character = {
     bts_ch_yanqing: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·快雨（源 st_kuaiyu = SkillCard + ZeroCardViewAsSkill，L6289-6312）──
     // 出牌阶段，失4怒气，对一名其他角色造成1点暴击伤害；若你拥有护盾，此伤害额外视为致命伤害。
     bts_sk_kuaiyu: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '4怒', cost: '4怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '暴击伤害，有盾时追加致命', tags: ['直接伤害', '需要盾', '终结技', '怒气终结技'],
+            },
+        ],
         bts_nature_player: { angry: 4 },
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
@@ -66,6 +78,13 @@ export const skill = {
     // 有护盾时：你不是其他角色使用黑色【杀】的合法目标；你使用【杀】造成的伤害视为暴击+致命，
     // 伤害后视为对目标使用【杀】，此【杀】造成伤害时改为令其附加1层冻结。
     bts_sk_hujian: {
+        bts_profile: [
+            {
+                timing: '持有护盾时', condition: '锁定', cost: '无',
+                target: '其他角色', choice: '自动', duration: '按效果结算',
+                effect: '免疫他人黑杀并强化自己的杀，追加杀改为冻结', tags: ['需要盾', '视为杀', '施加冻结'],
+            },
+        ],
         mod: {
             targetEnabled(card, player, target) {
                 // 无名杀补充（适配）：有护盾时免疫其他角色黑色【杀】（源版经 QSanguosha 目标判定）。
@@ -137,10 +156,17 @@ export const skill = {
     // ── 锁定技·三尺（源 st_sanchi = TriggerSkill EventPhaseEnd Play，L6338-6348）──
     // 出牌阶段结束时，可弃置一张【杀】，获得1点护盾。
     bts_sk_sanchi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段结束', condition: '弃杀', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '自己获得护盾', tags: ['弃杀', '自有盾'],
+            },
+        ],
         trigger: { player: 'phaseUseEnd' },
         filter(event, player) {
             // 源 L6343：出牌阶段结束且手牌有【杀】可弃（无名杀把弃牌放进 cost）
-            return player.getCards('h').some((card) => get.name(card) === 'sha');
+            return player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             // 源 L6343：askForCard(player, "Slash") —— 仅选择要弃置的【杀】（弃置移到 content）。
@@ -150,8 +176,7 @@ export const skill = {
                 .chooseCard(
                     'h',
                     (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     '三尺：是否弃置一张【杀】获得1点护盾？',
                     (card) => {
                         if (!card || typeof card !== 'object') return -1; // 技能按钮候选（非牌）不选
@@ -194,9 +219,8 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_kuaiyu_info: `${get.poptip('bts_glossary_ultimate_faq')}；-4${get.poptip('bts_glossary_nuqi_faq')}对1名其他角色造成${get.poptip('bts_glossary_bless_critical_faq')}伤害，`
-        + `有${get.poptip('bts_glossary_hudun_faq')}时额外${get.poptip('bts_glossary_bless_fatal_faq')}`,
-    bts_sk_hujian_info: `锁；有${get.poptip('bts_glossary_hudun_faq')}时免疫他人黑杀，自己的杀为${get.poptip('bts_glossary_bless_critical_faq')}${get.poptip('bts_glossary_bless_fatal_faq')}并${get.poptip('bts_glossary_abnormal_freeze_faq')}追击`,
+    bts_sk_kuaiyu_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-4${get.poptip('bts_glossary_nuqi_faq')}，对1名其他角色造成1点${get.poptip('bts_glossary_bless_critical_faq')}伤害；若你有${get.poptip('bts_glossary_hudun_faq')}，此伤害额外视为${get.poptip('bts_glossary_bless_fatal_faq')}伤害`,
+    bts_sk_hujian_info: `锁；持有${get.poptip('bts_glossary_hudun_faq')}期间：你不是其他角色黑杀的合法目标，你用杀造成的伤害视为${get.poptip('bts_glossary_bless_critical_faq')}${get.poptip('bts_glossary_bless_fatal_faq')}伤害；你对存活角色造成伤害后（不限于杀），视为对该受伤者用杀，此杀造成伤害时取消伤害并改为令其+1层${get.poptip('bts_glossary_abnormal_freeze_faq')}`,
     bts_sk_sanchi_info: `出牌阶段结束时可-1杀+1${get.poptip('bts_glossary_hudun_faq')}`,
 };
 

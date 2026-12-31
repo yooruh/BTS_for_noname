@@ -6,8 +6,12 @@ import { extensionPath } from '../../../../tool/utils/paths.js';
 export const sort = 'yaliluo';
 export const title = '物理·毁灭·与机械为伴'; // 属性·命途
 export const intro =
-    `${B('克拉拉')}是反击型：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_yueding'))}积攒标记，${B(get.poptip('bts_sk_fuchou'))}准备阶段弃【杀】追击，${B(get.poptip('bts_sk_jiaren'))}受伤时召唤${get.poptip('bts_ch_shiwaluo')}反击。` +
-    `<li>${get.poptip('bts_ch_shiwaluo')}形态的【杀】会附加${get.poptip('bts_glossary_abnormal_scary_faq')}`;
+    `${B('克拉拉')}　挨打时${get.poptip('bts_sk_jiaren')}会向来源出【杀】并附上${get.poptip('bts_glossary_abnormal_scary_faq')}。准备阶段弃【杀】发动${get.poptip('bts_sk_fuchou')}，让对手在弃牌和受伤之间选。四点${get.poptip('bts_glossary_nuqi_faq')}开${get.poptip('bts_sk_yueding')}，接下来两张【杀】都不能响应。` +
+    `<br><b>主公</b>　看清身份再选${get.poptip('bts_sk_fuchou')}的目标。` +
+    `<br><b>忠臣</b>　逼反贼先弃牌，替主公减轻压力。` +
+    `<br><b>反贼</b>　用${get.poptip('bts_sk_fuchou')}消耗主公的牌，接着开${get.poptip('bts_sk_yueding')}强打。` +
+    `<br><b>内奸</b>　留${get.poptip('bts_glossary_nuqi_faq')}和【杀】一起进单挑。` +
+    `<br><b>克制</b>　少用零碎伤害试探，能令她直接失去体力就别触发反击。`;
 
 export const character = {
     bts_ch_kelala: {
@@ -26,6 +30,13 @@ export const characterSubstitute = {
 export const skill = {
     // ── 终结技·约定（源 st_yueding = ZeroCardViewAsSkill target_fixed，L4036-4052）──
     bts_sk_yueding: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '4怒', cost: '4怒',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '强化后续两张杀，星启为三张', tags: ['用杀受益', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -102,9 +113,16 @@ export const skill = {
 
     // ── 复仇（源 st_fuchou = OneCardViewAsSkill + EventPhaseStart，L4053-4089）──
     bts_sk_fuchou: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '弃杀，目标自行决定', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '弃一张或受伤并解除一层恐惧', tags: ['弃杀', '选择弃牌', '解除恐惧'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
-            return player.getCards('h').some((c) => get.name(c) === 'sha');
+            return player.getCards('hes').some((c) => lib.bts.api.canDiscardSha(c, player));
         },
         async cost(event, trigger, player) {
             event.result = await player.chooseCardTarget({
@@ -113,9 +131,7 @@ export const skill = {
                 prompt: "是否发动「复仇」？弃置1张【杀】，并选择至少一名其他角色",
                 prompt2: `这些角色各选择一项：<br>①弃置一张牌；<br>②受到由你造成的1点伤害并移除1层${get.poptip('bts_glossary_abnormal_scary_faq')}`,
                 filterTarget: lib.filter.notMe,
-                filterCard: (card) => {
-                    return get.name(card, player) === 'sha';
-                },
+                filterCard: (card) => lib.bts.api.canDiscardSha(card, player),
                 // AI 口径（cost 型触发技：发动与否由本处 ai1/ai2 决定，最高分≤0→取消）：
                 // ai1=弃估值最低的【杀】；ai2=对敌施压——目标各选①弃1牌或②受1伤并-1恐惧。
                 // 按实际牌数判定：无牌可弃者必走伤害分支、收益最稳；带恐惧者不能弃牌（必受伤）但会被
@@ -139,7 +155,12 @@ export const skill = {
                 // 被复仇者视角 AI：弃1牌 vs 承伤（伤害分支另移除1层恐惧）。血线≥2 且带恐惧者宁可承伤
                 //（顺带除恐惧层，且恐惧期间本不可弃牌）；桃不弃（源 AI @st_fuchou-discard 跳过 Peach）；
                 // 其余按实际牌数放宽容忍：该区仅剩1张时更保守（源 st_fuchou L4053-4089）
-                const result = await target.chooseCard('hes', `被${get.translation(player)}选为了「复仇」目标`, `弃置1张牌，或者选择取消，受到1点伤害并移除1层${get.poptip('bts_glossary_abnormal_scary_faq')}`).set("ai", card => {
+                const result = await target.chooseCard(
+                    'hes',
+                    (card) => lib.filter.cardDiscardable(card, target),
+                    `被${get.translation(player)}选为了「复仇」目标`,
+                    `弃置1张牌，或者选择取消，受到1点伤害并移除1层${get.poptip('bts_glossary_abnormal_scary_faq')}`,
+                ).set('ai', (card) => {
                     if (target.hp >= 2 && lib.bts.api.getAbnor(target, 'scary')) return -1;
                     if (get.name(card) === 'tao') return -1;
                     const spare = get.position(card) === 'e' ? target.countCards('e') : target.countCards('h');
@@ -161,6 +182,13 @@ export const skill = {
 
     // ── 锁定技·家人（源 st_jiaren = TriggerSkill Compulsory DamageInflicted，L4090-4097）──
     bts_sk_jiaren: {
+        bts_profile: [
+            {
+                timing: '受到伤害后', condition: '锁定，有来源且可对来源使用杀', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '视为对来源用杀并施加恐惧', tags: ['自身受伤', '视为杀', '施加恐惧', '受伤追杀'],
+            },
+        ],
         forced: true,
         trigger: { player: 'damageEnd' },
         filter(event, player) {
@@ -231,7 +259,7 @@ export const translate = {
     bts_sk_fuchou: '复仇',
     bts_sk_fuchou_info: `准备阶段开始时，你可以弃置一张【杀】并选择至少一名其他角色，这些角色各选择一项：1.弃置一张牌；2.受到由你造成的1点伤害并移除1层${get.poptip('bts_glossary_abnormal_scary_faq')}`,
     bts_sk_jiaren: '家人',
-    bts_sk_jiaren_info: `锁定技，当你受到伤害时，视为对来源使用【杀】并令其附加1层${get.poptip('bts_glossary_abnormal_scary_faq')}`,
+    bts_sk_jiaren_info: `锁定技，当你受到有来源的伤害后，若你可以对伤害来源使用【杀】，你视为对其使用【杀】并令其附加1层${get.poptip('bts_glossary_abnormal_scary_faq')}。`,
     bts_sk_quzhu: '驱逐',
     bts_sk_quzhu_info: `锁定技，当你使用【杀】指定目标后，令目标附加1层${get.poptip('bts_glossary_abnormal_scary_faq')}`,
 
@@ -246,8 +274,8 @@ export const translate = {
 
 export const simpleTranslate = {
     bts_sk_yueding_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}，后2次用杀不能被响应（${get.poptip('bts_glossary_xingqi_faq')}3次）`,
-    bts_sk_fuchou_info: `准备阶段，-1杀令≥1名其他角色选择：①-1牌；②受1点伤害，-1${get.poptip('bts_glossary_abnormal_scary_faq')}`,
-    bts_sk_jiaren_info: `锁；受伤时，对来源用杀并令其+1${get.poptip('bts_glossary_abnormal_scary_faq')}`,
+    bts_sk_fuchou_info: `准备阶段开始时，-1杀令至少1名其他角色选择：①-1牌；②受你造成的1点伤害并-1${get.poptip('bts_glossary_abnormal_scary_faq')}`,
+    bts_sk_jiaren_info: `锁；受到有来源的伤害后，若可对其用杀，对来源用杀并令其+1${get.poptip('bts_glossary_abnormal_scary_faq')}`,
     bts_sk_quzhu_info: `锁；用杀指定目标后令其+1${get.poptip('bts_glossary_abnormal_scary_faq')}`,
 };
 

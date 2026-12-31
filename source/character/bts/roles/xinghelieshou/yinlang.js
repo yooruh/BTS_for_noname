@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'xinghelieshou';
 export const title = '量子·虚无·封禁玩家'; // 属性·命途
 export const intro =
-    `${B('银狼')}是异常干扰：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_fenghao'))}用${get.poptip('bts_glossary_nuqi_faq')}附加诅咒，${B(get.poptip('bts_sk_chengxu'))}在指定目标后随机附加${get.poptip('bts_glossary_jichu_abnormal_faq')}，${B(get.poptip('bts_sk_genggai'))}弃【杀】把一名角色的属性复制给另一名角色。` +
-    `<li>目标异常种类越多，${get.poptip('bts_sk_fenghao')}回${get.poptip('bts_glossary_nuqi_faq')}越强`;
+    `${B('银狼')}　专给对手添麻烦。用【杀】点人就能靠${get.poptip('bts_sk_chengxu')}附加随机异常。场上有人带属性时，出牌开始还可弃【杀】发动${get.poptip('bts_sk_genggai')}。先用${get.poptip('bts_sk_fenghao')}挂${get.poptip('bts_curse')}再打伤害。` +
+    `<br><b>主公</b>　优先管住下家能出手的人。` +
+    `<br><b>忠臣</b>　给主公够得着的反贼挂${get.poptip('bts_curse')}。` +
+    `<br><b>反贼</b>　${get.poptip('bts_sk_fenghao')}留给主公，提醒同伴趁早补刀。` +
+    `<br><b>内奸</b>　对异常多的人开${get.poptip('bts_sk_fenghao')}，能省下${get.poptip('bts_glossary_nuqi_faq')}。` +
+    `<br><b>克制</b>　在她出牌前拆走【杀】，中了${get.poptip('bts_curse')}尽量别接伤害。`;
 
 export const character = {
     bts_ch_yinlang: {
@@ -17,6 +21,13 @@ export const character = {
 export const skill = {
     // ── 终结技·封号（源 st_fenghao = ZeroCardViewAsSkill，L2446-2470）──
     bts_sk_fenghao: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5 怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给另一人附加随机基础异常和诅咒，按其异常种类回怒', tags: ['施加诅咒', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -86,6 +97,13 @@ export const skill = {
 
     // ── 锁定技·程序（源 st_chengxu = TriggerSkill Compulsory TargetSpecified/MarkChanged，V2.5）──
     bts_sk_chengxu: {
+        bts_profile: [
+            {
+                timing: '发动封号、更改、用杀指定目标或回合内他人获附加时', condition: '锁定', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '给目标施加随机基础异常', tags: ['施加随机异常', '用杀受益'],
+            },
+        ],
         // 源为锁定触发技（Skill_Compulsory）、非终结技本体 → 勿标 bts_ultimate（S-B/缇宝忙碌先例）。
         // V2.5 描述：「当你发动终结技、使用【杀】指定一个目标后，或当其他角色于你的回合内
         // 附加或移除属性后，其附加一种随机基础异常」——新增「终结技」与「移除属性」两条入口。
@@ -142,10 +160,17 @@ export const skill = {
     // V2.5 重做：只能出牌阶段开始时发动；目标由「有属性者 + 另一角色继承」改为
     // 「弃【杀】选一名其他角色，其附加场上有属性中的随机一种」。
     bts_sk_genggai: {
+        bts_profile: [
+            {
+                timing: '出牌阶段开始', condition: '有人持有元素，弃杀', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '从有属性的角色中随机复制元素给另一人', tags: ['弃杀', '需要元素', '附元素'],
+            },
+        ],
         trigger: { player: 'phaseUseBegin' },
         filter(event, player) {
             return (
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer((p) => lib.bts.api.getNature(null, p))
             );
         },
@@ -155,8 +180,7 @@ export const skill = {
                     prompt: '更改：弃置一张【杀】，令一名其他角色附加场上随机一种属性',
                     position: 'h',
                     filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     filterTarget: (card, source, target) => target !== source,
                     // cost 型触发技由内联 ai 决定是否发动：有敌方才换（属性会使程序追加异常）
                     ai1: (card) => 6 - get.value(card),
@@ -205,11 +229,11 @@ export const translate = {
     bts_sk_fenghao: '账号已封禁',
     bts_sk_fenghao_ab: '封号',
     bts_sk_fenghao_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
-        + `令其附加2层诅咒，若你为${get.poptip('bts_glossary_xingqi_faq')}，额外附加1层，若其拥有的异常种类数大于2/4，你回复1/2点${get.poptip('bts_glossary_nuqi_faq')}。`,
+        + `先令其附加1层随机${get.poptip('bts_glossary_jichu_abnormal_faq')}，再附加2层诅咒，若你为${get.poptip('bts_glossary_xingqi_faq')}，额外附加1层，若其拥有的异常种类数大于2/4，你回复1/2点${get.poptip('bts_glossary_nuqi_faq')}。`,
     bts_sk_chengxu: '程序',
-    bts_sk_chengxu_info: `锁定技，当你发动${get.poptip('bts_sk_fenghao')}、${get.poptip('bts_sk_genggai')}或使用【杀】指定一个目标后，或当其他角色于你的回合内获得附加后，令其附加一种随机${get.poptip('bts_glossary_jichu_abnormal_faq')}。`,
+    bts_sk_chengxu_info: `锁定技，当你发动${get.poptip('bts_glossary_ultimate_faq')}或使用【杀】指定目标后，这些目标各附加1层随机${get.poptip('bts_glossary_jichu_abnormal_faq')}（同一次结算的目标共享同一种异常）；你的回合内，任意角色（含你）增加或移除属性标记后，该角色附加1层随机${get.poptip('bts_glossary_jichu_abnormal_faq')}。`,
     bts_sk_genggai: '更改',
-    bts_sk_genggai_info: '出牌阶段开始时，若场上有属性，你可以弃置一张【杀】并选择一名其他角色，其附加场上有的一种随机属性（若其拥有属性则附加该属性）。',
+    bts_sk_genggai_info: '出牌阶段开始时，若场上有属性，你可以弃置一张【杀】并选择一名其他角色，随机从场上有属性的角色中选取一名，将其属性附加给目标。',
 
     '$bts_sk_fenghao1': "战斗体验该优化了",
     '$bts_sk_fenghao2': "哼，就这速度？太慢了！",
@@ -221,10 +245,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_fenghao_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+2层诅咒（${get.poptip('bts_glossary_xingqi_faq')}+3），`
-        + `其异常种类>2/4则你+1/2${get.poptip('bts_glossary_nuqi_faq')}`,
-    bts_sk_chengxu_info: `锁；你发动${get.poptip('bts_sk_fenghao')}/${get.poptip('bts_sk_genggai')}/用杀指定目标后，或他人于你回合内被附加后，令其+1种随机${get.poptip('bts_glossary_jichu_abnormal_faq')}`,
-    bts_sk_genggai_info: '出牌阶段开始时，若场上有属性，可-1杀选择1名其他角色，其附加场上有的一种随机属性（若其已有属性则附加该属性）',
+    bts_sk_fenghao_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}并选1名其他角色，先令其附加1层随机基础异常（麻痹、烧伤、中毒、睡眠、冻结或石化之一），再+2层${get.poptip('bts_curse')}（若你为${get.poptip('bts_glossary_xingqi_faq')}额外+1层）；随后若其异常种类不少于5种则你+2${get.poptip('bts_glossary_nuqi_faq')}，否则若不少于3种则你+1${get.poptip('bts_glossary_nuqi_faq')}`,
+    bts_sk_chengxu_info: `锁；你发动${get.poptip('bts_glossary_ultimate_faq')}或使用杀指定目标后，这些目标各+1层随机${get.poptip('bts_glossary_jichu_abnormal_faq')}（同一次共享同一种）；你的回合内任意角色（含你）增加或移除属性标记后，该角色+1层随机${get.poptip('bts_glossary_jichu_abnormal_faq')}`,
+    bts_sk_genggai_info: '出牌阶段开始时，若场上有属性，可-1杀选择1名其他角色，将场上随机一名有属性角色的属性附加给目标',
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

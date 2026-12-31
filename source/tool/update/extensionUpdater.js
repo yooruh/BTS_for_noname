@@ -990,7 +990,7 @@ class ExtensionUpdater {
         if (this.mode === 'code') {
             candidates = candidates.filter(utils.isCodePath);
         }
-        // anim/ 不在 Directory.json 内（演出素材只随拓展包）：清理时一律跳过，
+        // anim/ 不在 Directory.json 内（演出素材由可选内容管理）：清理时一律跳过，
         // 否则整包覆盖/无本地清单回退路径会把动画删掉（D4.6）。
         candidates = candidates.filter((p) => p !== 'anim' && !p.startsWith('anim/'));
 

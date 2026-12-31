@@ -61,7 +61,7 @@ export async function content(config, pack) {
     installMarkSourceTrack();
     // 规则类注册：技能效果自注册自定义事件（bts_pet_*/bts_resource_add/… 的 hookmap 置位）。
     installCustomEventHooks();
-    // 非游戏规则注册：AI 选将（评分/流派；tool/ai/characterPick.js）。
+    // 非游戏规则注册：AI 选将（评分/技能分析；tool/ai/characterPick.js）。
     installCharacterPickAI();
     // 规则类注册：AI 防重试守卫（全局技能 bts_aiGuardReset）——模式加载完成后再安装，
     // 避免 global 列表被模式覆盖。
@@ -87,12 +87,12 @@ export async function content(config, pack) {
 export const updateContent = [
     {
         type: "text", addText: true, data: `<div style="text-align: left;font-size: 16px;">
-① 优化了打包逻辑，将较小存储占用的版本作为崩铁杀默认版本<br>
-② 优化了技能AI及技能描述和结算提示，简化了部分技能的操作<br>
-③ 调整了针对太阳神底层差异导致的机制适配，现在的底层函数更偏向于无名杀原生功能<br>
-④ 调整了部分角色的强度<br>
+① 修复了部分机型安装组件失败的问题<br>
+② 优化了部分角色的技能结算，为无名杀特有的代码重写了部分描述<br>
+③ 优化身份局的选将与技能配合，AI 引爆异常前会考虑队友的行动顺序、护盾和减伤<br>
+④ 修复联机演出等待和可选内容断点续传问题，导入旧版资源时默认保留新版文件<br>
 <hr>
-<li>由于太阳神已经支持了手机版，无名杀版本以后的开发方向将转为联机及单机的其他模式</li>
+<li>各位2027新年快乐！</li>
 </div>`
     }
 ];

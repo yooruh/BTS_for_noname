@@ -1,11 +1,16 @@
 // 长夜月（源 animal.lua L8845-8960）—— 长夜忆灵组合模板。
-// 技能：无眠（终结技·至暗之谜+召唤长夜）、同行（扣血得忆质+致命）、咒礼（结束阶段失体召唤长夜）、
-//       长夜：漆黑（源占位空技能、重召回血在 AddPet）、余露（忆质≥8霜伤收束）、夜影（距离修正）。
+// 技能：无眠（终结技·至暗之谜+召唤长夜）、同行（扣血得忆质+致命）、昼离（结束阶段失体召唤长夜）、
+//       长夜：漆黑（自己回合内失去体力后回复）、雨露（忆质≥8霜伤收束）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'huangjinyi';
 export const title = '冰·记忆·隐秘的陌客'; // 属性·命途
 export const intro =
-    `${B('长夜月')}靠${get.poptip('bts_glossary_bless_zhianzhimi_faq')}攒${get.poptip('bts_glossary_yizhi_faq')}，召出${get.poptip('bts_ch_changye')}再用余露的霜伤收尾。`;
+    `${B('长夜月')}　擅长挨打后反击。结束阶段可用一点体力召唤${get.poptip('bts_ch_changye')}。${get.poptip('bts_sk_wumian')}给的${get.poptip('bts_glossary_bless_zhianzhimi_faq')}能让一次扣血攒七枚${get.poptip('bts_glossary_yizhi_faq')}，攒到八枚，${get.poptip('bts_sk_yulu')}会移走${get.poptip('bts_ch_changye')}并打出霜伤。` +
+    `<br><b>主公</b>　先用${get.poptip('bts_sk_wumian')}再接伤害，少花自己的体力。` +
+    `<br><b>忠臣</b>　攒好忆质，让攻击你的反贼承受雨露的霜伤。` +
+    `<br><b>反贼</b>　盯着主公打，别让反击落到无关的人身上。` +
+    `<br><b>内奸</b>　${get.poptip('bts_ch_changye')}在场时，自己回合内失去体力后能回复1点，受到伤害不会触发。` +
+    `<br><b>克制</b>　先拆她的进攻牌，${get.poptip('bts_glossary_bless_zhianzhimi_faq')}在身时别轻易打出第一点伤害。`;
 
 export const character = {
     bts_ch_changyeyue: {
@@ -23,7 +28,7 @@ export const transformCharacter = {
         sex: 'female',
         group: 'huangjinyi',
         hp: 1,
-        skills: ['bts_sk_qihei', 'bts_sk_yulu', 'bts_sk_yeying'],
+        skills: ['bts_sk_qihei', 'bts_sk_yulu'],
     },
     // 组合形态（源 changyeyue_and_changye，L8954-8960）：5体力，技能并集。
     bts_ch_changyeyue_and_changye: {
@@ -37,7 +42,6 @@ export const transformCharacter = {
             'bts_sk_zhouli',
             'bts_sk_qihei',
             'bts_sk_yulu',
-            'bts_sk_yeying',
         ],
     },
 };
@@ -51,6 +55,13 @@ export const skill = {
     // ── 终结技·无眠（源 st_wumian = SkillCard + ZeroCardViewAsSkill，L8846-8868）──
     // 出牌阶段，失5怒气，附加2层至暗之谜祝福（星启改为4层），并召唤长夜。
     bts_sk_wumian: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '召唤长夜并附加祝福', tags: ['召唤', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         // 召唤忆灵的技能均为 unique:true（实现约定：防被复制或随技能检索异常）
@@ -75,13 +86,13 @@ export const skill = {
         },
         ai: {
             // AI 口径：怒气≥5 发动；收益=至暗之谜（扣血获忆质×7；星启 2层→4层）+召唤长夜
-            //（+1体力上限/体力；首召另得余露/夜影；重复召唤由漆黑回复1点）（源 animal.lua L8846-8868）
+            // 首召增加体力上限和体力并获得漆黑与雨露。
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_wumian'))
                     return -1;
                 if (!lib.bts.api.getAngry(player, 5)) return -1; // filter 同门：怒气不足不可用
                 let value = 7; // 基础：至暗之谜 + 长夜召唤
-                if (!lib.bts.api.getPet(player, 'changye')) value += 1; // 首召：+1体力上限/体力并得余露/夜影
+                if (!lib.bts.api.getPet(player, 'changye')) value += 1; // 首召：+1体力上限/体力并得漆黑、雨露
                 if (lib.bts.api.god(player)) value += 1; // 星启：至暗之谜 2层→4层（×7忆质窗口翻倍）
                 if (lib.bts.api.getBless(player, 'zhianzhimi')) value -= 1; // 已有层数：刷新延长而非首入
                 return Math.min(9, value);
@@ -96,6 +107,13 @@ export const skill = {
     // ── 锁定技·同行（源 st_tongxing = TriggerSkill Compulsory HpChanged，L9228-9246）──
     // 扣减体力后，获得1枚忆质；若拥有至暗之谜祝福，改为7枚。然后若没有致命祝福，附加1层。
     bts_sk_tongxing: {
+        bts_profile: [
+            {
+                timing: '扣减体力后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '积累标记并按条件获得致命', tags: ['自身扣血'],
+            },
+        ],
         trigger: { player: ['damageEnd', 'loseHpEnd'] },
         forced: true,
         filter(event) {
@@ -115,9 +133,16 @@ export const skill = {
         },
     },
 
-    // ── 触发技·咒礼（源 st_zhouli = TriggerSkill EventPhaseStart Finish，L8892-8905）──
+    // ── 触发技·昼离（源 st_zhouli = TriggerSkill EventPhaseStart Finish，L8892-8905）──
     // 结束阶段开始时，可失去1点体力，召唤长夜。
     bts_sk_zhouli: {
+        bts_profile: [
+            {
+                timing: '结束阶段', condition: '支付一点体力', cost: '失去体力',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '召唤长夜', tags: ['主动失血', '召唤', '爱诗受益'],
+            },
+        ],
         bts_nature_player: true,
         // 召唤忆灵的技能均为 unique:true（实现约定：防被复制或随技能检索异常）
         unique: true,
@@ -129,7 +154,7 @@ export const skill = {
         async cost(event, trigger, player) {
             // 源 L8896-8898：askForSkillInvoke 确认（仅选择），失体移入 content 结算
             const result = await player
-                .chooseBool('咒礼：是否失去1点体力并召唤长夜？')
+                .chooseBool('昼离：是否失去1点体力并召唤长夜？')
                 .set(
                     'ai',
                     // AI 口径：体力>1 才发动——失体后靠合体回复1（净 hp 不变、上限+1），
@@ -149,24 +174,41 @@ export const skill = {
         ai: { result: { player: 1 } },
     },
 
-    // ── 锁定技·漆黑（源 st_qihei = TriggerSkill Compulsory Damaged，L8908-8914）──
-    // 源壳为空（效果硬编码在 AddPet）；监听 bts_pet_add——长夜重复召唤时回复 1 体力（源 L807-810；D-008）。
+    // 漆黑（源 V2.7 L10038–10050）：仅监听失去体力，伤害扣血不触发。
     bts_sk_qihei: {
+        bts_acquire: '长夜在场',
+        bts_profile: [
+            {
+                timing: '自己回合内失去体力后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '回复体力', tags: ['自疗'],
+            },
+        ],
         charlotte: true,
-        trigger: { player: 'bts_pet_add' },
+        trigger: { player: 'loseHpEnd' },
+        // 先于忆灵生命池扣减结算，否则长夜归零换回本体时会先失去漆黑。
+        firstDo: true,
         forced: true,
-        filter(event) {
-            return event.pet === 'changye' && event.repeated;
+        filter(event, player) {
+            return _status.currentPhase === player && event.num > 0;
         },
         async content(event, trigger, player) {
             await player.recover(player);
         },
     },
 
-    // ── 锁定技·余露（源 st_yulu，L8916-8933）──
+    // ── 锁定技·雨露（源 st_yulu，L8916-8933）──
     // 忆质≥8 时移除全部忆质与长夜，对上个伤害你者造成 1 点霜伤害。源在 MarkChanged（累计>7）
     // 触发、无需实际扣血——引擎差异（有意简化）：以 addMark 事件承接。
     bts_sk_yulu: {
+        bts_acquire: '长夜在场',
+        bts_profile: [
+            {
+                timing: '长夜在场时', condition: '忆质增加后达到八枚且上次伤害来源仍存活，锁定', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '移除长夜及标记，伤害关联角色', tags: ['直接伤害', '反伤关联角色'],
+            },
+        ],
         trigger: { player: 'addMark' },
         forced: true,
         filter(event, player) {
@@ -190,21 +232,6 @@ export const skill = {
                 lib.bts.api.setDamageNature(damage, 'frost');
                 await damage;
             }
-        },
-    },
-
-    // ── 锁定技·夜影（源 st_yeying = DistanceSkill，L8935-8952）──
-    // 拥有此技能的角色距离极近（-1000）；场上有任何角色拥有此技能时，其他角色计算距离时+1。
-    bts_sk_yeying: {
-        charlotte: true,
-        mod: {
-            globalTo(from, to, distance) {
-                // 源 L8944-8946：目标是持有者 → 距离-1000（极近）
-                if (to.hasSkill('bts_sk_yeying')) return -1000;
-                // 源 L8947-8949：任何角色持有 → 计算距离+1
-                if (game.hasPlayer((player) => player.hasSkill('bts_sk_yeying')))
-                    return distance + 1;
-            },
         },
     },
 };
@@ -242,17 +269,15 @@ export const translate = {
     bts_sk_wumian_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，附加2层${get.poptip('bts_glossary_bless_zhianzhimi_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}则改为4层），`
         + `并召唤${get.poptip('bts_ch_changye')}。`,
     bts_sk_tongxing: '同行',
-    bts_sk_tongxing_info: `锁定技，扣减体力后，获得1枚${get.poptip('bts_glossary_yizhi_faq')}；若你拥有${get.poptip('bts_glossary_bless_zhianzhimi_faq')}，`
-        + `改为7枚。然后若没有${get.poptip('bts_glossary_bless_fatal_faq')}，附加1层${get.poptip('bts_glossary_bless_fatal_faq')}。`,
+    bts_sk_tongxing_info: `锁定技，扣减体力后，你获得与扣减量等量的${get.poptip('bts_glossary_yizhi_faq')}；若你拥有${get.poptip('bts_glossary_bless_zhianzhimi_faq')}，`
+        + `改为获得7倍。然后若没有${get.poptip('bts_glossary_bless_fatal_faq')}，附加1层${get.poptip('bts_glossary_bless_fatal_faq')}。`,
     bts_sk_zhouli: '昼离',
-    bts_sk_zhouli_info: `结束阶段开始时，你可以失去1点体力，召唤${get.poptip('bts_ch_changye')}。`,
+    bts_sk_zhouli_info: `结束阶段开始时，若${get.poptip('bts_ch_changye')}未在场，你可以失去1点体力，召唤${get.poptip('bts_ch_changye')}。若如此做且你拥有${get.poptip('bts_sk_aishi')}，你获得1枚${get.poptip('bts_glossary_yizhi_faq')}。`,
     bts_sk_qihei: '漆黑',
-    bts_sk_qihei_info: `锁定技，当${get.poptip('bts_ch_changye')}被重复召唤时，你回复1点体力。`,
+    bts_sk_qihei_info: '锁定技，当你于自己的回合内失去体力后，你回复1点体力。',
     bts_sk_yulu: '雨露',
-    bts_sk_yulu_info: `锁定技，${get.poptip('bts_glossary_yizhi_faq')}不少于8枚时，移除全部${get.poptip('bts_glossary_yizhi_faq')}与${get.poptip('bts_ch_changye')}，`
-        + `对伤害关联角色造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}伤害。`,
-    bts_sk_yeying: '夜影',
-    bts_sk_yeying_info: '锁定技，拥有此技能的角色距离极近；其他角色计算距离时+1。',
+    bts_sk_yulu_info: `锁定技，${get.poptip('bts_glossary_yizhi_faq')}增加后，若其不少于8枚且上次对你造成伤害的角色仍存活，移除全部${get.poptip('bts_glossary_yizhi_faq')}与${get.poptip('bts_ch_changye')}，`
+        + `对该角色造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}伤害。`,
     bts_bless_zhianzhimi: '至暗之谜祝福',
     bts_mk_yizhi: '忆质',
     bts_pet_changye: '长夜',
@@ -277,10 +302,11 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_wumian_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+${get.poptip('bts_glossary_bless_zhianzhimi_faq')}并召唤${get.poptip('bts_ch_changye')}`,
-    bts_sk_tongxing_info: `锁；-体力后+1${get.poptip('bts_glossary_yizhi_faq')}；若你拥有${get.poptip('bts_glossary_bless_zhianzhimi_faq')}，改为7枚，然后确保拥有${get.poptip('bts_glossary_bless_fatal_faq')}`,
-    bts_sk_zhouli_info: `结束阶段可-1体力召唤${get.poptip('bts_ch_changye')}`,
-    bts_sk_yulu_info: `锁；${get.poptip('bts_glossary_yizhi_faq')}不少于8枚时，移除全部${get.poptip('bts_glossary_yizhi_faq')}与${get.poptip('bts_ch_changye')}，对伤害关联角色造成1点霜属性伤害`,
+    bts_sk_wumian_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}，附加2层${get.poptip('bts_glossary_bless_zhianzhimi_faq')}（若为${get.poptip('bts_glossary_xingqi_faq')}则改为4层），并召唤${get.poptip('bts_ch_changye')}`,
+    bts_sk_tongxing_info: `锁；-体力后+等量${get.poptip('bts_glossary_yizhi_faq')}（若你拥有${get.poptip('bts_glossary_bless_zhianzhimi_faq')}则改为7倍），然后确保拥有${get.poptip('bts_glossary_bless_fatal_faq')}`,
+    bts_sk_zhouli_info: `结束阶段开始时，若${get.poptip('bts_ch_changye')}未在场，可-1体力召唤${get.poptip('bts_ch_changye')}（若你拥有${get.poptip('bts_sk_aishi')}，再+1枚${get.poptip('bts_glossary_yizhi_faq')}）`,
+    bts_sk_qihei_info: '锁；自己回合内失去体力后+1体力',
+    bts_sk_yulu_info: `锁；${get.poptip('bts_glossary_yizhi_faq')}不少于8枚时，若最近有角色对你造成过伤害且其仍存活，移除全部${get.poptip('bts_glossary_yizhi_faq')}与${get.poptip('bts_ch_changye')}，并对该角色造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}伤害`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

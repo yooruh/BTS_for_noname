@@ -3316,12 +3316,12 @@
     "md5": "a79d225b796e8d6f67adc21e47685271"
   },
   "Directory.json": {
-    "size": 174827,
+    "size": 175158,
     "md5": null
   },
   "extension.js": {
-    "size": 5017,
-    "md5": "4fdd63cede1e43a27ed3dd8cda81a25e"
+    "size": 5148,
+    "md5": "8297975859ba2103422f58f796c0f4e3"
   },
   "image/character/bts_ch_agelaiya.png": {
     "size": 166670,
@@ -5468,8 +5468,8 @@
     "md5": "0a224075d1cd258aac5d1554f9144c01"
   },
   "info.json": {
-    "size": 154,
-    "md5": "ce001076fc9a719311bbda8a7b5feb3f"
+    "size": 152,
+    "md5": "8144dab43a97c523e1a0d58d9a14d963"
   },
   "LICENSE": {
     "size": 35147,
@@ -5496,360 +5496,360 @@
     "md5": "9e94dd39fe593d751b1c9185d503ad6f"
   },
   "source/character/bts/roles/erxiangleyuan/aha.js": {
-    "size": 19895,
-    "md5": "6c0679400277c31f6f2124f666b69236"
+    "size": 21860,
+    "md5": "eb9cdf22437a9f3bed28748caa0e3758"
   },
   "source/character/bts/roles/erxiangleyuan/feiying.js": {
-    "size": 12323,
-    "md5": "430520d5ce585b7ea6fe05248fa550ee"
+    "size": 14102,
+    "md5": "2e7695449f7ac71b8934fa2400eb196b"
   },
   "source/character/bts/roles/erxiangleyuan/huohua.js": {
-    "size": 17731,
-    "md5": "b96368cd4235ab55dff773a42ab67a99"
+    "size": 21611,
+    "md5": "f53604e0dd32f253dbca8f74d90f3764"
   },
   "source/character/bts/roles/gongsi/feicui.js": {
-    "size": 13074,
-    "md5": "a6f464bf2aa1a1ba1a4936303ea6c982"
+    "size": 14270,
+    "md5": "f50dd20d392264e4ef06cb4c7ea32e72"
   },
   "source/character/bts/roles/gongsi/shajin.js": {
-    "size": 15850,
-    "md5": "73e98139171b9e787b7a23b038c3b7e1"
+    "size": 18196,
+    "md5": "12e350e4f9f37df30255582828267902"
   },
   "source/character/bts/roles/gongsi/shajin_xilang.js": {
-    "size": 16162,
-    "md5": "f69efb4e2b2d35870aab8210b88184cb"
+    "size": 17930,
+    "md5": "50803cddb49e773193e563200a0ea85e"
   },
   "source/character/bts/roles/gongsi/tuopa.js": {
-    "size": 11089,
-    "md5": "98834e43e9dcff5ecfe06153eb77aff3"
+    "size": 13596,
+    "md5": "8cbb3821ca92de2111e5e4637df352fb"
   },
   "source/character/bts/roles/gongsi/zhenzhu.js": {
-    "size": 25277,
-    "md5": "2cb98adfc0e8fdfe0e20cb181bb50ad9"
+    "size": 27907,
+    "md5": "40d5f7cfc8bd854c9f18c939de622b57"
   },
   "source/character/bts/roles/heitakongjianzhan/aisida.js": {
-    "size": 11167,
-    "md5": "0f86866979087754748b742f18a2feb6"
+    "size": 12769,
+    "md5": "8fca22093fb7af1683a0dec0efad66cf"
   },
   "source/character/bts/roles/heitakongjianzhan/alan.js": {
-    "size": 9713,
-    "md5": "0c0b2ec13c317dce851c901a44930784"
+    "size": 11293,
+    "md5": "f9b93d89bf5623656377f9188cb7a42e"
   },
   "source/character/bts/roles/heitakongjianzhan/daheita.js": {
-    "size": 15418,
-    "md5": "d08d42207f2f56d050a8f75a65a774dc"
+    "size": 16884,
+    "md5": "5b50eb6cdcc0407229767cf735b1e138"
   },
   "source/character/bts/roles/heitakongjianzhan/heita.js": {
-    "size": 14506,
-    "md5": "e8addee832fcd0539bea6d812e0e93bf"
+    "size": 16072,
+    "md5": "88ee173ac6b2f512b0dc146c0befe874"
   },
   "source/character/bts/roles/heitakongjianzhan/ruanmei.js": {
-    "size": 16021,
-    "md5": "b8f53cf2e968f54f34273154df38171c"
+    "size": 17460,
+    "md5": "0fb957290f350ade96eabef31fb430b3"
   },
   "source/character/bts/roles/huangjinyi/agelaiya.js": {
-    "size": 17575,
-    "md5": "4ce58d583927a218b1934b56d0f891b6"
+    "size": 20338,
+    "md5": "b3c3df6c18c8a306d5aeddff7ec52a91"
   },
   "source/character/bts/roles/huangjinyi/baie.js": {
-    "size": 62714,
-    "md5": "47767d069ab6fe946e138e86b802f61c"
+    "size": 67859,
+    "md5": "c6c4b4fcebf3619667123d917df84bed"
   },
   "source/character/bts/roles/huangjinyi/changyeyue.js": {
-    "size": 15682,
-    "md5": "dfb088ea008e6613155fbb1296b51a54"
+    "size": 17833,
+    "md5": "d8e3e459bd6f6f2aec870c9283da1529"
   },
   "source/character/bts/roles/huangjinyi/danheng_tenghuang.js": {
-    "size": 15655,
-    "md5": "b2a9f7abcebc0205f2c2e283f72667cb"
+    "size": 17769,
+    "md5": "104f33fccfec0b08fd61777cabb1824e"
   },
   "source/character/bts/roles/huangjinyi/fengjin.js": {
-    "size": 22784,
-    "md5": "4421e27991783d459704a5ca18aa5a90"
+    "size": 24726,
+    "md5": "d1c8c010f67b348b2298271837b95ca7"
   },
   "source/character/bts/roles/huangjinyi/haiseyin.js": {
-    "size": 18002,
-    "md5": "fa3fa4d44e7545a2ff2a4a1dd6d97f16"
+    "size": 20461,
+    "md5": "c754af0deb81c4713ed18744095704e1"
   },
   "source/character/bts/roles/huangjinyi/kelvdela.js": {
-    "size": 19356,
-    "md5": "9cd7d89396864653f4c89df3686d36b0"
+    "size": 21997,
+    "md5": "a736fdd94e2f81ecce23bd618076eec6"
   },
   "source/character/bts/roles/huangjinyi/nakexia.js": {
-    "size": 15785,
-    "md5": "7aed2a04f212633fe9b691495e62f930"
+    "size": 18119,
+    "md5": "fbee09f548d1b4111eb5dd9482d0035e"
   },
   "source/character/bts/roles/huangjinyi/saifeier.js": {
-    "size": 16217,
-    "md5": "4fb4b4343b9f86964de7d8126be3cdd5"
+    "size": 18311,
+    "md5": "9d092723aa10d8905fb02d59fcc8a831"
   },
   "source/character/bts/roles/huangjinyi/tibao.js": {
-    "size": 13672,
-    "md5": "63316b02210c34a742624039764f936e"
+    "size": 15760,
+    "md5": "5f3eaea8b91608651cef29e7ad2139f4"
   },
   "source/character/bts/roles/huangjinyi/wandi.js": {
-    "size": 14576,
-    "md5": "a0e8ec2333fd0a1e4b2b446a2b2fd06f"
+    "size": 17968,
+    "md5": "1577b19a060139873eeaed5affe4b227"
   },
   "source/character/bts/roles/huangjinyi/xiadie.js": {
-    "size": 22254,
-    "md5": "df4d787052251257a617827a6d5b3cc6"
+    "size": 25595,
+    "md5": "f53b38e22db0bc763af364cb7a26d75f"
   },
   "source/character/bts/roles/huangjinyi/xilian.js": {
-    "size": 34274,
-    "md5": "d444ec2fdc6982f2716c424a03079d92"
+    "size": 36355,
+    "md5": "a1aab7feeb6ed232866142238bf5da23"
   },
   "source/character/bts/roles/pinuokangni/jialahe.js": {
-    "size": 10409,
-    "md5": "6b97d8403c4cc830a150f38393c53599"
+    "size": 12445,
+    "md5": "f62df5e033b0b21ad9266c5609b8a26a"
   },
   "source/character/bts/roles/pinuokangni/misha.js": {
-    "size": 12170,
-    "md5": "41b7ecd90b6b10aa49ac56d16a6970f0"
+    "size": 14159,
+    "md5": "ae319f0257482d536abd911e90c3b814"
   },
   "source/character/bts/roles/pinuokangni/zhigengniao.js": {
-    "size": 16860,
-    "md5": "0c2c95ae63315da315c2d96fa720d496"
+    "size": 18853,
+    "md5": "dff760ac68a999f48cf26fc8b5b6c22d"
   },
   "source/character/bts/roles/pinuokangni/zhigengniao_qingge.js": {
-    "size": 23503,
-    "md5": "401678d3816e1ef32fc92bd5bffc9e47"
+    "size": 27258,
+    "md5": "5d29befd2e96f1b9f542dad182789afa"
   },
   "source/character/bts/roles/xianzhou/bailu.js": {
-    "size": 14233,
-    "md5": "4454d12f820eda3ec39f8b5d1bcdc600"
+    "size": 16279,
+    "md5": "8059e25ee1ce4c7f8560fff55054d1ff"
   },
   "source/character/bts/roles/xianzhou/danheng_yinyue.js": {
-    "size": 10061,
-    "md5": "efd5cda6025292ee1e126767b4dc3a4f"
+    "size": 12359,
+    "md5": "b735aa5d11d9f28e929c1bf121608f53"
   },
   "source/character/bts/roles/xianzhou/feixiao.js": {
-    "size": 23566,
-    "md5": "db15450254b333cfaa0a32f7ec5a20ec"
+    "size": 25642,
+    "md5": "d14db10c0ee99519ce64c5f2b28c80d2"
   },
   "source/character/bts/roles/xianzhou/fuxuan.js": {
-    "size": 11990,
-    "md5": "ce0917a078241cf4c7b4f4937c91cbb1"
+    "size": 13941,
+    "md5": "199e61c90d3e1269f9538e98df278cf5"
   },
   "source/character/bts/roles/xianzhou/guinaifen.js": {
-    "size": 11311,
-    "md5": "275c9653b2e65f27b75911fd6d53fe3e"
+    "size": 13535,
+    "md5": "e046723de6d5bcf1cf3055c13677bfa2"
   },
   "source/character/bts/roles/xianzhou/hanya.js": {
-    "size": 8407,
-    "md5": "0bc1a6f5cbf28854749be06a6984b461"
+    "size": 10709,
+    "md5": "25fddbba438bc0bc253018cbeccf2d51"
   },
   "source/character/bts/roles/xianzhou/huohuo.js": {
-    "size": 9972,
-    "md5": "9a6e82aac001fb6ce6872803db5c232c"
+    "size": 11625,
+    "md5": "d3a89ab4c92dfca8213397ed8e99e963"
   },
   "source/character/bts/roles/xianzhou/jiaoqiu.js": {
-    "size": 13428,
-    "md5": "9c3e63456f19faab75b1bfd1dd639038"
+    "size": 15195,
+    "md5": "d4d24bae0f903cecb49edd1e6de18c6f"
   },
   "source/character/bts/roles/xianzhou/jingliu.js": {
-    "size": 18343,
-    "md5": "ea6e8b3ba0f63e5c20e24908d2bf0e33"
+    "size": 21199,
+    "md5": "907844a1f4d611a2e986c253ba13abe2"
   },
   "source/character/bts/roles/xianzhou/jingyuan.js": {
-    "size": 15838,
-    "md5": "ad1668a977ef6e9742758db4a9c59769"
+    "size": 17774,
+    "md5": "181d039332183ff2c8e25c5fbcc42957"
   },
   "source/character/bts/roles/xianzhou/lingsha.js": {
-    "size": 19899,
-    "md5": "d591df7801a6755e8ad87874f6cbc1ce"
+    "size": 22204,
+    "md5": "44a5d11779dc63c721a9ce0494f46665"
   },
   "source/character/bts/roles/xianzhou/luocha.js": {
-    "size": 15974,
-    "md5": "8b42acd5e192b54c3733ef75f3dc7c5d"
+    "size": 17781,
+    "md5": "b402f71935b9454e4f581136c80bcf1a"
   },
   "source/character/bts/roles/xianzhou/moze.js": {
-    "size": 23228,
-    "md5": "3699eeeecc7da616c96c691a48887426"
+    "size": 25128,
+    "md5": "153583e033aaa78d7b33c1350d143f59"
   },
   "source/character/bts/roles/xianzhou/qingque.js": {
-    "size": 11117,
-    "md5": "03aac31d81f4da0bd98f4a204f5e7fb8"
+    "size": 14126,
+    "md5": "99371d2bee499589fa5970a310065a2e"
   },
   "source/character/bts/roles/xianzhou/sushang.js": {
-    "size": 11842,
-    "md5": "201ffda4195615fa9b3bc6c497a288f4"
+    "size": 13652,
+    "md5": "7b3d342d2ea37b97fd73c8316749dadc"
   },
   "source/character/bts/roles/xianzhou/tingyun.js": {
-    "size": 9090,
-    "md5": "26e59755dd98212e49a259cd96c96682"
+    "size": 10855,
+    "md5": "0af0d0cde913676d21bf967b05ae3f99"
   },
   "source/character/bts/roles/xianzhou/tingyun_wangguiren.js": {
-    "size": 17453,
-    "md5": "19231a57b3fc1d06d36a68d70a416f91"
+    "size": 19691,
+    "md5": "bb9ca39523600c05c59d47eb41f41e83"
   },
   "source/character/bts/roles/xianzhou/xueyi.js": {
-    "size": 12030,
-    "md5": "b9a5859f238989674059fbf5630390af"
+    "size": 14161,
+    "md5": "9eef1f3853a7d71e8198016d4a51b94c"
   },
   "source/character/bts/roles/xianzhou/yanqing.js": {
-    "size": 10872,
-    "md5": "8d7e07d800b74157f560cb6972d9e76d"
+    "size": 12634,
+    "md5": "2050bd6fb9b89890938b2696603d16f1"
   },
   "source/character/bts/roles/xianzhou/yaoguang.js": {
-    "size": 18281,
-    "md5": "61d9c2185f5547506f4e609dac421f6d"
+    "size": 20096,
+    "md5": "7b063ca448a6dd4d31c06b217dec4033"
   },
   "source/character/bts/roles/xianzhou/yukong.js": {
-    "size": 9688,
-    "md5": "694168878f9ce082689148e57bc368f5"
+    "size": 11557,
+    "md5": "8c0b5e11d99dd859f1c17d3be9b04a5e"
   },
   "source/character/bts/roles/xianzhou/yunli.js": {
-    "size": 9489,
-    "md5": "751fd7db490eb573bf898ff92c9e8421"
+    "size": 11098,
+    "md5": "dc56ae4b00dd7c58e257f32c012c7d5e"
   },
   "source/character/bts/roles/xinghelieshou/kafuka.js": {
-    "size": 16410,
-    "md5": "26bd4245592dc5d1b0d0a4b40b2423b9"
+    "size": 18424,
+    "md5": "fe880705af669436b604363a10dbd6c5"
   },
   "source/character/bts/roles/xinghelieshou/liuying.js": {
-    "size": 18387,
-    "md5": "688acd1a3ac3a51dbce926cb46012b7a"
+    "size": 20894,
+    "md5": "14de2d698d4234768686f4b1fa18bd5d"
   },
   "source/character/bts/roles/xinghelieshou/ren.js": {
-    "size": 10490,
-    "md5": "86eb6c919367c43f7b74c273cf2f1d15"
+    "size": 11863,
+    "md5": "2a8dcbf9839e41a7e2adc9d0f95664fc"
   },
   "source/character/bts/roles/xinghelieshou/ren_qianye.js": {
-    "size": 22799,
-    "md5": "236a0ca57b99f8ae41352011af4d8adf"
+    "size": 26575,
+    "md5": "853fae11a487b48c526381be2c3cf019"
   },
   "source/character/bts/roles/xinghelieshou/yinlang.js": {
-    "size": 12558,
-    "md5": "ae1ffd4db44ea7fefb1f837fe60f446e"
+    "size": 14517,
+    "md5": "dd92fac4a72caaa78b027370ad92e89b"
   },
   "source/character/bts/roles/xinghelieshou/yinlang_lv999.js": {
-    "size": 22279,
-    "md5": "0aeb407c08763fc192d225b313e028a1"
+    "size": 26370,
+    "md5": "06fc0ffd0a8083e917327e3212ed8826"
   },
   "source/character/bts/roles/xingqionglieche/danheng.js": {
-    "size": 13228,
-    "md5": "2ffe106233ccc3ba1efa4835bb0c08be"
+    "size": 14556,
+    "md5": "13f3899661395fc0594d7fe26c84dfb0"
   },
   "source/character/bts/roles/xingqionglieche/jizi.js": {
-    "size": 13821,
-    "md5": "465ffe40c88fad0d069a2edf3c02b936"
+    "size": 14888,
+    "md5": "30d3a5b9d3158430607cfc2e5a6cf343"
   },
   "source/character/bts/roles/xingqionglieche/jizi_qixing.js": {
-    "size": 25681,
-    "md5": "d4f4b137c93c9762da652d32e3f807d0"
+    "size": 28358,
+    "md5": "3486e5a3d26b0f76336c178b2e19926a"
   },
   "source/character/bts/roles/xingqionglieche/kaituozhe.js": {
-    "size": 16073,
-    "md5": "2a98ea5bac9995bd5243b98de3607b7a"
+    "size": 17500,
+    "md5": "d1144445faf78f711d9995206576bbe8"
   },
   "source/character/bts/roles/xingqionglieche/sanyueqi.js": {
-    "size": 10038,
-    "md5": "450946ac9f8bda7d795e4ab9f1d0f7f9"
+    "size": 11229,
+    "md5": "2cd36bd6c319e7b422285d82835922a3"
   },
   "source/character/bts/roles/xingqionglieche/waerte.js": {
-    "size": 14510,
-    "md5": "ec7b7733d12364798363d48af495787f"
+    "size": 15762,
+    "md5": "7c9a5c806fd71f9eadb9038866801d11"
   },
   "source/character/bts/roles/xingqionglieche/xingqiri.js": {
-    "size": 17845,
-    "md5": "b021709515faa70ce158989e78594d36"
+    "size": 18693,
+    "md5": "c4fccaa0e9f04129d2e34faa19828b8c"
   },
   "source/character/bts/roles/xunhaiyouxia/botiou.js": {
-    "size": 17342,
-    "md5": "a932eff470f0273921a176d0fe4e3934"
+    "size": 17056,
+    "md5": "f710690db8fb4d9e55800fdbcb17ec3b"
   },
   "source/character/bts/roles/xunhaiyouxia/busitu.js": {
-    "size": 14292,
-    "md5": "10fb77b6d7205703f44373baa41297aa"
+    "size": 16686,
+    "md5": "11a8dfcd59b9200ec764100ce50d5171"
   },
   "source/character/bts/roles/xunhaiyouxia/luanpo.js": {
-    "size": 14747,
-    "md5": "cd94849471d13c3c4b3c035c016829fb"
+    "size": 16740,
+    "md5": "443d53437dd63a9a21e86b2074914aad"
   },
   "source/character/bts/roles/yaliluo/buluoniya.js": {
-    "size": 12108,
-    "md5": "7977d430c4d436fb26f63e979a32ca98"
+    "size": 13463,
+    "md5": "902908c88be4eb8482ffa1bf378a8f59"
   },
   "source/character/bts/roles/yaliluo/huke.js": {
-    "size": 11036,
-    "md5": "c91fbfa6f91ae4e353d36f7cf57afe77"
+    "size": 12554,
+    "md5": "61ead3783b29769da6245f8f00195f98"
   },
   "source/character/bts/roles/yaliluo/jiepade.js": {
-    "size": 9764,
-    "md5": "2bc2863e0ccdcbdbcbae4a82c5811fa8"
+    "size": 11231,
+    "md5": "8e2f72dbdb4f71fff3b3367b8ea27cb5"
   },
   "source/character/bts/roles/yaliluo/kelala.js": {
-    "size": 14570,
-    "md5": "7bd61e9a87b867140f7f2a82eba92d58"
+    "size": 16399,
+    "md5": "c17aea9661a113a45faceba6d765db6f"
   },
   "source/character/bts/roles/yaliluo/lingke.js": {
-    "size": 14601,
-    "md5": "c151730ec13587cb6832398a429892f2"
+    "size": 15409,
+    "md5": "f195841d41a5fcfcb14fbe48f71e42b3"
   },
   "source/character/bts/roles/yaliluo/luka.js": {
-    "size": 13982,
-    "md5": "ae33037f8486f4248c804abfd587aa42"
+    "size": 14922,
+    "md5": "ec43b609bf0e1eb35fba14d0c4e910a0"
   },
   "source/character/bts/roles/yaliluo/natasha.js": {
-    "size": 10610,
-    "md5": "e30544906c84d185b7d6608a2bf86d90"
+    "size": 11968,
+    "md5": "e4035d7d19597bb6aaeff4b5130e193e"
   },
   "source/character/bts/roles/yaliluo/peila.js": {
-    "size": 12204,
-    "md5": "57b66d96add68336adbb791b33979259"
+    "size": 13906,
+    "md5": "10594ce1724ea71ac9b58983531a5b9a"
   },
   "source/character/bts/roles/yaliluo/sangbo.js": {
-    "size": 11511,
-    "md5": "2d129a3166693f4de8577f21b7cb7681"
+    "size": 12952,
+    "md5": "93923c9f70982ededfb0defb3c0d3f67"
   },
   "source/character/bts/roles/yaliluo/xier.js": {
-    "size": 19399,
-    "md5": "2b22f98992adf00c066f691933b2b84b"
+    "size": 20939,
+    "md5": "db70676df043869d61474e4ca7ee0e82"
   },
   "source/character/bts/roles/yaliluo/xiluwa.js": {
-    "size": 12036,
-    "md5": "0e8bf1d45e57f0c90f268df5b8345acc"
+    "size": 13842,
+    "md5": "31857dd1b0b96cd6f907027562073c94"
   },
   "source/character/bts/roles/yijie/archer.js": {
-    "size": 14110,
-    "md5": "812a12baa04fa728fce71e23263dcf48"
+    "size": 16257,
+    "md5": "e32e5742102470ac378528d6396d2be4"
   },
   "source/character/bts/roles/yijie/jierjiameishi.js": {
-    "size": 16866,
-    "md5": "96d1709f644608af7f437309cb2d21a1"
+    "size": 19357,
+    "md5": "e80599e691aab92230ebcc5024ef5119"
   },
   "source/character/bts/roles/yijie/saber.js": {
-    "size": 19951,
-    "md5": "4c1b77e31ebfab07cfba12efd167847d"
+    "size": 21972,
+    "md5": "b927eee54ca8ee12514d13f302edebb1"
   },
   "source/character/bts/roles/yijie/yuanbanlin.js": {
-    "size": 20475,
-    "md5": "3d3d90b779a1dfeb4f735e8b8b59bf52"
+    "size": 22918,
+    "md5": "31ed291a2215a5be705aa2c73ceb358f"
   },
   "source/character/bts/roles/yinhe/dalihua.js": {
-    "size": 14638,
-    "md5": "1a12bec36304b9a0478fd38ec9cf319d"
+    "size": 16814,
+    "md5": "bbeeadddc2436f2b26193bd23e17b9e3"
   },
   "source/character/bts/roles/yinhe/heitiane.js": {
-    "size": 13528,
-    "md5": "4d59b733970d0dc1e23be28479145170"
+    "size": 15376,
+    "md5": "13542939e27ee8a7b2c525d7e52440f6"
   },
   "source/character/bts/roles/yinhe/huahuo.js": {
-    "size": 10257,
-    "md5": "c1ac6fbb293b5d993f5bb50df4765f09"
+    "size": 10616,
+    "md5": "287af3509afdb3a2d8d7d1eb90a9755c"
   },
   "source/character/bts/roles/yinhe/huangquan.js": {
-    "size": 17827,
-    "md5": "685741282e576cd252eff0e9a79a36c1"
+    "size": 20080,
+    "md5": "9f9c7d7f24c1ba120712269128a89d5d"
   },
   "source/character/bts/roles/yinhe/yinzhi.js": {
-    "size": 10205,
-    "md5": "2864aa8c4bf31f17091f4f34ef4bba43"
+    "size": 11702,
+    "md5": "d5d90f80fbb872e07c54705daf1d1a5f"
   },
   "source/character/bts/roles/yinhe/zhenliyisheng.js": {
-    "size": 13541,
-    "md5": "34a595a229680f7f7b084b642f98605c"
+    "size": 15088,
+    "md5": "45a12358583b0aaabdef7fd100f91ce7"
   },
   "source/character/bts/shared.js": {
     "size": 709,
@@ -5864,64 +5864,68 @@
     "md5": "75ed8e88d4d2bbbb30f3181e143da657"
   },
   "source/character/diy/roles/huangjinyi/baie_yingxing.js": {
-    "size": 18380,
-    "md5": "52bf32f7bf7a653506737b5cfbb0d4ef"
+    "size": 20337,
+    "md5": "b2be3af5200c68cdb4bf3daec496e020"
   },
   "source/character/diy/shared.js": {
     "size": 690,
     "md5": "d8aa75e70d3f8f7c34d0cf4005829cd7"
   },
   "source/config.js": {
-    "size": 7039,
-    "md5": "003f54c3e96c8a33b9588f1681a815a2"
+    "size": 6869,
+    "md5": "f1fb614f2d2e2a553a1cc3fe9f096607"
   },
   "source/content.js": {
-    "size": 5762,
-    "md5": "15341187e4bbe145b3f31bd6a198ab0c"
+    "size": 5719,
+    "md5": "a380f13a927285af7a263a9f28464cd1"
   },
   "source/generated/buffRegistry.js": {
-    "size": 12326,
-    "md5": "32cb9bc397022fb6594f6f04b4a4fef8"
+    "size": 12264,
+    "md5": "35dc3fc6d9cb16e2e88edc775c1a8dc8"
+  },
+  "source/generated/skillProfiles.js": {
+    "size": 112517,
+    "md5": "19028d8f4030e6a38046cacf8cbdd3f4"
   },
   "source/help.js": {
-    "size": 15665,
-    "md5": "0471778a274c10090a9b1342ef65d035"
+    "size": 16664,
+    "md5": "393421ac382d99cce8f976918d831e11"
   },
   "source/precontent.js": {
-    "size": 3583,
-    "md5": "91308d44235ec1c120e03b3484932f81"
+    "size": 3396,
+    "md5": "4de8736b899181002684e475a8b7c10b"
   },
   "source/rules/api/abnormal.js": {
-    "size": 7999,
-    "md5": "237ffc04996f1751d96f34a184b0be4e"
+    "size": 8166,
+    "md5": "5d2fd36fa5cd517c319c3634910b928e"
   },
   "source/rules/api/bless.js": {
     "size": 8396,
     "md5": "54d25a94e90331536a2854992369e8e1"
   },
   "source/rules/api/combat.js": {
-    "size": 9548,
-    "md5": "d94ef040d5178dad868ff7e4b1870e52"
+    "size": 10081,
+    "md5": "abb9aa918532892b6d82d5d162a3daab"
   },
   "source/rules/api/core.js": {
-    "size": 9566,
-    "md5": "3d1dc3152eaf2c1827a00b3e0e82340d"
+    "size": 10125,
+    "md5": "6a81f38190264627f093a101f0404df4"
   },
   "source/rules/api/funny.js": {
-    "size": 9962,
-    "md5": "4ea6da84715b68a14c750fed3aa3ca73"
+    "size": 10858,
+    "md5": "a42d7527d7f79297cbfdbf45a1647ca4"
   },
   "source/rules/api/marks.js": {
     "size": 3677,
     "md5": "a92fd1d77290ab789f361e85444b2f25"
   },
   "source/rules/api/nature.js": {
-    "size": 3849,
-    "md5": "4529d6fd48e1d51c05ab2aefb81e6d34"
+    "size": 3312,
+    "md5": "44a19f42c8006c10493df45477327cfd"
   },
   "source/rules/api/pet.js": {
-    "size": 7861,
-    "md5": "d0bd8d20a9f878ee43d4e6b3939f5b9e"
+    "size": 7651,
+    "md5": "f30d396a045b3f3d0fbbcfc903318f7e"
   },
   "source/rules/api/_shared.js": {
     "size": 5325,
@@ -5940,20 +5944,20 @@
     "md5": "615291d926dc447a683087ea6060508b"
   },
   "source/rules/globalrules.js": {
-    "size": 33603,
-    "md5": "9b2474e1960aba37961489b334ee0f99"
+    "size": 33838,
+    "md5": "3618eda75c808160dd519cc3d20de5a7"
   },
   "source/rules/index.js": {
-    "size": 10219,
-    "md5": "79bb8a92e7f113acd6085ad02c76c84e"
+    "size": 10205,
+    "md5": "ed3f8b61bcb59adfebb77b9cc2c78fb5"
   },
   "source/rules/markRegistry.js": {
     "size": 10255,
     "md5": "148de12d642b4891b8ce893f49f60954"
   },
   "source/rules/natures.js": {
-    "size": 1540,
-    "md5": "9d1a46280e3e681c5cd8afa89e9f773f"
+    "size": 1775,
+    "md5": "34584088ce9789f2336b10a7069b5a02"
   },
   "source/rules/utils.js": {
     "size": 985,
@@ -5968,16 +5972,24 @@
     "md5": "111640932f4bbb32ed7342cc09b594b4"
   },
   "source/tool/ai/aiHelpers.js": {
-    "size": 3987,
-    "md5": "b54f1f6820b4c91475edae2fcdd5f9a4"
+    "size": 8300,
+    "md5": "24aa47386e7549966a134e92c16aac95"
   },
   "source/tool/ai/characterPick.js": {
-    "size": 18564,
-    "md5": "4dfb61e52e7c7986fab5648304d7cf3a"
+    "size": 13745,
+    "md5": "d3bcace024953e040968f9749d90d717"
   },
   "source/tool/ai/characterPickWeights.js": {
     "size": 11114,
     "md5": "0fddf5ce8a72ae2d4ea2fdcdec062098"
+  },
+  "source/tool/ai/identityFit.js": {
+    "size": 9989,
+    "md5": "e1f40fe0de747978a7735ebd69b2c4ca"
+  },
+  "source/tool/ai/teamFit.js": {
+    "size": 15209,
+    "md5": "ce9e48e273516c94e52adef50cd4a35b"
   },
   "source/tool/configuration/configManager.js": {
     "size": 15064,
@@ -5996,8 +6008,8 @@
     "md5": "9fa136977ec5034abc522f6bf6dff05f"
   },
   "source/tool/pack/rolePack.js": {
-    "size": 3249,
-    "md5": "528d380fc02825ad909e2b5a6273a5d8"
+    "size": 3231,
+    "md5": "9eed585ac6df3f246bfb99ad8240d17e"
   },
   "source/tool/pack/skillDerivations.js": {
     "size": 4755,
@@ -6008,8 +6020,8 @@
     "md5": "30592f2a871d7d5a8c7c112379539dad"
   },
   "source/tool/ui/dialogManager.js": {
-    "size": 62535,
-    "md5": "1bf5c969643570818f8fee34ce612a99"
+    "size": 62667,
+    "md5": "d02770ca7fc14074fef8c55c3419b1dd"
   },
   "source/tool/ui/kingdomIcon.js": {
     "size": 4845,
@@ -6020,16 +6032,16 @@
     "md5": "e15985f54b7f702768484dde46ecf9eb"
   },
   "source/tool/ui/nodeintroWidth.js": {
-    "size": 2761,
-    "md5": "6e8a19dc3acdbbd9e42f56610fb85c3c"
+    "size": 5681,
+    "md5": "94c28d4929170713a253c64dd92e1074"
   },
   "source/tool/ui/poptips.js": {
     "size": 3098,
     "md5": "10e37f54b67500e9c442db8ce1189e16"
   },
   "source/tool/ui/skillLabel.js": {
-    "size": 1499,
-    "md5": "018ac2b68f5a5639a31b023ab20a2121"
+    "size": 1573,
+    "md5": "8ff96177b4bcdb5289decf2958bfcc96"
   },
   "source/tool/ui/themeManager.js": {
     "size": 3985,
@@ -6040,8 +6052,8 @@
     "md5": "31da8078e7ac19d42f0766eee416844d"
   },
   "source/tool/ui/ultimateAnim.js": {
-    "size": 12189,
-    "md5": "94a9d634713688ffa9258e30f3975b63"
+    "size": 15204,
+    "md5": "25a49951ad38a6c5d2eda0ba7d11e9d6"
   },
   "source/tool/update/backupManager.js": {
     "size": 5742,
@@ -6052,12 +6064,12 @@
     "md5": "6aa3c3ac19fdcf4654a469a5f9181772"
   },
   "source/tool/update/downloader.js": {
-    "size": 52813,
-    "md5": "517d30e0e5bf10321522a887b948d7ae"
+    "size": 55299,
+    "md5": "406c3ed20891ef52061d4e2dedb96439"
   },
   "source/tool/update/extensionUpdater.js": {
-    "size": 75024,
-    "md5": "3f3c9623ab982c5b8c99995fb7754adb"
+    "size": 75030,
+    "md5": "1cc239592afa4cf3043dfa698c1a0c05"
   },
   "source/tool/update/index.js": {
     "size": 11826,
@@ -6076,12 +6088,12 @@
     "md5": "aa2e55495d3f85158e3ea637eb2478cd"
   },
   "source/tool/update/optionalContent.js": {
-    "size": 57932,
-    "md5": "8304ce88d77066b3f131f77f1df6f8a8"
+    "size": 81731,
+    "md5": "4d34e126d2a043ab05912416d29f8320"
   },
   "source/tool/update/repository.js": {
-    "size": 8540,
-    "md5": "31b15a477b5bf210c19982f18720dee4"
+    "size": 8561,
+    "md5": "4ca859eae98a27755b04427ba968abb2"
   },
   "source/tool/update/resourcePaths.js": {
     "size": 3006,
@@ -6096,8 +6108,8 @@
     "md5": "35a1af621152b8e34193f7eafcfa6214"
   },
   "source/tool/update/updateDialogs.js": {
-    "size": 40908,
-    "md5": "67dd5d8e9785e47988c8bbbce7d383ee"
+    "size": 41117,
+    "md5": "480d3fc17710586e3504f8b1d889ee0b"
   },
   "source/tool/update/utils.js": {
     "size": 5031,
@@ -6132,20 +6144,20 @@
     "md5": "8f46cd60d633e130a13110e97216ca6f"
   },
   "style/css/dialogManager.css": {
-    "size": 17828,
-    "md5": "6643b7eed532c3b7f2e41f2ebc0429e7"
+    "size": 18471,
+    "md5": "8bed2cb83838db5227c031db7e8f4686"
   },
   "style/css/extension.css": {
     "size": 7500,
     "md5": "94d2a72809ea5f2b6d14449a42e4a45b"
   },
   "style/html/help.html": {
-    "size": 45652,
-    "md5": "85de9a71b6652bd7f11975e7ba5ee7ea"
+    "size": 45205,
+    "md5": "253f04fbbbf735212fb9434ed5349bfb"
   },
   "style/html/update.html": {
-    "size": 4262,
-    "md5": "7d7bfd29a7cf4384e91dbccbbf05d5ca"
+    "size": 4895,
+    "md5": "352b113caad0b887d47ae5307f1a37f7"
   },
   "style/nncfg/android_wide11.0.nncfg": {
     "size": 2336,

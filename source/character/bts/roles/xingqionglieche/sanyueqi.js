@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'xingqionglieche';
 export const title = '冰·存护·超超超超厉害的本姑娘☆'; // 属性·命途
 export const intro =
-    `${B('三月七')}是控场辅助：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_bingjian'))}用${get.poptip('bts_glossary_nuqi_faq')}令多名角色${B(get.poptip('bts_glossary_abnormal_freeze_faq'))}，${B(get.poptip('bts_sk_keai'))}弃【杀】给盾，${get.poptip('bts_glossary_xingqi_faq')}时${get.poptip('bts_sk_bingjian')}还能回复${get.poptip('bts_glossary_nuqi_faq')}。` +
-    `<li>${get.poptip('bts_glossary_abnormal_freeze_faq')}令目标禁装备牌且伤害基数-1，注意目标选择`;
+    `${B('三月七')}　弃【杀】发动${get.poptip('bts_sk_keai')}，给一人${get.poptip('bts_glossary_hudun_faq')}。有人挨打掉盾时，${get.poptip('bts_sk_tequan')}让你有机会向伤害来源出【杀】。三点${get.poptip('bts_glossary_nuqi_faq')}的${get.poptip('bts_sk_bingjian')}能一次${get.poptip('bts_glossary_abnormal_freeze_faq')}多人。` +
+    `<br><b>主公</b>　先护自己，再冻住能连出牌的人。` +
+    `<br><b>忠臣</b>　给主公套盾，等反贼动手再反击。` +
+    `<br><b>反贼</b>　冻住主公，给打头阵的同伴留盾。` +
+    `<br><b>内奸</b>　自己带盾过回合，让主公打你时也得留【闪】。` +
+    `<br><b>克制</b>　先去盾再打，或用失去体力绕开反击。`;
 
 export const character = {
     bts_ch_sanyueqi: {
@@ -17,6 +21,13 @@ export const character = {
 export const skill = {
     // ── 终结技·冰箭（源 st_bingjian = ZeroCardViewAsSkill，L1961-1978）──
     bts_sk_bingjian: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '为选定的其他角色附加冻结', tags: ['施加冻结', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -72,6 +83,13 @@ export const skill = {
     // 触发点：rules/globalBuffs.js 护盾抵扣后派发 bts_shield_removed（源：RemoveShield 后
     // findPlayersBySkillName("st_tequan") → ViewAsCardOnly）；效果经技能自注册接通日志/音频。
     bts_sk_tequan: {
+        bts_profile: [
+            {
+                timing: '角色因伤害失去护盾后', condition: '有来源', cost: '无',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '可对来源视为使用杀', tags: ['观察失盾', '视为杀', '失盾追杀'],
+            },
+        ],
         trigger: { global: 'bts_shield_removed' },
         forced: true,
         filter(event) {
@@ -105,6 +123,13 @@ export const skill = {
 
     // ── 可爱（源 st_keai = OneCardViewAsSkill + filter_pattern Slash，L1997-2028）──
     bts_sk_keai: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃杀', cost: '弃杀',
+                target: '可选自身', choice: '可选', duration: '按效果结算',
+                effect: '令一人获得一点护盾', tags: ['弃杀', '出牌弃杀', '给盾'],
+            },
+        ],
         enable: 'phaseUse',
         filterCard(card, player) {
             return get.name(card) === 'sha';
@@ -120,7 +145,6 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_keai');
             const target = event.targets[0];
             if (!target) return;
-            await player.discard(event.cards); // 弃置所选【杀】
             lib.bts.api.addShield(target, 1, player); // 源 AddAShield(target, player)
         },
         ai: {

@@ -795,9 +795,9 @@ class UIManager {
 
     // 展示可复制的更新失败日志；filePath 为已存档的文件路径（可空）。
     // 文本框内容可直接全选复制，也可点“复制日志”按钮复制后发到群里排查。
-    async showLogReport(logText, filePath) {
+    async showLogReport(logText, filePath, options = {}) {
         return await this.dialog.createBaseDialog({
-            title: '更新失败 · 日志',
+            title: options.title || '更新失败 · 日志',
             message: null,
             dialogOptions: {
                 width: 'min(720px, 94vw)',
@@ -808,9 +808,9 @@ class UIManager {
                 note.className = 'lit-ui-content lit-ui-message';
                 note.style.marginBottom = '8px';
                 note.style.whiteSpace = 'pre-line';
-                note.textContent = filePath
+                note.textContent = options.note || (filePath
                     ? `📄 日志已保存至：${filePath}\n可打开该文件全选复制，或直接点下方「复制日志」后发到群里排查。`
-                    : '📄 本次更新失败，日志未写入文件，可直接复制下方内容发到群里排查。';
+                    : '📄 本次更新失败，日志未写入文件，可直接复制下方内容发到群里排查。');
                 dialog.appendChild(note);
 
                 const copyBtn = document.createElement('button');
@@ -824,8 +824,11 @@ class UIManager {
                         try {
                             ta.focus();
                             ta.select();
-                            document.execCommand('copy');
-                        } catch (e2) { }
+                            if (!document.execCommand('copy')) throw new Error();
+                        } catch {
+                            copyBtn.textContent = '请长按下方文字复制';
+                            return;
+                        }
                     }
                     copyBtn.textContent = '已复制 ✓';
                     copyBtn.style.opacity = '0.7';

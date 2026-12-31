@@ -2,7 +2,13 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'pinuokangni';
 export const title = '火·丰饶·匹诺康尼的众愿'; // 属性·命途
-export const intro = `${B('加拉赫')}用${get.poptip('bts_glossary_abnormal_mingding_faq')}让伤害来源回血，自己的回合出牌阶段外回血+1。`;
+export const intro =
+    `${B('加拉赫')}　准备阶段可弃【杀】用${get.poptip('bts_sk_tetiao')}救人。要进攻就花三点${get.poptip('bts_glossary_nuqi_faq')}开${get.poptip('bts_sk_xiangbin')}，下一张【杀】会转成【决斗】，还给目标${get.poptip('bts_glossary_abnormal_confuse_faq')}。` +
+    `<br><b>主公</b>　给忠臣回血前，先看手里还有没有第二张【杀】。` +
+    `<br><b>忠臣</b>　主公受伤时先救人。给反贼挂上${get.poptip('bts_glossary_abnormal_confuse_faq')}，他就很难再打出伤害。` +
+    `<br><b>反贼</b>　等主公用过【杀】再开${get.poptip('bts_sk_xiangbin')}，他有【闪】也未必接得住。` +
+    `<br><b>内奸</b>　单挑前多攒几张【杀】，别在决斗中先断牌。` +
+    `<br><b>克制</b>　他开过${get.poptip('bts_sk_xiangbin')}后留【杀】，别只留【闪】。`;
 export const character = {
     bts_ch_jialahe: {
         sex: 'male',
@@ -13,10 +19,18 @@ export const character = {
 };
 export const skill = {
     bts_sk_xiangbin: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '施加酩酊，伤害来源可回复，下一张杀变决斗并施加混乱', tags: ['施加混乱', '视为伤害锦囊', '用杀受益', '终结技', '怒气终结技', '自疗'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
         trigger: { player: 'useCard' },
+        popup: false, // 后续转牌由 convertToDuel 记录，避免再次发出终结技动画信号。
         filter(event, player, triggername) {
             if (triggername === 'useCard') {
                 // 源 L1050-1059 TargetSpecified：持有「下一张【杀】视为【决斗】」标记时
@@ -35,14 +49,7 @@ export const skill = {
         async content(event, trigger, player) {
             if (event.triggername === 'useCard') {
                 // 源 L1050-1059：此【杀】视为【决斗】且所有目标各附加1层混乱
-                const card = trigger.card;
-                const duel = get.autoViewAs(
-                    { name: 'juedou', suit: card.suit, number: card.number },
-                    trigger.cards,
-                );
-                duel.storage = { ...(card.storage || {}) };
-                trigger.card = duel;
-                game.log(player, '触发了香槟，此【杀】视为【决斗】');
+                lib.bts.api.convertToDuel(trigger, player, '香槟');
                 for (const target of trigger.targets || [])
                     lib.bts.api.addAbnormal(target, 'confuse', 1, player);
                 // 一次性「下一张」标记：用后清除（源 L4455 只设不清属其自身缺陷，按描述实现）
@@ -87,26 +94,42 @@ export const skill = {
             },
         },
     },
+    // 鏖酣（源 st_aohan，L4469-4480，D-041）。特调的受疗者也可以是其他角色。
     bts_sk_aohan: {
-        // 「你令其他角色回复体力」→ 你为来源，用 source:（filter 中 event.source===player 已自动门控）
+        bts_profile: [
+            {
+                timing: '自己回合令角色回复时', condition: '出牌阶段外，受疗者体力大于零，锁定', cost: '无',
+                target: '可选自身', choice: '自动', duration: '按效果结算',
+                effect: '回复量加一', tags: ['自疗增强', '回复队友'],
+            },
+        ],
         trigger: { source: 'recoverBegin' },
         forced: true,
         filter(event, player) {
-            return (
-                _status.currentPhase === player &&
-                _status.currentPhase?.phase !== 'phaseUse' &&
-                event.player?.hp > 0
+            if (_status.currentPhase !== player || event.player.hp <= 0) return false;
+            // 插入阶段以最近的阶段为准，查找到本回合即止。
+            const phase = event.getParent(
+                (parent) => parent.name === 'phase' || lib.phaseName.includes(parent.name),
+                true,
             );
+            return phase?.name !== 'phaseUse';
         },
         async content(event, trigger, player) {
             trigger.num++;
         },
     },
     bts_sk_tetiao: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '弃杀，其他受伤角色', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '回复一点体力', tags: ['弃杀', '回复队友'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
             return (
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer(
                     (target) =>
                         target !== player &&
@@ -120,7 +143,7 @@ export const skill = {
                 .chooseCardTarget({
                     prompt: '特调：弃置一张【杀】并令一名受伤角色回复1点体力',
                     position: 'h',
-                    filterCard: (card) => get.name(card) === 'sha',
+                    filterCard: (card) => lib.bts.api.canDiscardSha(card, player),
                     selectCard: 1,
                     filterTarget: (card, source, target) =>
                         target !== source &&
@@ -157,7 +180,7 @@ export const translate = {
         + `这些角色各附加1层（若你为${get.poptip('bts_glossary_xingqi_faq')}则改为2层）${get.poptip('bts_glossary_abnormal_mingding_faq')}；`
         + `若如此做，当你使用下一张【杀】指定目标后，视为【决斗】且所有目标各附加1层${get.poptip('bts_glossary_abnormal_confuse_faq')}。`,
     bts_sk_aohan: '鏖酣',
-    bts_sk_aohan_info: '锁定技，你的回合内，于出牌阶段外回复体力时，回复量+1。',
+    bts_sk_aohan_info: '锁定技，你的回合内，出牌阶段外，当你令一名体力值大于0的角色（包括你）回复体力时，回复量+1。',
     bts_sk_tetiao: '特调',
     bts_sk_tetiao_info: '准备阶段开始时，你可以弃置一张【杀】，令一名受伤的其他角色回复1点体力。',
 
@@ -171,9 +194,8 @@ export const translate = {
     bts_abnormal_mingding: '酩酊',
 };
 export const simpleTranslate = {
-    bts_sk_xiangbin_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色+1${get.poptip('bts_glossary_abnormal_mingding_faq')}（${get.poptip('bts_glossary_xingqi_faq')}+2）；`
-        + `下一张杀视为决斗且所有目标各+1层${get.poptip('bts_glossary_abnormal_confuse_faq')}`,
-    bts_sk_aohan_info: '锁；你的回合内非出牌阶段回复量+1',
+    bts_sk_xiangbin_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-3${get.poptip('bts_glossary_nuqi_faq')}，令至少1名其他角色各+1层${get.poptip('bts_glossary_abnormal_mingding_faq')}（若为${get.poptip('bts_glossary_xingqi_faq')}则各改为2层）；此后你使用下一张杀指定目标后，该杀视为决斗且所有目标各+1层${get.poptip('bts_glossary_abnormal_confuse_faq')}`,
+    bts_sk_aohan_info: '锁；你的回合内，出牌阶段外，你令体力值大于0的角色（含你）回复体力时，回复量+1',
     bts_sk_tetiao_info: '准备阶段开始时，可-1杀令一名其他受伤角色+1体力',
 };
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

@@ -103,7 +103,7 @@
  *   player/{版本}/  {版本}_基础包.ApK ｜ {版本}_基础包_兼容版.ApK
  *                   {版本}_电脑安装器.exe ｜ {版本}_电脑更新器.exe
  *                   {版本}崩铁杀.zip ｜ {版本}_可选内容_{组件id}.zip
- *   update/{版本}/  {版本}-code.zip ｜ components.json ｜ {版本}_组件_{组件id}.zip
+ *   update/{版本}/  {版本}-code.zip ｜ components.json ｜ {版本}_component_{组件id}.zip
  *
  * ── 依赖 ────────────────────────────────────────────────────────────────
  *   · 构建树 noname-build：dist（当前应处于「官方 1.11.6 + 崩铁杀扩展」状态）；
@@ -126,7 +126,9 @@ import {
     readSync,
     renameSync,
     rmSync,
+    rmdirSync,
     statSync,
+    unlinkSync,
     writeFileSync,
     writeSync,
 } from 'node:fs';
@@ -159,6 +161,7 @@ import {
 } from './lib/zip-writer.mjs';
 import {
     assertComponentsManifestConsistency,
+    md5File,
     payloadDigest,
 } from './lib/components-check.mjs';
 import {
@@ -701,7 +704,7 @@ function collectOptionalComponentSpecs() {
             for (const [key, files] of groups) {
                 const mapped = MEDIA_FUNCTION_COMPONENTS[key];
                 const info = mapped || {
-                    id: `noname-media-${key.replace(/\//g, '-')}`,
+                    id: `noname-media-${key.replace(/\//g, '-').replace(/[^\w-]/g, '_')}`,
                     name: `无名杀素材：${key}`,
                     description: `基础包未包含的 ${key} 目录内容`,
                 };
@@ -861,8 +864,7 @@ async function runComponentsBuild({ only = [], dryRun = false } = {}) {
                     throw new Error(`组件 ${spec.id} 包含非可选内容路径：${f.rel}`);
                 }
                 const buf = readFileSync(f.abs);
-                const md5 = md5HexBuffer(buf);
-                zw.addBuffer(rel, buf, { store: isPrecompressed(rel) });
+                const { md5 } = zw.addBuffer(rel, buf);
                 fileRecords.push({ path: rel, size: buf.length, md5 });
                 total += buf.length;
             }
@@ -889,9 +891,9 @@ async function runComponentsBuild({ only = [], dryRun = false } = {}) {
                 files: fileRecords,
                 archiveMd5: payloadDigest(fileRecords),
             };
-            zw.addBuffer(OPTIONAL_MANIFEST_ENTRY, Buffer.from(JSON.stringify(embedded, null, 2), 'utf8'), { store: true });
+            zw.addBuffer(OPTIONAL_MANIFEST_ENTRY, Buffer.from(JSON.stringify(embedded, null, 2), 'utf8'));
             const st = zw.finish();
-            const archiveMd5 = md5HexBuffer(readFileSync(outPath));
+            const archiveMd5 = md5File(outPath);
             manifestComponents.push({
                 id: spec.id,
                 name: spec.name,
@@ -2545,8 +2547,23 @@ async function runInstallerBuild({ zipPath, baseZip, dryRun, compressor, updateO
         OUTPUTS.push(exeOut);
         return exeOut;
     } finally {
-        rmSync(tmpRoot, { recursive: true, force: true });
-        say('临时载荷已清理（安装器目录无 zip 残留）');
+        // 先常规递归删除；若被外部 safe-delete 拦截或抛错，再逐文件删除并自底向上移除空目录
+        try { rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* 下方兜底清理 */ }
+        const pruneDir = (dir) => {
+            if (!existsSync(dir)) return;
+            for (const name of readdirSync(dir)) {
+                const p = join(dir, name);
+                try {
+                    if (statSync(p).isDirectory()) pruneDir(p);
+                    else unlinkSync(p);
+                } catch { /* 并发清理或已删除 */ }
+            }
+            try { rmdirSync(dir); } catch { /* 非空或已删除 */ }
+        };
+        try { pruneDir(tmpRoot); } catch { /* 尽力清理，不覆盖构建结果 */ }
+        try { rmdirSync(join(CFG.intermediateDir, '.tmp_installer')); } catch { /* 仍有其它任务载荷 */ }
+        if (existsSync(tmpRoot)) warn('临时载荷目录仍有残留（可能被进程占用）：' + tmpRoot);
+        else say('临时载荷已清理（安装器目录无 zip 残留）');
     }
 }
 

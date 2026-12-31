@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yinhe';
 export const title = '虚数·巡猎·万物皆流'; // 属性·命途
 export const intro =
-    `${B('真理医生')}是追击控制：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_beilun'))}令目标附加${get.poptip('bts_glossary_abnormal_duanjian_faq')}并造成伤害，${B(get.poptip('bts_sk_tuili'))}锁定追击受伤的${get.poptip('bts_glossary_abnormal_duanjian_faq')}目标，${B(get.poptip('bts_sk_zhuchan'))}在结束阶段弃【杀】判定追击。` +
-    `<li>${get.poptip('bts_glossary_abnormal_duanjian_faq')}角色被他人伤害时你会自动对其使用【杀】`;
+    `${B('真理医生')}　五点${get.poptip('bts_glossary_nuqi_faq')}开${get.poptip('bts_sk_beilun')}，打一点并挂${get.poptip('bts_glossary_abnormal_duanjian_faq')}。目标再被别人打中，${get.poptip('bts_sk_tuili')}就会追杀。结束阶段弃【杀】用${get.poptip('bts_sk_zhuchan')}拆一张手牌，判定点数不超过对方异常种类数的三倍，还能再追一刀。` +
+    `<br><b>主公</b>　优先点身上已有几种异常的人。` +
+    `<br><b>忠臣</b>　在主公要打的人身上挂${get.poptip('bts_glossary_abnormal_duanjian_faq')}。` +
+    `<br><b>反贼</b>　趁队友还没动先对主公开${get.poptip('bts_sk_beilun')}。` +
+    `<br><b>内奸</b>　少了队友触发${get.poptip('bts_sk_tuili')}，留【杀】给${get.poptip('bts_sk_zhuchan')}。` +
+    `<br><b>克制</b>　及时解异常，压低他判定成功的机会。`;
 
 export const character = {
     bts_ch_zhenliyisheng: {
@@ -17,6 +21,13 @@ export const character = {
 export const skill = {
     // ── 终结技·悖论（源 st_beilun = ZeroCardViewAsSkill，L3165-3187）──
     bts_sk_beilun: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '为另一人附加短见并造成伤害', tags: ['直接伤害', '施加短见', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -78,6 +89,13 @@ export const skill = {
 
     // ── 锁定技·推理（源 st_tuili = TriggerSkill DamageInflicted，L3188-3215）──
     bts_sk_tuili: {
+        bts_profile: [
+            {
+                timing: '短见角色受到他人伤害时', condition: '锁定', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '消耗短见并视为用杀', tags: ['观察伤害', '视为杀'],
+            },
+        ],
         trigger: { global: 'damageBegin2' },
         forced: true,
         logTarget: 'player',
@@ -99,12 +117,19 @@ export const skill = {
 
     // ── 助产（源 st_zhuchan = TriggerSkill EventPhaseStart + 判定，L3216-3250）──
     bts_sk_zhuchan: {
+        bts_profile: [
+            {
+                timing: '结束阶段', condition: '弃杀且目标有手牌', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '弃其手牌后按判定点数与异常种类数决定是否用杀', tags: ['弃杀', '判定', '破坏手牌', '需要异常', '视为杀'],
+            },
+        ],
         trigger: { player: 'phaseJieshuBegin' },
         filter(event, player) {
             // 源 askForUseCard(Slash) 无【杀】自动取消；收紧为手牌有【杀】可弃（与其他弃杀技能同款）。
             // 另需存在「其他存活角色」这一合法目标，否则表面满足却无目标可选（filterTarget 要求 t!==p）。
             return (
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer((target) => target !== player && target.isAlive())
             );
         },
@@ -117,8 +142,7 @@ export const skill = {
                     prompt: '助产：弃置一张【杀】并选择一名其他角色',
                     position: 'h',
                     filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     // 源 Card filter（L3193-3196）只 #targets==0 且 to_select~=Self，未限手牌；
                     // 空手目标可被选中（跳过弃牌仍判定），按源放开
                     filterTarget: (card, source, target) => target !== source,
@@ -212,9 +236,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_beilun_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+2层${get.poptip('bts_glossary_abnormal_duanjian_faq')}并造成1点伤害（${get.poptip('bts_glossary_xingqi_faq')}改3）`,
+    bts_sk_beilun_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}，令1名其他角色+2层${get.poptip('bts_glossary_abnormal_duanjian_faq')}（${get.poptip('bts_glossary_xingqi_faq')}改为3层），你对其造成1点伤害`,
     bts_sk_tuili_info: `锁；${get.poptip('bts_glossary_abnormal_duanjian_faq')}角色受到非你的伤害时，移除1层${get.poptip('bts_glossary_abnormal_duanjian_faq')}并视为对其用杀`,
-    bts_sk_zhuchan_info: '结束阶段，-1杀选1名其他角色弃其1手牌，判定点数≤其异常种类数×3则视为对其用杀',
+    bts_sk_zhuchan_info: '结束阶段开始时，可-1杀并选1名其他角色，若其有手牌则由其自行弃置1张手牌，随后由其判定：点数不大于其异常种类数的3倍时视为对其用杀',
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

@@ -5,7 +5,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'pinuokangni';
 export const title = '风·记忆·晴音和鸣'; // 属性·命途
 export const intro =
-    `${B('知更鸟·晴歌')}拿${get.poptip('bts_glossary_qifen_faq')}攒出${get.poptip('bts_ch_qingkongyueshou')}，${get.poptip('bts_sk_hesheng')}一响就补一记${get.poptip('bts_glossary_nature_wind_faq')}追击。`;
+    `${B('知更鸟·晴歌')}　用${get.poptip('bts_sk_kuangxiang')}帮队友回怒、多摸牌、再动一次。使用实体牌时，只要目标不含自己（包括无目标的牌），就能弃【杀】召唤${get.poptip('bts_ch_qingkongyueshou')}。伤害、回复和${get.poptip('bts_glossary_hudun_faq')}都能攒${get.poptip('bts_glossary_qifen_faq')}，满十二枚后靠${get.poptip('bts_sk_hesheng')}反击上次打伤你的人。` +
+    `<br><b>主公</b>　把额外回合给能替你解围的人。` +
+    `<br><b>忠臣</b>　主公差一点${get.poptip('bts_glossary_nuqi_faq')}就能开${get.poptip('bts_glossary_ultimate_faq')}时最适合用${get.poptip('bts_sk_kuangxiang')}。` +
+    `<br><b>反贼</b>　把回合给能打到主公的人，自己等${get.poptip('bts_sk_hesheng')}反击。` +
+    `<br><b>内奸</b>　单挑时停用${get.poptip('bts_sk_kuangxiang')}，等${get.poptip('bts_sk_yueshou')}离场给自己换回合。` +
+    `<br><b>克制</b>　她快攒满${get.poptip('bts_glossary_qifen_faq')}时，别让残血队友成为最后打她的人。`;
 
 export const character = {
     bts_ch_zhigengniao_qingge: {
@@ -51,6 +56,13 @@ export const skill = {
     // ── 终结技·狂想（源 st_kuangxiang = SkillCard + ZeroCardViewAsSkill，L10127-10148）──
     // 出牌阶段，失5怒气，令一名其他角色回复1点怒气并执行一个额外回合。
     bts_sk_kuangxiang: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '至下个准备阶段开始前',
+                effect: '给另一人怒气、额定摸牌加一和回合末额外回合', tags: ['赠回合', '赠怒气', '增摸', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -158,6 +170,13 @@ export const skill = {
     // 一名角色造成伤害、回复体力或附加护盾后，你获得2枚气氛标记。
     // （「附加护盾」为源描述承诺、源代码缺事件——定夺按描述补：监听 addMark）
     bts_sk_xunyou: {
+        bts_profile: [
+            {
+                timing: '角色造成伤害、回复或得到护盾后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获两枚气氛', tags: ['观察伤害', '观察回复给盾'],
+            },
+        ],
         trigger: { global: ['damageEnd', 'recoverEnd', 'addMark'] },
         forced: true,
         filter(event, player, triggername) {
@@ -175,6 +194,13 @@ export const skill = {
     // ── 触发技·乐手（源 st_yueshou = TriggerSkill TargetSpecified，L10165-10174）──
     // 当你使用牌指定目标后（目标不含自己），可弃置一张【杀】，召唤晴空乐手。
     bts_sk_yueshou: {
+        bts_profile: [
+            {
+                timing: '自己使用实体牌时，目标不含自己（包括无目标）', condition: '弃杀且未召唤', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '召唤晴空乐手', tags: ['弃杀', '召唤'],
+            },
+        ],
         // 召唤忆灵的技能均为 unique:true（实现约定：防被复制或随技能检索异常）
         unique: true,
         // 源 TargetSpecified 焦点=牌使用者（QSanguosha gamerule.cpp:635）——「你使用牌指定目标后」；
@@ -190,7 +216,7 @@ export const skill = {
                 !get.is.convertedCard(event.card) &&
                 !get.is.virtualCard(event.card) &&
                 !event.targets?.includes(player) &&
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 !lib.bts.api.getPet(player, 'qingkongyueshou')
             );
         },
@@ -200,9 +226,7 @@ export const skill = {
                 .chooseCard(
                     '乐手：是否弃置一张【杀】召唤晴空乐手？',
                     'h',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                 )
                 // AI 口径：弃1【杀】召唤忆灵（组合形态：+3体力池、得晚风/心跳/和声；心跳首召+1怒；
                 // 离场由晚风赐额外回合）——收益远大于1张【杀】（源 animal.lua L10524-10534；源 AI 无条目）
@@ -225,6 +249,14 @@ export const skill = {
     // ── 锁定技·万风（源 st_wanfeng = TriggerSkill Compulsory，L10177-10183）──
     // 源壳为空（效果硬编码在 RemovePet）；监听 bts_pet_remove——晴空乐手离场时执行一个额外回合。
     bts_sk_wanfeng: {
+        bts_acquire: '晴空乐手在场或离场结算',
+        bts_profile: [
+            {
+                timing: '晴空乐手离场时', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '回合末获得额外回合', tags: ['自获回合'],
+            },
+        ],
         charlotte: true,
         trigger: { player: 'bts_pet_remove' },
         forced: true,
@@ -240,6 +272,14 @@ export const skill = {
     // 源壳为空（效果硬编码在 AddPet）；监听 bts_pet_add——首次召唤 +1 怒气（源首起分支）、
     // 重复召唤 +6 气氛（源 L812-814）（D-008）。
     bts_sk_xintiao: {
+        bts_acquire: '晴空乐手在场或离场结算',
+        bts_profile: [
+            {
+                timing: '晴空乐手登场时', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '首次回怒，重复登场积累气氛', tags: ['召唤收益'],
+            },
+        ],
         charlotte: true,
         trigger: { player: 'bts_pet_add' },
         forced: true,
@@ -258,6 +298,14 @@ export const skill = {
     // 造成风属性伤害，气氛耗尽移除晴空乐手并恢复朝上。源 TurnOver 的防翻回分支在本引擎无对应
     //（不自动翻回/跳过面朝下回合）；以 subskill phaseZhunbeiBegin 承载同款结算（定夺 A-12）。
     bts_sk_hesheng: {
+        bts_acquire: '晴空乐手在场或离场结算',
+        bts_profile: [
+            {
+                timing: '晴空乐手在场时', condition: '气氛达十二，锁定', cost: '无',
+                target: '自身及其他角色', choice: '自动', duration: '按效果结算',
+                effect: '翻面并按回合消耗气氛反击，耗尽移除', tags: ['自己翻面', '直接伤害', '反伤来源'],
+            },
+        ],
         trigger: { player: 'addMark' },
         forced: true,
         filter(event, player) {
@@ -372,16 +420,16 @@ export const translate = {
     bts_sk_kuangxiang_buff: '狂想增益',
     bts_sk_kuangxiang_buff_info: '摸牌阶段额定摸牌数+1。',
     bts_sk_yueshou: '乐手',
-    bts_sk_yueshou_info: `当你使用牌指定目标后，你可以弃置一张【杀】，召唤${get.poptip('bts_ch_qingkongyueshou')}。`,
+    bts_sk_yueshou_info: `当你使用实体牌时，若目标不含你（包括无目标的情况）且${get.poptip('bts_ch_qingkongyueshou')}未在场，你可以弃置一张【杀】，召唤${get.poptip('bts_ch_qingkongyueshou')}。`,
     bts_sk_wanfeng: '晚风',
     bts_sk_wanfeng_info: `锁定技，当${get.poptip('bts_ch_qingkongyueshou')}被移除后，此回合结束时，你执行一个额外的回合。`,
     bts_sk_xintiao: '心跳',
     bts_sk_xintiao_info: `锁定技，当${get.poptip('bts_ch_qingkongyueshou')}登场时，若已存在${get.poptip('bts_ch_qingkongyueshou')}，你获得6枚${get.poptip('bts_glossary_qifen_faq')}标记，`
         + `否则你回复1点${get.poptip('bts_glossary_nuqi_faq')}。`,
     bts_sk_hesheng: '和声',
-    bts_sk_hesheng_info: `锁定技，当你拥有至少12枚${get.poptip('bts_glossary_qifen_faq')}标记后，你翻面；此后每回合开始时，弃X枚${get.poptip('bts_glossary_qifen_faq')}标记（X为标记数的一半且至少为12，`
-        + `向下取整），对上个对你造成伤害的角色造成1点${get.poptip('bts_glossary_nature_wind_dmg_faq')}伤害，然后若你没有${get.poptip('bts_glossary_qifen_faq')}标记，`
-        + `移除${get.poptip('bts_ch_qingkongyueshou')}。`,
+    bts_sk_hesheng_info: `锁定技，当你拥有至少12枚${get.poptip('bts_glossary_qifen_faq')}标记后，你翻面；此后你的准备阶段开始时，弃置X枚${get.poptip('bts_glossary_qifen_faq')}标记（X为当前${get.poptip('bts_glossary_qifen_faq')}数的一半向下取整且至少为12，不足则弃至0），`
+        + `若上个对你造成伤害的角色存活，对其造成1点${get.poptip('bts_glossary_nature_wind_dmg_faq')}伤害，然后若你没有${get.poptip('bts_glossary_qifen_faq')}标记，移除${get.poptip('bts_ch_qingkongyueshou')}。`
+        + `你背面朝上的回合只翻回正面并跳过，不执行此结算。`,
     bts_mk_qifen: '气氛',
     bts_pet_qingkongyueshou: '晴空乐手',
     bts_pet_qingkongyueshou_info: `来源：${get.poptip('bts_sk_yueshou')}召唤；忆灵体力：本体受伤等量扣减、回复等量回补（封顶忆灵上限），归零后离场`,
@@ -408,11 +456,11 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_kuangxiang_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，令1名其他角色+1${get.poptip('bts_glossary_nuqi_faq')}且额定摸牌数+1；本回合结束时，其执行一个额外回合`,
-    bts_sk_xunyou_info: `锁；全局伤害/回复/${get.poptip('bts_glossary_hudun_faq')}后+2${get.poptip('bts_glossary_qifen_faq')}`,
-    bts_sk_yueshou_info: `成为非技能牌目标后可-1杀召唤${get.poptip('bts_ch_qingkongyueshou')}`,
-    bts_sk_hesheng_info: `锁；${get.poptip('bts_glossary_qifen_faq')}≥12时翻面，此后每回合开始时-${get.poptip('bts_glossary_qifen_faq')}（向下取整）风伤上个伤害你者；`
-        + `${get.poptip('bts_glossary_qifen_faq')}耗尽时移除${get.poptip('bts_ch_qingkongyueshou')}`,
+    bts_sk_kuangxiang_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}，令1名其他角色+1${get.poptip('bts_glossary_nuqi_faq')}且于你的下个准备阶段开始前额定摸牌数+1；本回合结束时，其执行一个额外回合`,
+    bts_sk_xunyou_info: `锁；一名角色造成伤害、回复体力或附加${get.poptip('bts_glossary_hudun_faq')}后，你+2${get.poptip('bts_glossary_qifen_faq')}`,
+    bts_sk_yueshou_info: `当你使用实体牌且目标不含你（包括无目标）、${get.poptip('bts_ch_qingkongyueshou')}未在场时，可-1杀召唤${get.poptip('bts_ch_qingkongyueshou')}`,
+    bts_sk_hesheng_info: `锁；${get.poptip('bts_glossary_qifen_faq')}≥12时翻面；此后你的准备阶段开始时-${get.poptip('bts_glossary_qifen_faq')}，X为当前${get.poptip('bts_glossary_qifen_faq')}数一半（向下取整）且至少12（不足则全部弃置），若上个伤害你者存活则对其造成1点${get.poptip('bts_glossary_nature_wind_dmg_faq')}伤害；`
+        + `${get.poptip('bts_glossary_qifen_faq')}归零移除${get.poptip('bts_ch_qingkongyueshou')}；背面朝上的回合只翻回并跳过`,
 };
 
 // 默认读音有误（更→gēng、乐→yuè）：按叁岛式写「中文名 → 带声调拼音数组」覆盖。

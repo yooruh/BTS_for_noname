@@ -26,6 +26,7 @@ import {
     readFileSync,
     readdirSync,
     copyFileSync,
+    linkSync,
     mkdirSync,
     writeFileSync,
     rmSync,
@@ -33,8 +34,7 @@ import {
     readSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { resolve, dirname, join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { resolve, dirname, join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
     log,
@@ -53,6 +53,7 @@ import {
 import { zipProject } from './zip.mjs';
 import {
     artifactFileName,
+    artifactReleaseName,
     getDefaultBuildBase,
     isIntermediateArtifactName,
     listArtifactPlan,
@@ -638,16 +639,18 @@ function ensureTag(dryRun, target, sha) {
 /**
  * 调用 zip 打包脚本生成扩展导入包 `{版本}崩铁杀.zip` 到 `_others/build/player/{版本}/`。
  * 扩展导入包只上传 GitHub Release，不进入 zips 分支；只用于不自带本扩展的无名杀版本。
- * @returns {string} 扩展导入包绝对路径（dry-run 不写入文件，仅用于预览展示）
+ * Release 附件名使用 ASCII `{版本}.zip`（GitHub 会过滤非 ASCII 附件名）。
+ * @returns {{ path: string, name: string }} 本地路径与 Release 附件名（dry-run 不写入文件）
  */
 function ensureReleaseZip(dryRun, target) {
     const filename = artifactFileName('extension-import-zip', { version: target.version });
+    const assetName = artifactReleaseName('extension-import-zip', { version: target.version });
     const outputPath = join(target.layout.playerDir, filename);
     if (dryRun) {
         log.info(
-            `[DRY-RUN] 调用 zip 脚本生成扩展导入包 ${filename}（输出 ${outputPath}，预览模式不写入）`,
+            `[DRY-RUN] 调用 zip 脚本生成扩展导入包 ${filename}（输出 ${outputPath}，Release 附件名 ${assetName}，预览模式不写入）`,
         );
-        return outputPath;
+        return { path: outputPath, name: assetName };
     }
     const result = zipProject({
         codeOnly: false,
@@ -662,9 +665,9 @@ function ensureReleaseZip(dryRun, target) {
         throw new Error(`Release 资产不得使用中间产物：${result.file}`);
     }
     log.ok(
-        `已生成扩展导入包 ${result.file}（${(result.zipSize / 1024 / 1024).toFixed(2)} MB，仅上传 GitHub Release）`,
+        `已生成扩展导入包 ${result.file}（${(result.zipSize / 1024 / 1024).toFixed(2)} MB，Release 附件名 ${assetName}）`,
     );
-    return result.outputPath;
+    return { path: result.outputPath, name: assetName };
 }
 
 /**
@@ -722,35 +725,54 @@ function printArtifactPlan(version, componentIds) {
     }
 }
 
-/** 用 gh 创建 GitHub Release（标签 v{版本}-code-zip）并附加代码包 + 扩展导入包 + 可选内容组件资产 */
-function ensureRelease(dryRun, target, notes, fullZipPath = null, componentAssets = []) {
+/** 用 gh 创建 GitHub Release（标签 v{版本}-code-zip）并附加代码包 + 扩展导入包 + 可选内容资产（附件名统一为 ASCII）。 */
+function ensureRelease(dryRun, target, notes, assets = []) {
     const tag = releaseTag(target.version);
+    const normalized = assets.map((asset) => ({
+        path: resolve(asset.path),
+        name: String(asset.name || basename(asset.path)),
+    }));
+    const seenNames = new Set();
+    for (const asset of normalized) {
+        if (!asset.name || /[\\/]/.test(asset.name) || /[^\x20-\x7E]/.test(asset.name)) {
+            throw new Error(`Release 附件名必须为非空 ASCII 且不含路径分隔符：${asset.name}`);
+        }
+        if (seenNames.has(asset.name)) {
+            throw new Error(`Release 附件名重复：${asset.name}`);
+        }
+        seenNames.add(asset.name);
+    }
     if (dryRun) {
-        const extra = [
-            fullZipPath ? ` <${fullZipPath}>` : '',
-            ...componentAssets.map((p) => ` <${p}>`),
-        ].join('');
+        const extra = normalized
+            .map((a) => ` <${a.path}>${a.name === basename(a.path) ? '' : `（附件名 ${a.name}）`}`)
+            .join('');
         log.info(
-            `[DRY-RUN] Release: gh release create ${tag} <${target.absPath}>${extra} --repo ${REPO}`,
+            `[DRY-RUN] Release: gh release create ${tag}${extra} --repo ${REPO}`,
         );
         return;
     }
 
-    const tmpDir = mkdtempSync(join(tmpdir(), 'lit-publish-'));
-    const notesPath = join(tmpDir, 'notes.md');
+    mkdirSync(join(BUILD_BASE, 'intermediate'), { recursive: true });
+    const stageDir = mkdtempSync(join(BUILD_BASE, 'intermediate', 'release-stage-'));
+    const notesPath = join(stageDir, 'notes.md');
     writeFileSync(notesPath, notes, 'utf-8');
-    const absPath = target.absPath.replace(/\\/g, '/'); // gh 在 Windows 上对反斜杠路径更友好
-    const fullPath = fullZipPath ? fullZipPath.replace(/\\/g, '/') : null;
-    const componentPaths = (componentAssets || []).map((p) => p.replace(/\\/g, '/'));
-    const assets = [absPath, ...(fullPath ? [fullPath] : []), ...componentPaths];
     try {
+        const staged = normalized.map(({ path, name }) => {
+            const dest = join(stageDir, name);
+            try {
+                linkSync(path, dest);
+            } catch {
+                copyFileSync(path, dest);
+            }
+            return dest.replace(/\\/g, '/'); // gh 在 Windows 上对反斜杠路径更友好
+        });
         const res = run(
             'gh',
             [
                 'release',
                 'create',
                 tag,
-                ...assets,
+                ...staged,
                 '--repo',
                 REPO,
                 '--title',
@@ -762,8 +784,7 @@ function ensureRelease(dryRun, target, notes, fullZipPath = null, componentAsset
         );
         if (res.status === 0) {
             log.ok(
-                `已创建 GitHub Release ${tag} 并附加代码包${fullPath ? '、扩展导入包' : ''}` +
-                    `${componentPaths.length ? `与 ${componentPaths.length} 个可选内容资产` : ''}`,
+                `已创建 GitHub Release ${tag} 并附加 ${normalized.length} 个资产（附件名均为 ASCII）`,
             );
             return;
         }
@@ -777,7 +798,7 @@ function ensureRelease(dryRun, target, notes, fullZipPath = null, componentAsset
                     'release',
                     'upload',
                     tag,
-                    ...assets,
+                    ...staged,
                     '--repo',
                     REPO,
                     '--clobber',
@@ -786,8 +807,7 @@ function ensureRelease(dryRun, target, notes, fullZipPath = null, componentAsset
             );
             if (upload.status === 0) {
                 log.ok(
-                    `已更新 Release ${tag} 的资产` +
-                        `（代码包${fullPath ? ' + 扩展导入包' : ''}${componentPaths.length ? ` + ${componentPaths.length} 个可选内容资产` : ''}）`,
+                    `已更新 Release ${tag} 的 ${normalized.length} 个资产（附件名均为 ASCII）`,
                 );
             } else {
                 throw new Error(
@@ -800,7 +820,7 @@ function ensureRelease(dryRun, target, notes, fullZipPath = null, componentAsset
             );
         }
     } finally {
-        rmSync(tmpDir, { recursive: true, force: true });
+        rmSync(stageDir, { recursive: true, force: true });
     }
 }
 
@@ -824,7 +844,7 @@ function printSummary(target, { changed, sha }) {
         `  Release:   https://github.com/${REPO}/releases/tag/${target.tag}`,
     );
     console.log(
-        `  扩展导入包: ${target.version}崩铁杀.zip（仅用于不自带本扩展的无名杀版本，仅上传 GitHub Release，不进 zips 分支）`,
+        `  扩展导入包: ${target.version}崩铁杀.zip（本地/群文件；仅用于不自带本扩展的无名杀版本，只上传 GitHub Release，附件名 ${target.version}.zip，不进 zips 分支）`,
     );
     console.log('');
     console.log(
@@ -867,13 +887,24 @@ function main() {
         pushVersionBranch(target.version, { dryRun, force });
 
         // 调用 zip 脚本生成扩展导入包（仅上传 Release，不进 zips 分支）
-        const fullZipPath = ensureReleaseZip(dryRun, target);
+        const releaseZip = ensureReleaseZip(dryRun, target);
         const componentInfo = collectOptionalComponentAssets(target.version, target.layout);
         const componentAssets = componentInfo.assets;
         const componentIds = (componentInfo.meta.components || []).map((c) => c.id).filter(Boolean);
         if (componentAssets.length) {
             log.info(`可选内容资产: ${componentAssets.length} 个（components.json + 组件包）`);
         }
+        const releaseAssets = [
+            {
+                path: target.absPath,
+                name: artifactReleaseName('update-data-zip', { version: target.version }),
+            },
+            { path: releaseZip.path, name: releaseZip.name },
+            ...componentAssets.map((assetPath) => ({
+                path: assetPath,
+                name: basename(assetPath),
+            })),
+        ];
         printArtifactPlan(target.version, componentIds);
 
         if (dryRun) {
@@ -884,8 +915,7 @@ function main() {
                 dryRun,
                 target,
                 buildReleaseNotes(target.version),
-                fullZipPath,
-                componentAssets,
+                releaseAssets,
             );
             console.log('\n\x1b[33m（预览模式，未执行任何写操作）\x1b[0m');
             printSummary(target, { changed, sha });
@@ -898,8 +928,7 @@ function main() {
                 dryRun,
                 target,
                 buildReleaseNotes(target.version),
-                fullZipPath,
-                componentAssets,
+                releaseAssets,
             );
         }
         printSummary(target, { changed, sha });

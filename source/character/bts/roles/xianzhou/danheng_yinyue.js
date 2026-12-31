@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xianzhou';
 export const title = '虚数·毁灭·苍龙尊裔'; // 属性·命途
 export const intro =
-    `${B('丹恒·饮月')}用${get.poptip('bts_sk_longli')}同时挑多名角色的${get.poptip('bts_glossary_bless_fatal_faq')}决斗，非【杀】弃牌附上的诅咒还能靠${get.poptip('bts_sk_kangxin')}补牌。`;
+    `${B('丹恒·饮月')}　${get.poptip('bts_sk_longli')}能把一至三张非装备牌换成【决斗】，两张起可打三人。每弃一张非【杀】就给自己一层${get.poptip('bts_curse')}。发动后出牌阶段结束，先做好别的事。` +
+    `<br><b>主公</b>　${get.poptip('bts_glossary_xingqi_faq')}开${get.poptip('bts_sk_zhuoshi')}能摸三张再动一回合，先补足手牌。` +
+    `<br><b>忠臣</b>　反贼手牌少时，挑手里缺【杀】的几人一起决斗。` +
+    `<br><b>反贼</b>　只打主公用一张就够，剩下的【杀】留着应战。` +
+    `<br><b>内奸</b>　等对手交过【杀】再发动，尽量少背${get.poptip('bts_curse')}。` +
+    `<br><b>克制</b>　他攒了很多牌就留【杀】防决斗，${get.poptip('bts_curse')}还在时抓紧反击。`;
 
 export const character = {
     bts_ch_danheng_yinyue: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·濯世（源 st_zhuoshi = SkillCard + ZeroCardViewAsSkill，L6522-6545）──
     // 出牌阶段，失5怒气并摸三张牌；若你为星启，执行一个额外回合。
     bts_sk_zhuoshi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '摸两张，星启摸三张并获额外回合', tags: ['过牌', '自获回合', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -52,8 +64,20 @@ export const skill = {
 
     // ── 主动技·龙力（源 st_longli = ViewAsSkill n=3 + SkillCard，L6547-6612）──
     // 出牌阶段，弃置至多三张非装备牌，视为对至多等量其他角色使用致命【决斗】；
-    // 每弃置一张非【杀】，你附加1层诅咒并结束出牌阶段。
+    // 弃牌后结束出牌阶段，每张非【杀】令你附加1层诅咒，然后结算【决斗】。
     bts_sk_longli: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃一至三张非装备杀，两张起可多选', cost: '弃非装备牌并结束阶段',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '结束出牌阶段并视为决斗，不因龙力获得诅咒', tags: ['结束出牌', '弃杀', '出牌弃杀', '视为伤害锦囊'],
+            },
+            {
+                timing: '出牌阶段', condition: '弃一至三张非装备牌且含非杀，两张起可多选', cost: '弃非装备牌并结束阶段',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '结束出牌阶段并视为决斗，每张非杀使自己获一层诅咒', tags: ['结束出牌', '视为伤害锦囊', '自加诅咒'],
+            },
+        ],
         bts_nature_player: true,
         enable: 'phaseUse',
         usable: 1, // 源 enabled_at_play（L6610）：not hasUsed("#st_longli")
@@ -79,7 +103,6 @@ export const skill = {
             const cards = event.cards || [],
                 targets = (event.targets || []).slice(0, cards.length >= 2 ? 3 : 1);
             if (!cards.length || !targets.length) return;
-            await player.discard(cards);
             lib.bts.api.endPlayPhase(player); // 源 L6566：Global_PlayPhaseTerminated
             // 源 L6575-6577 + L6586-6588：非【杀】牌数量 → AddCurse(player, n)
             const nonSlash = cards.filter((card) => get.name(card) !== 'sha').length;
@@ -138,6 +161,13 @@ export const skill = {
     // V2.2 由旧的「方片当红桃【杀】」整体重做为：当你移除诅咒后，摸等同于移除层数的牌。
     //（历史裁定：按源翻译「移除诅咒」实现，而非代码的 mark.gain>0 附加语义。）
     bts_sk_kangxin: {
+        bts_profile: [
+            {
+                timing: '诅咒移除后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '按移除层数摸牌', tags: ['过牌', '需要解咒'],
+            },
+        ],
         trigger: { player: 'removeMark' },
         forced: true,
         filter(event) {
@@ -158,8 +188,8 @@ export const translate = {
     bts_sk_zhuoshi_ab: '濯世',
     bts_sk_zhuoshi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并摸两张牌；若你为${get.poptip('bts_glossary_xingqi_faq')}，改为摸三张牌并执行一个额外回合。`,
     bts_sk_longli: '龙力',
-    bts_sk_longli_info: `出牌阶段，你可以弃置一至三张非装备牌，视为对至多一名其他角色使用${get.poptip('bts_glossary_bless_fatal_faq')}【决斗】；若弃置两张及以上，改为对至多三名其他角色使用${get.poptip('bts_glossary_bless_fatal_faq')}虚数属性【决斗】。`
-        + `每弃置一张非【杀】，你附加1层诅咒并结束出牌阶段。`,
+    bts_sk_longli_info: `出牌阶段限一次，你可以弃置一至三张非装备牌，视为对至多一名其他角色使用${get.poptip('bts_glossary_bless_fatal_faq')}【决斗】；若弃置两张及以上，改为对至多三名其他角色使用${get.poptip('bts_glossary_bless_fatal_faq')}虚数属性【决斗】。`
+        + `弃牌后结束出牌阶段，每张非【杀】令你附加1层诅咒，然后结算【决斗】。`,
     bts_sk_kangxin: '亢心',
     bts_sk_kangxin_info: '锁定技，当你移除诅咒后，摸等同于移除层数的牌。',
 
@@ -175,9 +205,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zhuoshi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+2牌（${get.poptip('bts_glossary_xingqi_faq')}3牌），${get.poptip('bts_glossary_xingqi_faq')}额外回合`,
-    bts_sk_longli_info: `出牌阶段，-1~3张非装备牌，视为对至多1名其他角色使用${get.poptip('bts_glossary_bless_fatal_faq')}决斗；-2张及以上则改为对至多3名使用虚数属性${get.poptip('bts_glossary_bless_fatal_faq')}决斗；每-1非杀牌，其+1层诅咒并结束出牌阶段`,
-    bts_sk_kangxin_info: '移除诅咒时+等量牌',
+    bts_sk_zhuoshi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}并+2牌；若你处于${get.poptip('bts_glossary_xingqi_faq')}，改为+3牌并执行一个额外回合`,
+    bts_sk_longli_info: `出牌阶段限一次，弃置1至3张非装备牌，视为对1名其他角色使用${get.poptip('bts_glossary_bless_fatal_faq')}决斗；若弃置2张及以上，改为对1至3名其他角色使用虚数属性${get.poptip('bts_glossary_bless_fatal_faq')}决斗；先弃牌并结束出牌阶段，每弃置1张非杀你+1层诅咒，再依次结算决斗`,
+    bts_sk_kangxin_info: `锁；当你移除诅咒后，+X牌（X为本次移除的诅咒层数）`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

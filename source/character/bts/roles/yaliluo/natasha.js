@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '物理·丰饶·地火首领'; // 属性·命途
 export const intro =
-    `${B('娜塔莎')}是治疗核心：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_xinsheng'))}群体回复，${B(get.poptip('bts_sk_shengji'))}助体力≤1的角色多回血，${B(get.poptip('bts_sk_jiuhu'))}受伤后弃【杀】给${get.poptip('bts_glossary_bless_zhiyu_faq')}。` +
-    `<li>${get.poptip('bts_glossary_xingqi_faq')}时${get.poptip('bts_sk_xinsheng')}还给目标附加${get.poptip('bts_glossary_bless_zhiyu_faq')}`;
+    `${B('娜塔莎')}　有人受伤后，弃【杀】发动${get.poptip('bts_sk_jiuhu')}就能给治愈。攒到三点${get.poptip('bts_glossary_nuqi_faq')}，用${get.poptip('bts_sk_xinsheng')}给自己和队友回血。体力只剩一点的人还能多回一点。进攻靠锦囊，手里的【杀】常要留给救人。` +
+    `<br><b>主公</b>　留一个能一起开${get.poptip('bts_sk_xinsheng')}的伤员。` +
+    `<br><b>忠臣</b>　主公挨打就给治愈，轮到自己再补血。` +
+    `<br><b>反贼</b>　优先保住能连续打主公的人。` +
+    `<br><b>内奸</b>　单挑前先补满自己，免得开${get.poptip('bts_sk_xinsheng')}也给主公回血。` +
+    `<br><b>克制</b>　先拆她的【杀】，尽量别让伤员撑到她的出牌阶段。`;
 
 export const character = {
     bts_ch_natasha: {
@@ -19,6 +23,13 @@ export const skill = {
     // 出牌阶段，失3怒气并选择至少一名其他角色，你与这些角色各回复1点体力；
     // 若你为星启，这些角色各附加1层治愈祝福。
     bts_sk_xinsheng: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3 怒', cost: '3怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '自己和所选其他角色回复体力', tags: ['回复队友', '终结技', '怒气终结技', '自疗'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -90,6 +101,13 @@ export const skill = {
     // ── 锁定技·生机（源 st_shengji = TriggerSkill Compulsory PreHpRecover，L3463-3479）──
     // 当你令一名体力值不大于1的角色回复体力时，其回复量+1。
     bts_sk_shengji: {
+        bts_profile: [
+            {
+                timing: '令角色回复体力时', condition: '目标体力不大于一', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '回复量加一', tags: ['增疗'],
+            },
+        ],
         bts_zhiyu_bonus: true,
         trigger: { source: 'recoverBegin' },
         forced: true,
@@ -106,6 +124,13 @@ export const skill = {
     // ── 触发技·救护（源 st_jiuhu = TriggerSkill Damaged，L3481-3499）──
     // 当一名角色受到伤害后，你可以弃置一张【杀】，令其附加1层治愈祝福。
     bts_sk_jiuhu: {
+        bts_profile: [
+            {
+                timing: '角色受伤后', condition: '弃杀', cost: '弃杀',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '给其治愈祝福', tags: ['弃杀', '赠祝福'],
+            },
+        ],
         trigger: { global: 'damageEnd' },
         logTarget: 'player',
         filter(event, player) {
@@ -114,7 +139,7 @@ export const skill = {
             return (
                 event.player &&
                 event.num > 0 &&
-                player.getCards('h').some((card) => get.name(card) === 'sha')
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player))
             );
         },
         async cost(event, trigger, player) {
@@ -139,7 +164,7 @@ export const skill = {
             const cards = await player
                 .chooseCard(
                     'h',
-                    (card) => get.name(card) === 'sha',
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '弃置一张【杀】',
                 )
                 // AI 口径：候选已过滤为【杀】，弃价值最低者

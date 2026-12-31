@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xianzhou';
 export const title = '火·虚无·狐人少女'; // 属性·命途
 export const intro =
-    `${B('忘归人')}用${get.poptip('bts_sk_zhaoshi')}给对手挂火、拆手牌、削${get.poptip('bts_glossary_nuqi_faq')}；${get.poptip('bts_glossary_bless_huqi_faq')}护着队友，别人一旦空手卖牌，${get.poptip('bts_sk_liubu')}还能把那张牌记下来。`;
+    `${B('忘归人')}　${get.poptip('bts_sk_zhaoshi')}能拆手牌、减${get.poptip('bts_glossary_nuqi_faq')}、附火。别人因弃牌而空手，你可用${get.poptip('bts_sk_liubu')}让他摸一张。若他本回合受伤时还留着这张牌，你拿走它，他再失去一点体力。` +
+    `<br><b>主公</b>　${get.poptip('bts_glossary_xingqi_faq')}时注意没选中的人会多一次出牌，别漏掉反贼。` +
+    `<br><b>忠臣</b>　主公快挨打时，别用${get.poptip('bts_sk_liubu')}给他添风险。` +
+    `<br><b>反贼</b>　先削主公${get.poptip('bts_glossary_nuqi_faq')}，等他弃光手牌再接${get.poptip('bts_sk_liubu')}和伤害。` +
+    `<br><b>内奸</b>　手里有办法接着打伤对方时再送牌。` +
+    `<br><b>克制</b>　被${get.poptip('bts_sk_liubu')}点到，能用就先用掉展示的牌。`;
 
 // 清理流布记录（牌 id、发起者与记录标记）；take 与 clear 共用，避免两处各写一遍。
 export function clearLiubuRecord(target) {
@@ -31,6 +36,13 @@ export const skill = {
     // 出牌阶段，失5怒气并选择至少一名其他角色：各失去1点怒气、弃置一张手牌并附加火属性；
     // 若你为星启，未被选择的其他角色各获得一个额外出牌阶段。
     bts_sk_zhaoshi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '目标失怒弃手牌并附火，星启给未选其他人额外出牌阶段', tags: ['破坏手牌', '施加火', '附元素', '赠出牌', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -91,6 +103,13 @@ export const skill = {
     // ── 触发技·摇风（源 st_yaofeng = TriggerSkill EventPhaseStart Start，L7301-7328）──
     // 其他角色准备阶段开始时，若没有角色拥有狐祈祝福，可弃置一张【杀】，令其附加3层狐祈祝福。
     bts_sk_yaofeng: {
+        bts_profile: [
+            {
+                timing: '其他角色准备阶段', condition: '无人有狐祈，弃杀', cost: '弃杀',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '给该角色狐祈', tags: ['弃杀', '赠祝福'],
+            },
+        ],
         trigger: { global: 'phaseZhunbeiBegin' },
         logTarget: 'player',
         filter(event, player) {
@@ -100,7 +119,7 @@ export const skill = {
                 event.player &&
                 event.player !== player &&
                 !game.hasPlayer((target) => lib.bts.api.getBless(target, 'huqi')) &&
-                player.getCards('h').some((card) => get.name(card) === 'sha')
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player))
             );
         },
         async cost(event, trigger, player) {
@@ -115,9 +134,7 @@ export const skill = {
             event.result = await player
                 .chooseCard(
                     'h',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     `摇风：是否弃置一张【杀】令${get.translation(target)}获得3层狐祈？`,
                     (card) =>
                         helpful && typeof card === 'object' && card
@@ -139,6 +156,13 @@ export const skill = {
     // 其他角色因弃置而失去所有手牌后，你可以令其摸一张牌并展示之；
     // 其于本回合内受到伤害时，若其手牌区内存在此牌，你获得之，其失去1点体力。
     bts_sk_liubu: {
+        bts_profile: [
+            {
+                timing: '其他人因弃置失去所有手牌后', condition: '可选择令其摸牌', cost: '无',
+                target: '事件关联角色', choice: '可选', duration: '本回合',
+                effect: '摸一张并展示，若本回合受伤时仍持有此牌则被取走并失去一点体力', tags: ['补给他人', '有来源获牌', '流布反噬'],
+            },
+        ],
         trigger: { global: 'loseAfter' },
         filter(event, player) {
             // 源 L7336：其他角色因弃置失去最后一张手牌；补 hs 校验（历史锚点 E-04）——避免空手
@@ -159,16 +183,22 @@ export const skill = {
                 .chooseBool(
                     `流布：是否令${get.translation(target)}摸一张牌并记录该牌？`,
                 )
-                // AI 口径：只对存活友方发动（其摸1张；若本回合受伤则你收回记录牌、其失1体）
-                //（源 AI st_liubu：仅友方发动，StarRail-ai L4149-4154）
-                .set('ai', () =>
-                    target.isAlive() && get.attitude(player, target) > 0,
-                )
+                // 电光弃掉最后一张杀后不再正常摸牌。下一阶段就是出牌时，
+                // 可放弃本次流布保住和弦。流布没有延迟发牌的选项。
+                .set('ai', () => {
+                    if (!target.isIn() || get.attitude(player, target) <= 0) return false;
+                    const turn = trigger.getParent('phase');
+                    const next = turn?.phaseList?.[turn.num + 1]?.split(/[|-]/)[0];
+                    return !(turn?.player === target && next === 'phaseUse' &&
+                        trigger.getParent('bts_sk_dianguang')?.player === target &&
+                        !target.skipList.includes('phaseUse') && lib.bts.aiHelpers.emptyHandAnger(target));
+                })
                 .forResult();
         },
         async content(event, trigger, player) {
             const target = trigger.player;
             // 源 L7689-7692：getNCards(1) + obtainCard + showCard —— 目标摸一张牌并展示之
+            if (!target.isIn()) return;
             await target.draw(player);
             const card = target.getCards('h').at(-1);
             if (!card) return;
@@ -255,7 +285,7 @@ export const translate = {
     bts_sk_yaofeng: '摇风',
     bts_sk_yaofeng_info: `其他角色准备阶段开始时，若没有角色拥有${get.poptip('bts_glossary_bless_huqi_faq')}，你可以弃置一张【杀】，令其附加3层${get.poptip('bts_glossary_bless_huqi_faq')}。`,
     bts_sk_liubu: '流布',
-    bts_sk_liubu_info: '当一名角色因弃置而失去所有手牌后，你可以令其摸一张牌并展示之。当其于此回合内受到伤害时，若其手牌区内存在此牌，你获得之，其失去1点体力。',
+    bts_sk_liubu_info: '当一名其他角色因弃置而失去所有手牌后，你可以令其摸一张牌并展示之。当其于此回合内受到伤害时，若其手牌区内存在此牌，你获得之，其失去1点体力。',
     bts_bless_huqi: '狐祈祝福',
     bts_bless_huqi_info: `来源：${get.poptip('bts_sk_yaofeng')}赋予；属性伤害前受伤者自弃一张手牌；回合结束自然减少1层`,
 
@@ -270,10 +300,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zhaoshi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，令至少1名其他角色各-1${get.poptip('bts_glossary_nuqi_faq')}、-1手牌并附加炎属性；`
-        + `若你为${get.poptip('bts_glossary_xingqi_faq')}，未被选择的其他角色各执行一个额外出牌阶段`,
+    bts_sk_zhaoshi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}，选择至少1名其他角色，各-1${get.poptip('bts_glossary_nuqi_faq')}、-1手牌并附加${get.poptip('bts_glossary_nature_flame_faq')}；若你为${get.poptip('bts_glossary_xingqi_faq')}，未被选择的其他角色各执行一个额外出牌阶段`,
     bts_sk_yaofeng_info: `其他角色准备阶段开始时，若没有角色拥有${get.poptip('bts_glossary_bless_huqi_faq')}，你可-1杀令其+3层${get.poptip('bts_glossary_bless_huqi_faq')}`,
-    bts_sk_liubu_info: '其他角色因弃置-所有手牌后，可令其+1牌并展示；其于此回合内受到伤害时，若此牌仍在其手牌区，你获得之，其-1体力',
+    bts_sk_liubu_info: '其他角色因弃置失去所有手牌后，可令其+1牌并展示；其于此回合内受到伤害后，若此牌仍在其手牌区，你获得之，其-1体力',
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

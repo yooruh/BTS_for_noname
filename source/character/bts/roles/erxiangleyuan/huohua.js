@@ -4,8 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'erxiangleyuan';
 export const title = '火·欢愉·狂欢企划'; // 称号
 export const intro =
-    `${B('火花')}点燃${get.poptip('bts_sk_kuanghuan')}，用${get.poptip('bts_glossary_funnypoint_faq')}与${get.poptip('bts_glossary_bless_funny_faq')}赌一场大起大落。` +
-    `<li>${B('火花')}是欢愉角色：其造成的伤害会被欢愉规则取消，唯有处于${get.poptip('bts_glossary_huanju_shengge_faq')}时例外（阿哈·【欢愉万相】赋予，至其回合结束）——因此其杀伤依赖「失去体力」类效果（如${B(get.poptip('bts_sk_kuanghuan'))}）。`;
+    `${B('火花')}　擅长换牌和群体压血。${get.poptip('bts_sk_lianxian_funny')}通常要弃【杀】，有${get.poptip('bts_glossary_bless_funny_faq')}就能改弃杂牌，随后补到五张。攒够五点${get.poptip('bts_glossary_nuqi_faq')}再开${get.poptip('bts_sk_kuanghuan')}，命中的人各失去四点体力。` +
+    `<br><b>主公</b>　先补齐防牌，认清反贼再选目标。` +
+    `<br><b>忠臣</b>　${get.poptip('bts_glossary_huanju_shengge_faq')}后攒到十枚${get.poptip('bts_glossary_funnypoint_faq')}，主公的失血也会加重。` +
+    `<br><b>反贼</b>　攒高${get.poptip('bts_glossary_bless_funny_faq')}再点主公，${get.poptip('bts_glossary_hudun_faq')}挡不住失去体力。` +
+    `<br><b>内奸</b>　留一次${get.poptip('bts_sk_lianxian_funny')}给残局补牌，再找机会收掉主公。` +
+    `<br><b>克制</b>　趁她还缺${get.poptip('bts_glossary_bless_funny_faq')}时拆【杀】，别给她从容补牌的机会。`;
 
 export const character = {
     bts_ch_huohua: {
@@ -24,10 +28,25 @@ export const character = {
     },
 };
 
+// 连线主动发动时，欢愉祝福放宽牌名要求，仍须能弃置。
+export function canPayLianxian(player) {
+    const any = lib.bts.api.getBless(player, 'funny') || player.storage.bts_funny_time;
+    return player.getCards('he').some((card) =>
+        any ? lib.filter.cardDiscardable(card, player) : lib.bts.api.canDiscardSha(card, player),
+    );
+}
+
 export const skill = {
     // ── 终结技·狂欢（源 max_kuanghuan = SkillCard + ZeroCardViewAsSkill，L11264-11288）──
     // 出牌阶段，失5怒气并选择至少一名其他角色，各以 14.4%+（欢愉祝福×10%）令其失去4点体力。
     bts_sk_kuanghuan: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒，受欢愉层数影响', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '令选中角色按概率失去四点体力', tags: ['令他人失血', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -74,10 +93,30 @@ export const skill = {
     // ── 主动技·连线（源 st_lianxian_funny = SkillCard target_fixed + ZeroCardViewAsSkill，L11289-11309）──
     // 出牌阶段限两次，执行欢愉行动，若手牌不足5张补至5张。
     bts_sk_lianxian_funny: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '每阶段限两次，常态弃杀', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '发动欢愉行动后手牌补至五张', tags: ['弃杀', '出牌弃杀', '自身补牌', '欢愉行动'],
+            },
+            {
+                timing: '出牌阶段', condition: '有欢愉祝福可改弃任意牌', cost: '弃任意牌',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '执行行动后手牌补至五张', tags: ['需任意牌', '自身补牌'],
+            },
+            {
+                timing: '欢愉时刻', condition: '按行动层数支付，牌名不限', cost: '随行动层数弃牌',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '弃等量牌，弃杀或有欢愉时可得笑点', tags: ['需任意牌', '获得笑点'],
+            },
+        ],
         // 欢愉技标签：funnyPlayer 以此判定「拥有欢愉行动」（utils.funnyPlayer）
         bts_funny_skill: true,
         enable: 'phaseUse',
         usable: 2, // 源 enabled_at_play（L11306）：usedTimes("#st_lianxian_funny") < 2
+        filter(event, player) {
+            return canPayLianxian(player);
+        },
         group: ['bts_sk_lianxian_funny_discard'],
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_lianxian_funny');
@@ -123,7 +162,7 @@ export const skill = {
                         .chooseCard(
                             '欢愉（连线）：弃置一张【杀】',
                             'he',
-                            (card) => get.name(card) === 'sha',
+                            (card) => lib.bts.api.canDiscardSha(card, ctx.target),
                         )
                         // AI 口径：弃最不有用的【杀】（没用度分值，同引擎弃牌默认口径）
                         .set('ai', (card) =>
@@ -150,15 +189,7 @@ export const skill = {
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_lianxian_funny'))
                     return -1;
-                if (!player.countCards('he')) return -1; // 无牌可弃（无代价）：不发动
-                const canSkipSha =
-                    lib.bts.api.getBless(player, 'funny') ||
-                    player.storage.bts_funny_time;
-                if (
-                    !canSkipSha &&
-                    !player.countCards('he', (c) => get.name(c) === 'sha')
-                )
-                    return -1;
+                if (!canPayLianxian(player)) return -1;
                 const deficit = Math.max(0, 5 - player.countCards('h'));
                 if (deficit >= 3) return 8;
                 if (deficit >= 2) return 6;
@@ -197,6 +228,13 @@ export const skill = {
     // ── 锁定技·炫目（源 #st_xuanmu = TriggerSkill Compulsory CardUsed，V2.5 L11950-11965）──
     // 当你发动终结技后，若你拥有欢愉升格标记，获得13枚笑点并摸四张牌（V2.3 为 8 枚）。
     bts_sk_xuanmu: {
+        bts_profile: [
+            {
+                timing: '终结技后', condition: '已升格，锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获得笑点并摸四张', tags: ['获得笑点', '过牌', '需要升格'],
+            },
+        ],
         trigger: { player: 'useSkillAfter' },
         forced: true,
         filter(event, player) {
@@ -217,6 +255,13 @@ export const skill = {
     // ── 锁定技·沸腾（源 #st_feiteng = TriggerSkill Compulsory PreHpLost，V2.5 L11966-11983）──
     // 当其他角色失去体力时，若你拥有至少10枚笑点且拥有欢愉升格标记，失去值+1。
     bts_sk_feiteng: {
+        bts_profile: [
+            {
+                timing: '他人失去体力时', condition: '已升格且至少十枚笑点，锁定', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '失去体力值增加一点', tags: ['放大失血', '需要升格'],
+            },
+        ],
         // 失去体力前（源 PreHpLost）：改 trigger.num 于 content 读取之前生效
         trigger: { global: 'loseHpBegin' },
         forced: true,
@@ -239,6 +284,13 @@ export const skill = {
     // ── 锁定技·甜蜜（源 #st_tianmi = TriggerSkill Compulsory PreHpLost，V2.5 L11985-12002）──
     // 当其他角色失去体力时，若你有至少5张手牌且拥有欢愉升格标记，失去值+1。
     bts_sk_tianmi: {
+        bts_profile: [
+            {
+                timing: '他人失去体力时', condition: '已升格且至少五张手牌，锁定', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '失去体力值增加一点', tags: ['放大失血', '需五手牌', '需要升格'],
+            },
+        ],
         trigger: { global: 'loseHpBegin' },
         forced: true,
         filter(event, player) {
@@ -262,6 +314,13 @@ export const skill = {
     // +1 笑点后派发 bts_funny_act_after（规则层只广播，效果在本技能自注册；
     // 自动日志 + 音频即由此接通，原手动 logSkill 已删）。
     bts_sk_huashou: {
+        bts_profile: [
+            {
+                timing: '欢愉行动后', condition: '锁定', cost: '无',
+                target: '牌堆', choice: '自动', duration: '按效果结算',
+                effect: '弃置牌堆底五张牌', tags: ['消耗牌堆'],
+            },
+        ],
         trigger: { player: 'bts_funny_act_after' },
         forced: true,
         async content(event, trigger, player) {
@@ -282,7 +341,7 @@ export const translate = {
     bts_sk_lianxian_funny: '连线',
     bts_sk_lianxian_funny_info: `${get.poptip('bts_glossary_funny_skill_faq')}，出牌阶段限两次，你可以执行${get.poptip('bts_glossary_funny_act_faq')}，`
         + `若手牌不足5张补至5张；你弃置一张牌后，若此牌为【杀】或你拥有${get.poptip('bts_glossary_bless_funny_faq')}，你获得1枚${get.poptip('bts_glossary_funnypoint_faq')}。`
-        + `欢愉行动：你弃置一张【杀】（处于${get.poptip('bts_glossary_funny_time_faq')}时可弃任意牌）。`,
+        + `欢愉行动：你弃置一张【杀】。若你拥有${get.poptip('bts_glossary_bless_funny_faq')}，则可弃置任意一张牌。若处于${get.poptip('bts_glossary_funny_time_faq')}，则按本次行动层数弃置等量的牌，牌名不限。`,
     bts_sk_huashou: '花手',
     bts_sk_huashou_info: `锁定技，当你执行${get.poptip('bts_glossary_funny_act_faq')}后，弃置牌堆底五张牌。`,
     bts_sk_xuanmu: '炫目',
@@ -304,9 +363,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_kuanghuan_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令目标各以14.4%+${get.poptip('bts_glossary_bless_faq')}每层10%的概率-4体力`,
-    bts_sk_lianxian_funny_info: `${get.poptip('bts_glossary_funny_skill_faq')}；出牌阶段限两次，可执行${get.poptip('bts_glossary_funny_act_faq')}（-1杀），手牌不足5张则补至5张`,
-    bts_sk_huashou_info: `执行${get.poptip('bts_glossary_funny_act_faq')}后弃牌堆底5张`,
+    bts_sk_kuanghuan_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}并选至少1名其他角色，这些角色各以14.4%+${get.poptip('bts_glossary_bless_funny_faq')}每层10%的概率-4体力`,
+    bts_sk_lianxian_funny_info: `${get.poptip('bts_glossary_funny_skill_faq')}；出牌阶段限两次，可执行${get.poptip('bts_glossary_funny_act_faq')}（-1杀，有${get.poptip('bts_glossary_bless_funny_faq')}可改弃任意1牌，${get.poptip('bts_glossary_funny_time_faq')}按本次行动层数弃牌），手牌不足5张则补至5张。弃置1张牌后，若此牌为杀或你有${get.poptip('bts_glossary_bless_funny_faq')}，+1${get.poptip('bts_glossary_funnypoint_faq')}`,
+    bts_sk_huashou_info: `锁；执行${get.poptip('bts_glossary_funny_act_faq')}后，弃置牌堆底5张`,
     bts_sk_xuanmu_info: `锁；发动${get.poptip('bts_glossary_ultimate_faq')}后若有${get.poptip('bts_glossary_huanju_shengge_faq')}，+13${get.poptip('bts_glossary_funnypoint_faq')}并+4牌`,
     bts_sk_feiteng_info: `锁；他人-体力时，笑点≥10且有${get.poptip('bts_glossary_huanju_shengge_faq')}则失去值+1`,
     bts_sk_tianmi_info: `锁；他人-体力时，手牌≥5且有${get.poptip('bts_glossary_huanju_shengge_faq')}则失去值+1`,

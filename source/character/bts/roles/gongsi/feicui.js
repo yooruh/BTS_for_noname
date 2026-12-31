@@ -20,9 +20,12 @@ import { extensionPath } from '../../../../tool/utils/paths.js';
 export const sort = 'gongsi';
 export const title = '量子·智识·慈玉女士'; // 属性·命途
 export const intro =
-    `${B('翡翠')}是${get.poptip('bts_glossary_hudun_faq')}/${get.poptip('bts_glossary_bless_yingzi_faq')}流BOSS：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_yuqi'))}以${get.poptip('bts_glossary_nuqi_faq')}换取群体${get.poptip('bts_glossary_nature_dark_dmg_faq')}伤害并积攒${get.poptip('bts_sk_yuqi')}标记，` +
-    `${B(get.poptip('bts_sk_sibao'))}为无${get.poptip('bts_glossary_bless_yingzi_faq')}角色附加${get.poptip('bts_glossary_bless_yingzi_faq')}，${B(get.poptip('bts_sk_shuoya'))}随伤害积累层数，攒满后对全体受害者挥出量子【杀】。` +
-    `<li>适合作为单机BOSS局主公开局（配合 customScenes 起始${get.poptip('bts_glossary_hudun_faq')}/${get.poptip('bts_glossary_nuqi_faq')}）`;
+    `${B('翡翠')}　自己或有${get.poptip('bts_glossary_bless_yingzi_faq')}的人打出伤害，都能攒${get.poptip('bts_sk_shuoya')}。没人有${get.poptip('bts_glossary_bless_yingzi_faq')}时，出牌开始可弃【杀】给队友${get.poptip('bts_glossary_bless_yingzi_faq')}。先用${get.poptip('bts_sk_yuqi')}打伤几人，攒够八枚${get.poptip('bts_sk_shuoya')}就能追杀旧目标。` +
+    `<br><b>主公</b>　先标记能威胁你的几名反贼。` +
+    `<br><b>忠臣</b>　把${get.poptip('bts_glossary_bless_yingzi_faq')}给能连续出伤的人。` +
+    `<br><b>反贼</b>　先用${get.poptip('bts_sk_yuqi')}打到主公，后面追杀还能消耗标记封住响应。` +
+    `<br><b>内奸</b>　进单挑前留好${get.poptip('bts_sk_yuqi')}标记，靠自己的伤害凑追击。` +
+    `<br><b>克制</b>　看她离八枚还差多少，快满时先保血，光留【闪】未必管用。`;
 
 export const character = {
     bts_ch_feicui: {
@@ -36,6 +39,13 @@ export const character = {
 export const skill = {
     // ── 终结技·狱契（源 st_yuqi，L4799-4818）──
     bts_sk_yuqi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '对目标造成伤害并积累标记', tags: ['直接伤害', '终结技', '怒气终结技'],
+            },
+        ],
         bts_nature_player: { angry: 5 },
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
@@ -89,6 +99,13 @@ export const skill = {
 
     // ── 肆保（源 st_sibao，L4820-4852；对应源 Play 阶段开始时强制发动）──
     bts_sk_sibao: {
+        bts_profile: [
+            {
+                timing: '出牌阶段开始', condition: '无人有英姿，弃杀', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给另一人三层英姿', tags: ['弃杀', '赠英姿'],
+            },
+        ],
         trigger: { player: 'phaseUseBegin' },
         filter(event, player) {
             // 若没有角色拥有契约祝福；且手牌有【杀】可弃（源 askForUseCard 的 Slash 限定——
@@ -97,7 +114,7 @@ export const skill = {
                 !game.hasPlayer(
                     (p) => p.isAlive() && lib.bts.api.getBless(p, 'yingzi'),
                 ) &&
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer((target) => target !== player && target.isAlive())
             );
         },
@@ -109,8 +126,7 @@ export const skill = {
                     prompt: '肆保：选择一名其他角色，弃置一张【杀】令其附加3层契约祝福',
                     position: 'h',
                     filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     filterTarget: (card, source, target) =>
                         target !== source,
                     // AI 口径：代价=献出价值最低的【杀】；分值≤0（杀太珍贵）则整体取消发动
@@ -147,6 +163,13 @@ export const skill = {
 
     // ── 锁定技·烁牙（源 st_shuoya，L4854-4899）──
     bts_sk_shuoya: {
+        bts_profile: [
+            {
+                timing: '自己或英姿角色造成伤害后', condition: '锁定，累积至八枚', cost: '无',
+                target: '事件关联角色', choice: '自动含可选分支', duration: '按效果结算',
+                effect: '对曾被自己伤害的角色视为用杀', tags: ['视为杀', '观察英姿伤害'],
+            },
+        ],
         bts_nature_player: { mark: 'bts_sk_shuoya', above: 4 },
         trigger: { global: 'damageEnd' },
         forced: true,

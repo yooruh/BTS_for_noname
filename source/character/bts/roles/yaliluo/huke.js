@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '火·毁灭·漆黑的虎克大人'; // 属性·命途
 export const intro =
-    `${B('虎克')}是火焰输出：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_feihuo'))}火伤积攒标记，${B(get.poptip('bts_sk_jiaoyou'))}对${get.poptip('bts_glossary_abnormal_burn_faq')}目标${get.poptip('bts_glossary_bless_critical_faq')}，${B(get.poptip('bts_sk_wanhuo'))}弃【杀】群体${get.poptip('bts_glossary_abnormal_burn_faq')}。` +
-    `<li>${get.poptip('bts_sk_feihuo')}标记越多，${get.poptip('bts_sk_wanhuo')}能${get.poptip('bts_glossary_abnormal_burn_faq')}的目标越多`;
+    `${B('虎克')}　先花三点${get.poptip('bts_glossary_nuqi_faq')}用${get.poptip('bts_sk_feihuo')}打人，留下标记。下次准备阶段弃【杀】发动${get.poptip('bts_sk_wanhuo')}，标记有几枚就能烧几个人。再用【杀】打中${get.poptip('bts_glossary_abnormal_burn_faq')}的人，${get.poptip('bts_sk_jiaoyou')}会把伤害变成${get.poptip('bts_glossary_bless_critical_faq')}。` +
+    `<br><b>主公</b>　把火留给离你最近的反贼。` +
+    `<br><b>忠臣</b>　主公已经挂好${get.poptip('bts_glossary_abnormal_burn_faq')}，就省下那张【杀】直接打。` +
+    `<br><b>反贼</b>　留好武器，别让主公离开攻击范围。` +
+    `<br><b>内奸</b>　每轮留两张【杀】，一张点火，一张出手。` +
+    `<br><b>克制</b>　在她准备阶段前拆掉武器或手里的【杀】。`;
 
 export const character = {
     bts_ch_huke: {
@@ -17,6 +21,13 @@ export const character = {
 export const skill = {
     // ── 终结技·飞火（源 st_feihuo = ZeroCardViewAsSkill，L3675-3698）──
     bts_sk_feihuo: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒且目标在范围内', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '造成火伤并获得标记', tags: ['直接伤害', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -78,6 +89,13 @@ export const skill = {
     // ── 锁定技·浇油（源 st_jiaoyou = TriggerSkill ConfirmDamage，L3699-3711）──
     // 源描述 L12985「锁定技」，源代码无询问自动触发 → 标 forced 防引擎弹 chooseBool。
     bts_sk_jiaoyou: {
+        bts_profile: [
+            {
+                timing: '杀造成伤害时', condition: '目标有烧伤', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '伤害视为暴击', tags: ['需要烧伤', '用杀受益'],
+            },
+        ],
         trigger: { source: 'damageBegin1' },
         forced: true,
         filter(event, player) {
@@ -104,12 +122,19 @@ export const skill = {
 
     // ── 玩火（源 st_wanhuo = OneCardViewAsSkill + EventPhaseStart，L3712-3753）──
     bts_sk_wanhuo: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '弃杀且有标记', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '为范围内目标附加烧伤后移除标记', tags: ['弃杀', '施加烧伤'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
             // 需存在攻击范围内的其他存活角色，否则选目标处无合法候选（filterTarget 同款判据）。
             return (
                 player.countMark('bts_sk_feihuo') > 0 &&
-                player.getCards('h').some((c) => get.name(c) === 'sha') &&
+                player.getCards('h').some((c) => lib.bts.api.canDiscardSha(c, player)) &&
                 game.hasPlayer(
                     (target) =>
                         target !== player &&
@@ -131,8 +156,7 @@ export const skill = {
                         '玩火：弃置一张【杀】，令至多' + n + '名角色附加烧伤',
                     position: 'h',
                     filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     selectCard: 1,
                     selectTarget: [1, n],
                     // 源 L3892：目标须在攻击范围内（同飞火 filterTarget）
@@ -187,9 +211,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_feihuo_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内1名角色造成1点炎伤，+1${get.poptip('bts_sk_feihuo')}`,
-    bts_sk_jiaoyou_info: `锁；用杀对${get.poptip('bts_glossary_abnormal_burn_faq')}角色造成伤害时视为${get.poptip('bts_glossary_bless_critical_faq')}`,
-    bts_sk_wanhuo_info: `准备阶段，-1杀令攻击范围内至多X名其他角色各+1${get.poptip('bts_glossary_abnormal_burn_faq')}（X=${get.poptip('bts_sk_feihuo')}标记数），移除全部${get.poptip('bts_sk_feihuo')}`,
+    bts_sk_feihuo_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-3${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内1名其他角色造成1点${get.poptip('bts_glossary_nature_flame_dmg_faq')}伤害，你+1枚${get.poptip('bts_sk_feihuo')}标记`,
+    bts_sk_jiaoyou_info: `锁；你用杀对处于${get.poptip('bts_glossary_abnormal_burn_faq')}状态的角色造成伤害时，此伤害视为${get.poptip('bts_glossary_bless_critical_faq')}伤害`,
+    bts_sk_wanhuo_info: `准备阶段开始时，若你拥有${get.poptip('bts_sk_feihuo')}标记，可-1杀令攻击范围内1至X名其他角色各+1层${get.poptip('bts_glossary_abnormal_burn_faq')}（X为你的${get.poptip('bts_sk_feihuo')}标记数），然后移除你全部${get.poptip('bts_sk_feihuo')}标记`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

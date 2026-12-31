@@ -3,7 +3,13 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 
 export const sort = 'huangjinyi';
 export const title = '物理·毁灭·无名的英雄'; // 属性·命途
-export const intro = `${B('白厄')}攒${get.poptip('bts_glossary_huozhong_faq')}除名场上任意数量角色后，变身满血${get.poptip('bts_ch_kaesilanna')}（点击即可查看变身后的技能），令其余角色依次各执行一个额外回合，或阵亡后，再变回白厄并获得出牌阶段。`;
+export const intro =
+    `${B('白厄')}　靠受伤、弃【杀】和队友支援攒${get.poptip('bts_glossary_huozhong_faq')}。通常攒到十二枚就能发动${get.poptip('bts_sk_fanshi')}，变身${get.poptip('bts_ch_kaesilanna')}。留在场上的对手先行动，你再用${get.poptip('bts_sk_xueji')}把两张手牌变成【决斗】。` +
+    `<br><b>主公</b>　${get.poptip('bts_glossary_xingqi_faq')}首次只需六枚，选自己扛得住的对手。` +
+    `<br><b>忠臣</b>　让濒危的主公暂时离场，自己接战。` +
+    `<br><b>反贼</b>　只留下主公，先准备好接他的一轮攻势。` +
+    `<br><b>内奸</b>　提前攒${get.poptip('bts_glossary_huozhong_faq')}，别等单挑才找人支援。` +
+    `<br><b>克制</b>　他快变身时少送零碎伤害。被留下就趁额外回合集中进攻。`;
 export const character = {
     bts_ch_baie: {
         sex: 'male',
@@ -38,6 +44,11 @@ export const characterSubstitute = {
 
 // 燔世延后结算（发回合/夺牌/收尾/还原）为同文件模块函数，经下方显式模块对象 fanshiOps 供内部调用与回归直测。
 
+// 普通暂离者仍存活，且未必带有 undist。名单快照和后续执行都要检查是否仍在场。
+export function isFanshiTarget(target) {
+    return !!target && target.isIn() && !target.hasSkill('bts_sk_fanshi_chuwai');
+}
+
 // 燔世·在场余众排队（源 L8441-8452）：自白厄按回合顺序（getNext）收集在场其他角色，
 // 跳过除名（离场）/非存活者，不含自己。
 export function fanshiOthers(player) {
@@ -51,11 +62,27 @@ export function fanshiOthers(player) {
         const pid = current?.playerid;
         if (!current || seen.has(pid)) break;
         seen.add(pid);
-        if (current.isAlive() && !current.hasSkill('bts_sk_fanshi_chuwai')) {
+        if (isFanshiTarget(current)) {
             others.push(current);
         }
     }
     return others;
+}
+
+// 血棘与天裁强化在本人下个出牌阶段开始时清除。弑魂、天裁的发动记录持续到本回合结束。
+// 星启天裁本阶段摸满四张后可接血棘或弑魂，不能再用天裁。
+export function canUseFanshiAction(player, followUp) {
+    if (player.getStorage('bts_mk_fanshi_duel-play', 0)) return false;
+    const used = skill => player.getHistory('useSkill', event => event.skill === skill).length > 0;
+    return !used('bts_sk_shihun') && (!used('bts_sk_tiancai') ||
+        (followUp && player.getStorage('bts_mk_fanshi_draw-play', 0) > 0));
+}
+
+// 除名技 onremove 与两条扫尾路径共用，已在场时不重复广播或记录。
+export function restoreFanshiSeat(player) {
+    if (!player.isOut?.()) return;
+    game.broadcastAll((p) => p.classList.remove('out'), player);
+    game.log(player, '因【燔世】除名结束，移回了游戏');
 }
 
 // 燔世·链事件：排入当前回合父事件队列（与 insertPhase 同定位），与伪回合（extraPhase 同队列）
@@ -70,21 +97,23 @@ export function pushFanshiEvent(player, content, name = 'bts_fanshi_step') {
 // bts_fanshi_chain（伪回合结束→步骤执行间为 true）供 huanyuan 的 phaseEnd 兜底避让。
 export function advanceFanshiChain(player) {
     if (player.getStorage('bts_mk_fanshi_active', 0) <= 0) return;
+    // 没有推进步骤可排时，保留 phaseEnd 还原兜底，避免留下孤立伪回合或阻塞标记。
+    if (!lib.bts.api.phaseQueueHost()) return;
     lib.bts.api.extraPhase(player, 'phaseUse', null, 'bts_sk_fanshi');
     player.storage.bts_fanshi_chain = true;
     fanshiOps.pushFanshiEvent(player, async (event, trigger, owner) => {
-        delete owner.storage.bts_fanshi_chain; // 推进步骤已到：解除兜底避让
-        if (owner.getStorage('bts_mk_fanshi_active', 0) <= 0) return;
-        if (owner.getStorage('bts_mk_fanshi_ending', 0) > 0) {
-            // 濒死中断 → 转收尾（源 L8776 起 break）；门控：弑魂链未完成先等待（tail 完成补触发）。
-            await maybeSettleFanshi(owner);
-            return;
-        }
-        if (!fanshiOps.issueFanshiTurn(owner)) {
-            // 名单已尽 → 收尾（夺牌→爱诗→还原）；门控同上。
-            await maybeSettleFanshi(owner);
-        }
+        delete owner.storage.bts_fanshi_chain;
+        await fanshiOps.resumeFanshiWave(owner);
     });
+}
+
+// 弑魂的额外回合也会触发 phaseEnd。追斩前不能把下一名角色标成待执行燔世，
+// 否则其弑魂回合会提前消耗波次标记。由最后一次追斩接续同一步骤。
+export async function resumeFanshiWave(player) {
+    if (!player.getStorage('bts_mk_fanshi_active', 0) || player.storage.bts_fanshi_settling) return;
+    if (player.storage.bts_shihun_waiting?.length || player.storage.bts_fanshi_chain) return;
+    if (player.getStorage('bts_mk_fanshi_ending', 0) > 0 || !fanshiOps.issueFanshiTurn(player))
+        await maybeSettleFanshi(player);
 }
 
 // 燔世·夺牌（源 L8454-8462）：波次结束时夺在场未除名者各一张 he 牌；由 settleFanshi 调用。
@@ -98,12 +127,7 @@ export async function stealFanshi(player) {
 // 只读查看下一名可发目标（不发回合、不动队列）；供收尾门控判定「名单已尽」，无副作用。
 export function peekFanshiTarget(player) {
     const queue = player.storage.bts_fanshi_queue || [];
-    return (
-        queue.find(
-            (candidate) =>
-                candidate && candidate.isAlive() && !candidate.hasSkill('bts_sk_fanshi_chuwai'),
-        ) || null
-    );
+    return queue.find(isFanshiTarget) || null;
 }
 
 // 收尾门控：名单已尽或濒死中断 → 收尾（夺牌→爱诗→还原）；须晚于已发结算——弑魂链未完成时
@@ -117,15 +141,15 @@ export function maybeSettleFanshi(player) {
     }
 }
 
-// 发一个波次回合：从 bts_fanshi_queue 取下一名存活未除名者，排 bts_sk_fanshi 完整额外回合；
-// 取尽返回 false（转收尾）。队列由 content / restartFanshiWave 快照，发放时实时过滤死者/除名者。
+// 发一个波次回合：从 bts_fanshi_queue 取下一名在场者，排 bts_sk_fanshi 完整额外回合；
+// 取尽返回 false（转收尾）。队列由 content / restartFanshiWave 快照，发放时实时过滤阵亡、除名和暂离者。
 // 目标置 bts_fanshi_pending 自记账标记：drive/drive_skip 据此判定波次回合（勿依赖引擎标签）。
 export function issueFanshiTurn(player) {
     const queue = player.storage.bts_fanshi_queue || [];
     let target = null;
     while (queue.length) {
         const candidate = queue.shift();
-        if (candidate && candidate.isAlive() && !candidate.hasSkill('bts_sk_fanshi_chuwai')) {
+        if (isFanshiTarget(candidate)) {
             target = candidate;
             break;
         }
@@ -186,10 +210,7 @@ export async function endFanshi(player, { restoreHero = true } = {}) {
         if (!p || typeof p.removeSkill !== 'function') continue;
         // 内部子技能，不触发 changeSkills 事件
         p.removeSkill('bts_sk_fanshi_chuwai', true);
-        if (typeof p.isOut === 'function' && p.isOut()) {
-            game.broadcastAll((x) => x.classList.remove('out'), p);
-            game.log(p, '因【燔世】除名结束，移回了游戏');
-        }
+        fanshiOps.restoreFanshiSeat(p);
     }
     // 兜底扫尾（走 game.players 全量——filterPlayer 不含离场者）：清仍持有的除名技与波次显示标记。
     for (const p of game.players || []) {
@@ -199,10 +220,7 @@ export async function endFanshi(player, { restoreHero = true } = {}) {
         if (ownsChuwai) {
             // 内部子技能，不触发 changeSkills 事件
             p.removeSkill('bts_sk_fanshi_chuwai', true);
-            if (typeof p.isOut === 'function' && p.isOut()) {
-                game.broadcastAll((x) => x.classList.remove('out'), p);
-                game.log(p, '因【燔世】除名结束，移回了游戏');
-            }
+            fanshiOps.restoreFanshiSeat(p);
         }
         if (p.hasSkill('bts_sk_fanshi_wave') || p.hasSkill('bts_sk_fanshi_wave', true)) {
             // 内部子技能，不触发 changeSkills 事件
@@ -240,9 +258,13 @@ export async function endFanshi(player, { restoreHero = true } = {}) {
 // 燔世延后结算操作表：显式模块导出（不再挂到 lib.skill.bts_sk_fanshi.util）；
 // 内部调用经此对象转发，冒烟/场景可替换其中方法做定点隔离。
 export const fanshiOps = {
+    restoreFanshiSeat,
     fanshiOthers,
+    isFanshiTarget,
+    canUseFanshiAction,
     issueFanshiTurn,
     advanceFanshiChain,
+    resumeFanshiWave,
     pushFanshiEvent,
     stealFanshi,
     settleFanshi,
@@ -256,6 +278,13 @@ export const skill = {
     // settle 夺牌→爱诗→还原；huanyuan 兜底濒死/死亡/链停滞与神躯限制。源为单笔同步流程、不可嵌套回合，
     // 故拆「即时 + 外部挂起回合/阶段」（跨回合结算审计·白厄范式）；波次 = 未除名者依次各一个额外回合。
     bts_sk_fanshi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '火种或上限达标，星启首次降低门槛', cost: '火种',
+                target: '自身及其他角色', choice: '可选', duration: '至波次结束或中断',
+                effect: '变身回满体力并使未选角色离场，按波次给选中角色额外回合', tags: ['赠回合', '离场', '变身', '爱诗受益', '终结技', '自疗'],
+            },
+        ],
         bts_ultimate: true, // 终结技
         bts_ultimate_angry: false, // 资源型必杀（火种发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryUltimate 门控）
         // 引擎约定：非 multitarget 技能的 content 按每名目标各跑一次（useSkill 对 targets[num] 建
@@ -274,7 +303,7 @@ export const skill = {
                 return 12;
             })();
             const otherAliveNum = game.countPlayer(
-                (target) => target !== player && target.isAlive()
+                (target) => target !== player && fanshiOps.isFanshiTarget(target)
             );
             // 源 V2.5（L9581-9585）：火种够数**或**体力上限≥12 即可发动
             return (
@@ -285,7 +314,7 @@ export const skill = {
         },
         prompt: "选择至少1人作为敌人留在场上与你对战，其他人被除名离场，不会受到波及",
         filterTarget(event, player, target) {
-            return target !== player;
+            return target !== player && fanshiOps.isFanshiTarget(target);
         },
         selectTarget: [1, Infinity],
         async content(event, trigger, player) {
@@ -307,7 +336,7 @@ export const skill = {
             const excluded = game.filterPlayer((target) => {
                 return (
                     target !== player &&
-                    target.isAlive() &&
+                    fanshiOps.isFanshiTarget(target) &&
                     !event.targets.includes(target)
                 );
             });
@@ -390,10 +419,7 @@ export const skill = {
                     }
                 },
                 onremove(player) {
-                    if (player.isOut()) {
-                        game.broadcastAll((p) => p.classList.remove('out'), player);
-                        game.log(player, '因【燔世】除名结束，移回了游戏');
-                    }
+                    fanshiOps.restoreFanshiSeat(player);
                 },
             },
 
@@ -410,6 +436,14 @@ export const skill = {
             // 用官方时机响应：① phaseCancelled（任何 event.cancel()，含翻面跳过）；② phaseSkipped
             //（player.skip('phase')）。补偿 = 照常 advanceFanshiChain（被吞视同已执行，名单照常推进）。──
             drive_skip: {
+                bts_acquire: '燔世变身期间',
+                bts_profile: [
+                    {
+                        timing: '变身波次取消或跳过时', condition: '回合带波次标记', cost: '无',
+                        target: '自身', choice: '自动', duration: '按效果结算',
+                        effect: '补发阶段并推进', tags: ['阶段推进'],
+                    },
+                ],
                 sub: true,
                 sourceSkill: 'bts_sk_fanshi',
                 trigger: { global: ['phaseCancelled', 'phaseSkipped'] },
@@ -447,6 +481,14 @@ export const skill = {
             // 已被 reinit 移除）。判据：被结束回合者带 bts_fanshi_pending 自记账标记（勿依赖引擎回合
             // 标签）；弑魂/普通回合天然不触发（对应源 fanshi_slash 压制 L8881）。
             drive: {
+                bts_acquire: '燔世变身期间',
+                bts_profile: [
+                    {
+                        timing: '变身波次回合结束时', condition: '尚有待推进的波次', cost: '无',
+                        target: '自身', choice: '自动', duration: '按效果结算',
+                        effect: '补发自身出牌阶段', tags: ['阶段推进'],
+                    },
+                ],
                 sub: true,
                 sourceSkill: 'bts_sk_fanshi',
                 trigger: { global: 'phaseEnd' },
@@ -482,6 +524,14 @@ export const skill = {
             // ③ phaseEnd 兜底：活跃中且无待执行波次/弑魂回合、不在链推进中 → 链停滞，收尾。
             //（不用 phaseZhunbeiBegin——白厄自续阶段伪回合也以其开始，会误触。）
             huanyuan: {
+                bts_acquire: '燔世变身期间',
+                bts_profile: [
+                    {
+                        timing: '变身期间濒死或波次结束', condition: '濒死时回复并中断，死亡只处理回场', cost: '无',
+                        target: '自身', choice: '自动含可选分支', duration: '按效果结算',
+                        effect: '濒死回复至一点，形态还原并收尾，爱诗可重开或取火种', tags: ['回场', '爱诗受益', '濒死自救'],
+                    },
+                ],
                 audio: 'bts_sk_fanshi',
                 sub: true,
                 sourceSkill: 'bts_sk_fanshi',
@@ -551,6 +601,13 @@ export const skill = {
     // 若火种<15 则 +1（怒气/祝福/护盾三源按当前实现补：addAngry/addBless/addShield 广播
     // bts_resource_add，本技能监听结算）。锁定技（forced）无询问 → 不配 ai；火种为燔世资源来源。
     bts_sk_shenju: {
+        bts_profile: [
+            {
+                timing: '他人支援、自己受伤或弃杀后', condition: '火种少于十五', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获得火种', tags: ['受援火种', '自身受伤'],
+            },
+        ],
         // 均以你为当事人（event.player === 你），故用 player: 触发；filter 第 3 参 triggername 为完整触发名。
         trigger: {
             player: [
@@ -590,6 +647,13 @@ export const skill = {
     // ── 触发技·辟地（源 st_pidi = TriggerSkill Damage，L8353-8363）──
     // 当你造成伤害后，你可以弃置一张【杀】获得1枚火种。
     bts_sk_pidi: {
+        bts_profile: [
+            {
+                timing: '造成伤害后', condition: '弃杀', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '获得火种', tags: ['弃杀'],
+            },
+        ],
         // 源以 damage.from 触发、描述「造成伤害后」；用 player: 会误在受伤时触发，须 source:。
         trigger: { source: 'damageEnd' },
         filter(event, player) {
@@ -597,7 +661,7 @@ export const skill = {
             return (
                 event.num > 0 &&
                 player.countMark('bts_mk_huozhong') < 15 &&
-                player.getCards('h').some((card) => get.name(card) === 'sha')
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player))
             );
         },
         async cost(event, trigger, player) {
@@ -605,9 +669,7 @@ export const skill = {
             event.result = await player
                 .chooseCard(
                     'h',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '辟地：是否弃置一张【杀】获得1枚火种？',
                 )
                 // cost 型触发技：发动决策=本处弃牌分值（引擎不询顶层 check）。火种为燔世资源
@@ -630,26 +692,19 @@ export const skill = {
 
     // ── 变身技·血棘（源 fanshi_duel = ViewAsSkill n=2，L8394-8414）──
     // 出牌阶段，弃两张手牌视为使用【决斗】，然后结束出牌阶段。
-    //（源 enabled_at_play 三技互斥：未用血棘〔永久〕&& 弑魂本回合未用 &&〔天裁本回合未用 || 强化〕；
-    //  以 useSkill 历史按回合判定源 hasUsed（有意简化：同回合历史））
     bts_sk_xueji: {
+        bts_acquire: '燔世变身期间',
+        bts_profile: [
+            {
+                timing: '卡厄斯兰那出牌阶段', condition: '本回合未发动弑魂，且（本回合未发动天裁或本阶段天裁保留出牌阶段），弃两张手牌', cost: '弃两张手牌',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '视为使用决斗并结束出牌阶段', tags: ['双手牌', '视为伤害锦囊'],
+            },
+        ],
         enable: 'phaseUse',
         usable: 1,
         filter(event, player) {
-            // 源 enabled_at_play（L8411）：手牌≥2、未用血棘（永久 -play）、弑魂本回合未用、
-            // 且（天裁本回合未用 || 天裁强化 bts_mk_fanshi_draw-play）
-            const slashUsed = player
-                .getHistory('useSkill', (evt) => evt.skill === 'bts_sk_shihun')
-                .length > 0;
-            const drawUsed = player
-                .getHistory('useSkill', (evt) => evt.skill === 'bts_sk_tiancai')
-                .length > 0;
-            return (
-                !player.getStorage('bts_mk_fanshi_duel-play', 0) &&
-                !slashUsed &&
-                (!drawUsed || player.getStorage('bts_mk_fanshi_draw-play', 0) > 0) &&
-                player.countCards('h') >= 2
-            );
+            return fanshiOps.canUseFanshiAction(player, true) && player.countCards('h') >= 2;
         },
         filterCard() {
             return true; // 源 view_filter（L8398-8400）：任意两张牌
@@ -663,7 +718,6 @@ export const skill = {
         selectTarget: 1,
         async content(event, trigger, player) {
             const target = event.targets[0];
-            await player.discard(event.cards);
             player.setStorage('bts_mk_fanshi_duel-play', 1, true);
             // 源 L8403-8406：克隆 duel 并使用
             await player.useCard(
@@ -679,7 +733,7 @@ export const skill = {
         },
         ai: {
             // ai-guard: skip：content 直落（弃牌→决斗→结束出牌阶段），无内层选择/早退；发动即置
-            // bts_mk_fanshi_duel-play 永久锁 + usable:1 + 结束阶段，同阶段不可能重复入选（§8 豁免）。
+            // bts_mk_fanshi_duel-play 阶段锁 + usable:1 + 结束阶段，同阶段不可能重复入选（§8 豁免）。
             // AI 口径：弃 2 手牌视为使用【决斗】并结束出牌阶段；仅对敌方出手（友方决斗纯亏），
             // 无敌方不发（源 animal.lua L8394-8414；变身期出牌阶段富余，结束阶段代价≈0）
             order(item, player) {
@@ -698,30 +752,24 @@ export const skill = {
     },
 
     // ── 变身技·弑魂（源 fanshi_slash = ViewAsSkill n=999 + SkillCard，L8924-8960）──
-    // 出牌阶段，弃等同于其他角色数的手牌：所有（未除名）其他角色各执行一个额外回合，然后视为对
+    // 出牌阶段，弃等同于其他在场角色数的手牌：所有（未除名）其他角色各执行一个额外回合，然后视为对
     // 这些角色使用【杀】，并结束出牌阶段。
     // 插入回合只能排队、无法在 content 内同步跑完；为保「先回合、后杀」源顺序，「使用【杀】」移到
     // subSkill.tail（最后一个弑魂回合结束时执行）。
     bts_sk_shihun: {
+        bts_acquire: '燔世变身期间',
+        bts_profile: [
+            {
+                timing: '变身出牌阶段', condition: '本阶段未发动血棘，本回合未发动弑魂，且（本回合未发动天裁或本阶段天裁保留出牌阶段），至少有一名其他在场角色', cost: '按其他在场人数弃手牌并结束阶段',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '未离场的其他人各执行额外回合，随后对其用杀', tags: ['赠回合', '多手牌', '视为杀'],
+            },
+        ],
         enable: 'phaseUse',
         usable: 1,
         filter(event, player) {
-            // 源 enabled_at_play（L8957）：手牌≥其他角色数、未用血棘、弑魂本回合未用、且（天裁本回合
-            // 未用 || 强化）。“其他角色数”= 未除名存活者（源 getAliveSiblings 排除 alive=false）。
             const count = fanshiOps.fanshiOthers(player).length;
-            const slashUsed = player
-                .getHistory('useSkill', (evt) => evt.skill === 'bts_sk_shihun')
-                .length > 0;
-            const drawUsed = player
-                .getHistory('useSkill', (evt) => evt.skill === 'bts_sk_tiancai')
-                .length > 0;
-            return (
-                count > 0 &&
-                !player.getStorage('bts_mk_fanshi_duel-play', 0) &&
-                !slashUsed &&
-                (!drawUsed || player.getStorage('bts_mk_fanshi_draw-play', 0) > 0) &&
-                player.countCards('h') >= count
-            );
+            return count > 0 && fanshiOps.canUseFanshiAction(player, true) && player.countCards('h') >= count;
         },
         filterCard() {
             return true; // 源 view_filter（L8435）：任意手牌
@@ -729,14 +777,13 @@ export const skill = {
         position: 'h',
         selectCard() {
             // 引擎对函数式 selectCard 零参调用（get.select(select)→select()），须从事件栈取 player
-            //（官方范式 _status.event.player）；弃牌数 = 其他角色数（未除名存活者，源 L8438）。
+            //（官方范式 _status.event.player）；弃牌数 = 其他在场角色数（未除名且未暂离，源 L8438）。
             const player = _status.event?.player;
             if (!player) return 1; // 兜底：非预期调用场景不至崩溃（合法流程由 filter 保证 count≥1）
             return fanshiOps.fanshiOthers(player).length;
         },
         async content(event, trigger, player) {
             const targets = fanshiOps.fanshiOthers(player);
-            await player.discard(event.cards);
             // 弑魂"已用"以 useSkill 历史按回合跟踪（源 hasUsed("#fanshi_slash")），不设永久标记
             lib.bts.api.endPlayPhase(player); // 源 L8928：Global_PlayPhaseTerminated
             // 源 L8929-8935：未除名者各执行一个额外回合（标签 bts_sk_shihun——与燔世波次回合
@@ -748,7 +795,7 @@ export const skill = {
         ai: {
             // ai-guard: skip：content 直落（弃牌→结束出牌阶段→排队各目标额外回合），无内层选择/早退；
             // 发动即结束阶段 + usable:1/回合历史闸门，同阶段不可能重复入选（§8 豁免）。
-            // AI 口径：弃 N 张（N=未除名其他角色数）令其各执行一个额外回合、随后各吃一张虚拟【杀】；
+            // AI 口径：弃 N 张（N=其他在场角色数）令其各执行一个额外回合、随后各吃一张虚拟【杀】；
             // 收益随 N 放大（群斩围攻者），手牌不足由 filter 拦（源 animal.lua L8924-8960）
             order(item, player) {
                 const targets =
@@ -762,8 +809,9 @@ export const skill = {
             },
             result: {
                 player: 1,
-                // 目标受损：回合后各吃一张虚拟【杀】；残血者更近击杀（负=受损，目标态度翻正）
-                target: (player, target) => -1 - (target.hp <= 1 ? 0.5 : 0),
+                // 弑魂自动取全体对手。chooseTarget 在无选目标步骤时会零参评估，
+                // 此时只计算发动者收益；单独评估某位追斩目标时才计算其损失。
+                target: (player, target) => target ? -1 - (target.hp <= 1 ? 0.5 : 0) : 0,
             },
         },
         subSkill: {
@@ -771,6 +819,14 @@ export const skill = {
             // 源 L8935：ViewAsCard(..., "_fanshi_slash") 于他人回合跑完后执行。阵亡（dieAfter）/被吞
             //（cancel/skip）的回合从待列表剔除；清空即结算追斩（幂等）。
             tail: {
+                bts_acquire: '燔世变身期间',
+                bts_profile: [
+                    {
+                        timing: '弑魂额外回合结束时', condition: '等待名单清空', cost: '无',
+                        target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                        effect: '追斩并接续波次', tags: ['阶段推进'],
+                    },
+                ],
                 sub: true,
                 sourceSkill: 'bts_sk_shihun',
                 trigger: { global: ['phaseEnd', 'dieAfter', 'phaseCancelled', 'phaseSkipped'] },
@@ -805,9 +861,9 @@ export const skill = {
                     delete player.storage.bts_shihun_waiting;
                     delete player.storage.bts_shihun_targets;
                     if (!player.isAlive()) return;
-                    // 追斩：对仍存活的目标逐个视为使用【杀】（源 L8935 ViewAsCard，先回合后杀）
+                    // 追斩：对仍在场的目标逐个视为使用【杀】（源 L8935 ViewAsCard，先回合后杀）
                     for (const target of targets) {
-                        if (target && target.isAlive()) {
+                        if (fanshiOps.isFanshiTarget(target)) {
                             await player.useCard(
                                 {
                                     name: 'sha',
@@ -818,8 +874,8 @@ export const skill = {
                             );
                         }
                     }
-                    // 弑魂链完成（含追斩）：为燔世的收尾等待补触发（门控见 maybeSettleFanshi）。
-                    await maybeSettleFanshi(player);
+                    // 追斩全部结束后，继续发放燔世回合或收尾。
+                    await fanshiOps.resumeFanshiWave(player);
                 },
             },
         },
@@ -829,24 +885,19 @@ export const skill = {
     // 出牌阶段，若手牌少于7可摸至七张（至多摸四张），然后按摸牌数令随机其他角色附加烈阳；
     // 处于烈阳的角色弃一张手牌并移除1层烈阳。
     bts_sk_tiancai: {
+        bts_acquire: '燔世变身期间',
+        bts_profile: [
+            {
+                timing: '变身出牌阶段', condition: '本阶段未发动血棘，本回合未发动弑魂和天裁，手牌不足七张且有在场的其他角色', cost: '无',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '摸至七张至多四张，依摸牌数随机施加烈阳再令其弃手牌', tags: ['依缺口摸牌', '破坏手牌'],
+            },
+        ],
         enable: 'phaseUse',
         usable: 1,
         filter(event, player) {
-            // 源 enabled_at_play（L8482）：手牌<7、天裁/弑魂本回合未用、未用血棘（永久）；
-            //“其他角色”= 未除名存活者数（排除死者与离场者）。
-            const slashUsed = player
-                .getHistory('useSkill', (evt) => evt.skill === 'bts_sk_shihun')
-                .length > 0;
-            const drawUsed = player
-                .getHistory('useSkill', (evt) => evt.skill === 'bts_sk_tiancai')
-                .length > 0;
-            return (
-                !player.getStorage('bts_mk_fanshi_duel-play', 0) &&
-                !slashUsed &&
-                !drawUsed &&
-                player.countCards('h') < 7 &&
-                fanshiOps.fanshiOthers(player).length > 0
-            );
+            return fanshiOps.canUseFanshiAction(player, false) && player.countCards('h') < 7 &&
+                fanshiOps.fanshiOthers(player).length > 0;
         },
         async content(event, trigger, player) {
             // 源 L8456：x = min(7-手牌, 4)，摸 x 张
@@ -868,12 +919,7 @@ export const skill = {
                         target.countCards('h'),
                 ),
             )) {
-                await target.chooseToDiscard(
-                    '天裁：弃置一张手牌',
-                    'h',
-                    1,
-                    true,
-                );
+                await lib.bts.api.chooseHandDiscard(target, '天裁');
                 lib.bts.api.removeAbnormal(target, 'lieyang', 1);
             }
             // 源 L8470-8472：星启且摸满4张时记录 bts_mk_fanshi_draw-play（可保留出牌阶段）
@@ -1015,11 +1061,11 @@ export const translate = {
         + `或获得6枚${get.poptip('bts_glossary_huozhong_faq')}并退出；退出变身时，被除名者回归，你扣回此前增加的${get.poptip('bts_glossary_bless_maxhp_faq')}（体力取${get.poptip('bts_glossary_bless_maxhp_faq')}与当前生命值的较小者）并获得一个额外的出牌阶段（不是回合）。`
         + `你死亡时，仅令被除名者回归。`,
     bts_sk_xueji: '血棘',
-    bts_sk_xueji_info: '出牌阶段，你可以弃置两张手牌，视为使用【决斗】，然后结束出牌阶段。',
+    bts_sk_xueji_info: '出牌阶段限一次，若你本回合未发动弑魂，且本回合未发动天裁（本阶段因天裁继续出牌的除外），你可以弃置两张手牌，视为使用【决斗】，然后结束出牌阶段。',
     bts_sk_shihun: '弑魂',
-    bts_sk_shihun_info: '出牌阶段，你可以弃置等同于其他角色数的手牌，并结束出牌阶段，令所有其他角色各执行一个额外回合，然后视为对这些角色使用【杀】',
+    bts_sk_shihun_info: '出牌阶段限一次，若你本阶段未发动血棘、本回合未发动弑魂，且本回合未发动天裁（本阶段因天裁继续出牌的除外），你可以弃置等同于其他在场角色数的手牌，并结束出牌阶段，令其他在场角色各执行一个额外回合，然后视为对其中仍在场的角色使用【杀】',
     bts_sk_tiancai: '天裁',
-    bts_sk_tiancai_info: `出牌阶段，你可以将手牌摸至七张（至多摸四张），然后等同于摸牌数的次数令随机其他角色附加${get.poptip('bts_glossary_abnormal_lieyang_faq')}；所有处于${get.poptip('bts_glossary_abnormal_lieyang_faq')}的角色弃置一张手牌并移除1层${get.poptip('bts_glossary_abnormal_lieyang_faq')}。`
+    bts_sk_tiancai_info: `出牌阶段限一次，若你本阶段未发动血棘、本回合未发动弑魂和天裁，且手牌不足七张、场上有其他角色，你可以将手牌摸至七张（至多摸四张），然后按摸牌数重复以下操作，随机令一名其他角色附加1层${get.poptip('bts_glossary_abnormal_lieyang_faq')}；有手牌且处于${get.poptip('bts_glossary_abnormal_lieyang_faq')}的角色弃置一张手牌并移除1层${get.poptip('bts_glossary_abnormal_lieyang_faq')}。`
         + `若你不为${get.poptip('bts_glossary_xingqi_faq')}或以此法获得的牌数小于4，结束出牌阶段。`,
     bts_mk_huozhong: '火种',
     bts_abnormal_lieyang: '烈阳',
@@ -1053,22 +1099,23 @@ export const translate = {
 export const simpleTranslate = {
     bts_sk_shenju_info: `锁；其他角色令你+体力、+${get.poptip('bts_glossary_nuqi_faq')}、附加${get.poptip('bts_glossary_bless_faq')}或${get.poptip('bts_glossary_hudun_faq')}、令你+牌后，`
         + `或你受伤后、弃杀后，若${get.poptip('bts_glossary_huozhong_faq')}少于15枚，你+1枚`,
-    bts_sk_pidi_info: `造成伤害后，可-1杀+1${get.poptip('bts_glossary_huozhong_faq')}`,
-    bts_sk_fanshi_huanyuan_info: `锁；因${get.poptip('bts_sk_fanshi')}获得的回合结束时，你执行一个额外的出牌阶段（${get.poptip('bts_sk_shihun')}等技能授予的回合不触发）；变身期间进入濒死时，`
-        + `回复至1点体力并中断波次；波次结束后，你+未除名者各1牌；若你拥有${get.poptip('bts_sk_aishi')}且流程内未进入过濒死，可-全部手牌重复流程，或+6枚${get.poptip('bts_glossary_huozhong_faq')}并退出；`
-        + `退出时体力取较小值还原，并获得一个额外的出牌阶段`,
-    bts_sk_xueji_info: '-2手牌，视为用决斗，然后结束出牌阶段',
-    bts_sk_shihun_info: '弃置等同于其他角色数的手牌并结束出牌阶段，令所有其他角色各执行一个额外回合，然后视为对这些角色使用杀',
-    bts_sk_tiancai_info: `将手牌摸至7张（至多+4牌），然后按摸牌数随机令其他角色各附加${get.poptip('bts_glossary_abnormal_lieyang_faq')}；所有处于${get.poptip('bts_glossary_abnormal_lieyang_faq')}的角色-1手牌并移除1层；`
+    bts_sk_pidi_info: `造成伤害后，若${get.poptip('bts_glossary_huozhong_faq')}少于15枚，可-1杀+1${get.poptip('bts_glossary_huozhong_faq')}`,
+    bts_sk_fanshi_huanyuan_info: `锁；变身期间只能用转化/虚拟牌或响应他人的牌；因${get.poptip('bts_sk_fanshi')}获得的回合结束时，你执行一个额外的出牌阶段（${get.poptip('bts_sk_shihun')}等授予的回合不触发）。变身期间你进入濒死时回复至1点体力并中断波次。`
+        + `收尾时你获得未除名者各1张牌（手牌或装备牌）；若你拥有${get.poptip('bts_sk_aishi')}且未重开波次（流程内未进入濒死可弃置所有手牌重开）则再+6枚${get.poptip('bts_glossary_huozhong_faq')}。`
+        + `退出时被除名者回归，你扣回增加的体力上限、体力取还原后上限与当前体力的较小值，存活则获得一个额外的出牌阶段；你死亡时仅令被除名者回归`,
+    bts_sk_xueji_info: '出牌阶段限一次，若你本回合未发动弑魂，且本回合未发动天裁（本阶段因天裁继续出牌的除外），-2手牌，视为用决斗，然后结束出牌阶段',
+    bts_sk_shihun_info: '出牌阶段限一次，若你本阶段未发动血棘、本回合未发动弑魂，且本回合未发动天裁（本阶段因天裁继续出牌的除外），弃置等同于其他在场角色数的手牌并结束出牌阶段，令其他在场角色各执行一个额外回合，然后视为对其中仍在场的角色使用杀',
+    bts_sk_tiancai_info: `出牌阶段限一次，若你本阶段未发动血棘、本回合未发动弑魂和天裁，且手牌不足七张、场上有其他角色，将手牌摸至7张（至多+4牌），然后按摸牌数重复随机令一名其他角色附加1层${get.poptip('bts_glossary_abnormal_lieyang_faq')}；有手牌且处于${get.poptip('bts_glossary_abnormal_lieyang_faq')}的角色-1手牌并移除1层；`
         + `若你不是${get.poptip('bts_glossary_xingqi_faq')}或摸牌数小于4，结束出牌阶段`,
 };
 export const dynamicTranslate = {
     bts_sk_fanshi(player) {
         const xingqiStr = (lib.bts.api.god(player) && !player.getStorage('bts_mk_fanshi_used', 0)) ? `-6` : `-12`;
-        return `${get.poptip('bts_glossary_ultimate_faq')}，${xingqiStr}枚${get.poptip('bts_glossary_huozhong_faq')}，变身为${get.poptip('bts_ch_kaesilanna')}，`
-            + `变身后只能用转化/虚拟牌，或响应他人的牌。选至少1名敌人留场，其余除名；血量与上限增至除名数的倍数。场上其余角色依次各执行一个额外回合，每个这类回合结束你执行额外出牌阶段（${get.poptip('bts_sk_shihun')}回合不触发）。濒死时回至1血并中断波次。`
-            + `波次后夺未除名者各1牌，还原变身（体力取较小者），+1额外出牌阶段`
-            + `<li>若你拥有${get.poptip('bts_sk_aishi')}，波次结束未濒死可弃所有手牌重复${get.poptip('bts_sk_fanshi')}，否则+6${get.poptip('bts_glossary_huozhong_faq')}`;
+        return `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，至少1名其他角色在场，火种不少于${xingqiStr.slice(1)}枚或你的体力上限不少于12时可发动（${xingqiStr}${get.poptip('bts_glossary_huozhong_faq')}，火种不足则扣现有），`
+            + `变身为${get.poptip('bts_ch_kaesilanna')}并选至少1名其他角色留场，其余其他角色除名离场；你的体力上限变为原上限的除名数倍数（除名0人时不变）并回满体力，变身期间只能用转化/虚拟牌或响应他人的牌。`
+            + `留场者按座次依次各执行一个额外回合，每个这类回合结束时你执行一个额外出牌阶段（${get.poptip('bts_sk_shihun')}等授予的回合不触发）；进入濒死时回复至1点体力并中断波次。`
+            + `波次结束或中断时，你获得未除名者各1张牌（手牌或装备牌）后退出变身：被除名者回归，你扣回增加的体力上限、退出变身，体力取还原后上限与当前体力的较小者，存活则获得一个额外出牌阶段。`
+            + `若你拥有${get.poptip('bts_sk_aishi')}，在退出前结算：流程内未进入过濒死时可弃置所有手牌重开一波（重开成功则不退出、不加火种），未重开或曾进入濒死则改为+6枚${get.poptip('bts_glossary_huozhong_faq')}`;
     },
 };
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

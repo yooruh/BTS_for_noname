@@ -1,7 +1,13 @@
 // 黑天鹅（源 animal.lua L4588-4651）—— 揭露与中毒扩散。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yinhe';
 export const title = '风·虚无·流光忆庭的忆者'; // 属性·命途
-export const intro = `${B('黑天鹅')}给目标挂${get.poptip('bts_glossary_abnormal_jielu_faq')}，靠异常伤害不断叠${get.poptip('bts_glossary_zhongdu_faq')}。`;
+export const intro =
+    `${B('黑天鹅')}　有人在自己回合吃到异常伤害，就能用${get.poptip('bts_sk_jizhu')}让他${get.poptip('bts_glossary_zhongdu_faq')}。结束阶段再弃【杀】用${get.poptip('bts_sk_shizhui')}，所有${get.poptip('bts_glossary_zhongdu_faq')}的人都会多一层毒。五点${get.poptip('bts_glossary_nuqi_faq')}用${get.poptip('bts_sk_biwan')}挂${get.poptip('bts_glossary_abnormal_jielu_faq')}，配合异常限制对手。` +
+    `<br><b>主公</b>　忠臣也${get.poptip('bts_glossary_zhongdu_faq')}时，先别急着加层。` +
+    `<br><b>忠臣</b>　盯住已被主公挂上${get.poptip('bts_glossary_abnormal_burn_faq')}或${get.poptip('bts_glossary_mabi_faq')}的反贼。` +
+    `<br><b>反贼</b>　主公刚吃异常伤害就接${get.poptip('bts_sk_jizhu')}。` +
+    `<br><b>内奸</b>　先把毒续上，再把【杀】留给自己进攻。` +
+    `<br><b>克制</b>　及时回血解毒，别拖到她的结束阶段。`;
 export const character = {
     bts_ch_heitiane: {
         sex: 'female',
@@ -17,6 +23,13 @@ export const skill = {
     // ── 终结技·臂湾（源 st_biwan = SkillCard + ZeroCardViewAsSkill，L4589-4610）──
     // 出牌阶段，失5怒气并令至少一名其他角色各附加2层揭露异常。
     bts_sk_biwan: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '令其他角色各附加两层揭露', tags: ['施加揭露', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -72,6 +85,13 @@ export const skill = {
     // ── 触发技·机杼（源 st_jizhu = TriggerSkill Damaged，L4612-4629）──
     // 其他角色于其回合内受到异常伤害后，你可以令其附加1层中毒。
     bts_sk_jizhu: {
+        bts_profile: [
+            {
+                timing: '其他角色于其回合受到异常伤害后', condition: '可发动', cost: '无',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '给其附加中毒', tags: ['施加中毒', '观察异常伤害'],
+            },
+        ],
         trigger: { global: 'damageEnd' },
         logTarget: 'player',
         // frequent:'check'：check 成立（异常伤害的受伤者为敌方）时引擎自动确认，免去每次手点；
@@ -108,11 +128,18 @@ export const skill = {
     // ── 触发技·失坠（源 st_shizhui = TriggerSkill EventPhaseStart Finish，L4631-4650）──
     // 结束阶段开始时，可弃置一张【杀】，令所有中毒角色各附加1层中毒。
     bts_sk_shizhui: {
+        bts_profile: [
+            {
+                timing: '结束阶段', condition: '弃杀', cost: '弃杀',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '令所有中毒者各加一层中毒', tags: ['弃杀', '施加中毒', '需要中毒'],
+            },
+        ],
         trigger: { player: 'phaseJieshuBegin' },
         filter(event, player) {
             // 源 L4636-4641：结束阶段、存在中毒角色、且手牌有【杀】可弃
             return (
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer((target) => lib.bts.api.getAbnor(target, 'poison'))
             );
         },
@@ -122,8 +149,7 @@ export const skill = {
                 .chooseCard(
                     'h',
                     (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     '失坠：选择弃置一张【杀】令所有中毒角色各附加1层中毒？',
                 )
                 // AI 口径：结算为所有中毒角色各+1层——敌方中毒者每名≈+1.2、友方≈-1.2；
@@ -173,7 +199,7 @@ export const translate = {
     bts_abnormal_jielu: '揭露',
 };
 export const simpleTranslate = {
-    bts_sk_biwan_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色+2${get.poptip('bts_glossary_abnormal_jielu_faq')}`,
+    bts_sk_biwan_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段可-5${get.poptip('bts_glossary_nuqi_faq')}，令至少1名其他角色各+2层${get.poptip('bts_glossary_abnormal_jielu_faq')}`,
     bts_sk_jizhu_info: `他人回合内受异常伤害后可令其+1${get.poptip('bts_glossary_zhongdu_faq')}`,
     bts_sk_shizhui_info: `结束阶段可-1杀令全部${get.poptip('bts_glossary_zhongdu_faq')}角色各+1${get.poptip('bts_glossary_zhongdu_faq')}`,
 };

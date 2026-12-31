@@ -5,7 +5,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'huangjinyi';
 export const title = '量子·记忆·死荫的侍女'; // 属性·命途
 export const intro =
-    `${B('遐蝶')}用${get.poptip('bts_glossary_xinrui_faq')}召${get.poptip('bts_ch_silong')}，组合形态里替自己扛伤，再甩${get.poptip('bts_glossary_nature_dark_dmg_faq')}伤害。`;
+    `${B('遐蝶')}　自己或别人扣血后，可以请当事人给你${get.poptip('bts_glossary_xinrui_faq')}。攒满七枚用${get.poptip('bts_sk_wangxiao')}召唤${get.poptip('bts_ch_silong')}。合体后可用${get.poptip('bts_sk_yanxi')}，自己先受两点伤害，再对别人打一点量子伤害。` +
+    `<br><b>主公</b>　${get.poptip('bts_glossary_xingqi_faq')}能多拿一个回合，留到合体后再追击。` +
+    `<br><b>忠臣</b>　${get.poptip('bts_ch_silong')}在场时，用${get.poptip('bts_sk_yinbi')}替主公挡下${get.poptip('bts_glossary_bless_fatal_faq')}一击。` +
+    `<br><b>反贼</b>　等主公只差一点血再用${get.poptip('bts_sk_yanxi')}，先算自己能否活下来。` +
+    `<br><b>内奸</b>　借${get.poptip('bts_sk_youdie')}攒${get.poptip('bts_glossary_xinrui_faq')}，单挑时别拿两点体力硬换一点。` +
+    `<br><b>克制</b>　扣血后可以不给她${get.poptip('bts_glossary_xinrui_faq')}，合体后逼她消耗${get.poptip('bts_ch_silong')}的生命。`;
 
 // 荒芜的新蕊上限：源 GetXiLian 拥有爱诗时 7→14（D-026 显式跨角色判定唯一入口）。
 export function xinruiCap(player) {
@@ -56,6 +61,13 @@ export const skill = {
     // ── 终结技·亡哮（源 st_wangxiao = SkillCard + ZeroCardViewAsSkill，L7702-7722）──
     // 出牌阶段，若新蕊≥7且无死龙，弃7枚新蕊召唤死龙；若你为星启，此回合结束执行额外回合。
     bts_sk_wangxiao: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '无死龙且弃七枚新蕊', cost: '新蕊',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '召唤死龙，星启回合末获额外回合', tags: ['召唤', '自获回合', '终结技'],
+            },
+        ],
         bts_nature_player: { mark: 'bts_mk_xinrui', above: 4 },
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
@@ -102,6 +114,13 @@ export const skill = {
     // ── 触发技·荒芜（源 st_huangwu = TriggerSkill HpChanged，L7724-7755）──
     // 当一名角色扣减体力后，若你没有死龙，其可以令你获得等量新蕊（至多7枚）。
     bts_sk_huangwu: {
+        bts_profile: [
+            {
+                timing: '角色扣血后', condition: '无死龙，须扣血者同意', cost: '无',
+                target: '自身', choice: '协商', duration: '按效果结算',
+                effect: '获得新蕊，爱诗提高上限', tags: ['观察扣血', '爱诗受益'],
+            },
+        ],
         trigger: { global: ['damageEnd', 'loseHpEnd'] },
         filter(event, player) {
             // 源 L7735-7741：扣减量>0、无死龙、新蕊未满（源 n=7，爱诗『生死』诗时 n=14）
@@ -144,6 +163,13 @@ export const skill = {
     // ── 触发技·幽蝶（源 st_youdie = TriggerSkill CardUsed Slash + SkillCard，L7757-7796）──
     // 你使用【杀】时，可选择任意名其他角色；你失去1点体力，这些角色依次可以失去1点体力。
     bts_sk_youdie: {
+        bts_profile: [
+            {
+                timing: '用杀时', condition: '选其他角色', cost: '失去体力',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '自己失去体力，其余目标可各自选择失血', tags: ['主动失血', '用杀受益', '可选失血', '爱诗受益'],
+            },
+        ],
         trigger: { player: 'useCard' },
         filter(event, player) {
             // 源 L7792：使用【杀】时询问（源 askForUseCard("@@st_youdie")）
@@ -211,6 +237,14 @@ export const skill = {
     // 出牌阶段，对自己造成2点伤害并选择一名其他角色，对其造成1点量子伤害。
     // 定夺 C-06：去 usable 对齐源（无次数限制，靠自伤 2 自缚）。
     bts_sk_yanxi: {
+        bts_acquire: '死龙在场',
+        bts_profile: [
+            {
+                timing: '与死龙合体的出牌阶段', condition: '遐蝶对自己造成两点伤害', cost: '自身受伤',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '再以自己为来源对一名其他角色造成量子伤害', tags: ['自伤', '直接伤害'],
+            },
+        ],
         enable: 'phaseUse',
         filterTarget(card, player, target) {
             // 源 Card filter（L7802）：目标 ≠ 自己
@@ -268,6 +302,14 @@ export const skill = {
     // 源壳为空（events 声明的 Damaged 无逻辑）；死龙承伤由全局忆灵生命池结算（D-008：
     // utils.petLifeDelta 统一）；死龙移除后回复 1 体力由本技能监听 bts_pet_remove 结算。
     bts_sk_huiyi: {
+        bts_acquire: '死龙在场',
+        bts_profile: [
+            {
+                timing: '死龙承伤时', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '消耗忆灵生命，耗尽移除时回复', tags: ['自疗'],
+            },
+        ],
         charlotte: true,
         trigger: { player: 'bts_pet_remove' },
         forced: true,
@@ -282,6 +324,14 @@ export const skill = {
     // ── 触发技·荫蔽（源 st_yinbi = TriggerSkill DamageInflicted，L7828-7852）──
     // 其他角色受到不小于其体力值的伤害时，若死龙存在，你可以代为承受此伤害（伤害转移）。
     bts_sk_yinbi: {
+        bts_acquire: '死龙在场',
+        bts_profile: [
+            {
+                timing: '他人受致命伤时', condition: '死龙存在', cost: '无',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '可代为承受致命伤', tags: ['代受伤害'],
+            },
+        ],
         trigger: { global: 'damageBegin2' },
         // frequent:'check'：每次伤害造成前都会评估；check 成立（受伤者为友方且代受后不致死）时
         // 引擎自动确认，免去每次手点；不成立时照常弹询问。check 与 cost 内联 ai 同口径。
@@ -405,12 +455,12 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_wangxiao_info: `${get.poptip('bts_glossary_ultimate_faq')}；-7${get.poptip('bts_glossary_xinrui_faq')}召唤${get.poptip('bts_ch_silong')}，${get.poptip('bts_glossary_xingqi_faq')}时额外回合`,
-    bts_sk_huangwu_info: `他人-体力后可令你+等量${get.poptip('bts_glossary_xinrui_faq')}（至多7，${get.poptip('bts_sk_aishi')}时14）`,
+    bts_sk_wangxiao_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，若没有${get.poptip('bts_ch_silong')}，可-7${get.poptip('bts_glossary_xinrui_faq')}召唤${get.poptip('bts_ch_silong')}，${get.poptip('bts_glossary_xingqi_faq')}时于此回合结束时执行一个额外回合`,
+    bts_sk_huangwu_info: `当一名角色扣减体力后，若你没有${get.poptip('bts_ch_silong')}，其可令你+等量${get.poptip('bts_glossary_xinrui_faq')}（新蕊总数至多7枚，你拥有${get.poptip('bts_sk_aishi')}时至多14枚）`,
     bts_sk_youdie_info: '使用杀时，可选择任意名其他角色：你-1体力，这些角色依次可-1体力',
     bts_sk_yanxi_info: '出牌阶段，可对自己造成2点伤害，对1名其他角色造成1点量子属性伤害',
     bts_sk_huiyi_info: `锁；${get.poptip('bts_ch_silong')}受到伤害时等量失去生命；其生命耗尽被移除后，你+1体力`,
-    bts_sk_yinbi_info: `其他角色受致死伤害时，${get.poptip('bts_ch_silong')}可代为承受`,
+    bts_sk_yinbi_info: `当其他角色受到不小于其体力值的伤害时，若${get.poptip('bts_ch_silong')}存在，你可以代为承受此伤害`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

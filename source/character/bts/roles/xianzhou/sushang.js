@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xianzhou';
 export const title = '物理·巡猎·云骑骁卫'; // 属性·命途
 export const intro =
-    `${B('素裳')}用${get.poptip('bts_sk_zhuye')}多打一轮，对手空城、只剩一张牌时都能摸牌占便宜。`;
+    `${B('素裳')}　专盯手牌少的人。范围内有人失去最后一张手牌，你就能摸一张。花三点${get.poptip('bts_glossary_nuqi_faq')}开${get.poptip('bts_sk_zhuye')}，打一点再动一回合。出牌结束弃【杀】用${get.poptip('bts_sk_shanqing')}，让对方判定，弃不出异类牌就受伤。这回合开过${get.poptip('bts_glossary_ultimate_faq')}就判三次。` +
+    `<br><b>主公</b>　先用${get.poptip('bts_sk_zhuye')}打近身的反贼。` +
+    `<br><b>忠臣</b>　把快空手的反贼打掉，替主公减压。` +
+    `<br><b>反贼</b>　等主公交完牌再发动${get.poptip('bts_sk_shanqing')}。` +
+    `<br><b>内奸</b>　留好武器和一张【杀】，把两回合的攻势连起来。` +
+    `<br><b>克制</b>　保留不同类别的牌应付判定，别在她攻击范围内轻易空手。`;
 
 export const character = {
     bts_ch_sushang: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·烛夜（源 st_zhuye = SkillCard + ZeroCardViewAsSkill，L5531-5556）──
     // 出牌阶段，失3怒气，对攻击范围内一名其他角色造成1点伤害，然后执行一个额外回合。
     bts_sk_zhuye: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒且目标在范围内', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '造成伤害并执行额外回合', tags: ['直接伤害', '自获回合', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -76,17 +88,23 @@ export const skill = {
     // 定夺（E-06）：按描述实现——攻击范围内的角色失去最后一张手牌后，
     // 或你使用【杀】指定无手牌的目标后，你摸一张牌。
     bts_sk_ruoshui: {
+        bts_profile: [
+            {
+                timing: '范围内角色失去最后手牌或自己用杀指定空手目标时', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '摸一张牌', tags: ['观察空手', '过牌'],
+            },
+        ],
         trigger: { global: ['loseAfter', 'useCardToPlayered'] },
         forced: true,
         filter(event, player, triggername) {
             if (triggername === 'loseAfter')
                 // 源 L5867-5873：角色从手牌失去最后一张手牌（from_places 含手牌 + is_last_handcard）
-                // 且在你攻击范围内。补「本次失去含手牌」校验（event.getl...hs，同燔燎范式），
-                // 避免已空手角色仅弃装备牌时误触发。
+                // 转交手牌时 lose 可能带 getlx:false，直接读本次失去的手牌。
                 return (
                     event.player &&
                     event.player !== player &&
-                    event.getl?.(event.player)?.hs?.length > 0 &&
+                    event.hs?.length > 0 &&
                     event.player.countCards('h') === 0 &&
                     player.inRange(event.player)
                 );
@@ -107,11 +125,18 @@ export const skill = {
     // 出牌阶段结束时，可弃置一张【杀】并选择攻击范围内一名其他角色，
     // 判定后其弃置一张类别不同的牌，否则受到1点伤害。
     bts_sk_shanqing: {
+        bts_profile: [
+            {
+                timing: '出牌阶段结束', condition: '弃杀，选择范围内其他角色', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '判定后目标弃异类牌或受伤，发动过终结技则三次', tags: ['弃杀', '判定', '破坏手牌'],
+            },
+        ],
         trigger: { player: 'phaseUseEnd' },
         filter(event, player) {
             // 源 L5636：出牌阶段结束且手牌有【杀】可弃（无名杀把弃牌放进 cost）
             return (
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer((target) => target !== player && player.inRange(target))
             );
         },
@@ -125,9 +150,7 @@ export const skill = {
                 .chooseCardTarget({
                     prompt: '山倾：弃置一张【杀】并选择攻击范围内一名其他角色',
                     position: 'h',
-                    filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    filterCard: (card) => lib.bts.api.canDiscardSha(card, player),
                     filterTarget: (card, source, target) =>
                         target !== source && source.inRange(target),
                     ai1: (card) => 6 - get.value(card), // 弃估值最低的【杀】
@@ -197,9 +220,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zhuye_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}对范围内角色造成1点伤害并执行额外回合`,
-    bts_sk_ruoshui_info: '锁；攻击范围内的角色失去最后一张手牌后，或你使用杀指定无手牌的目标后，你+1牌',
-    bts_sk_shanqing_info: `出牌阶段结束时可-1杀判定，目标弃异类牌或受1点伤害（本回合发过${get.poptip('bts_glossary_ultimate_faq')}则判定×3）`,
+    bts_sk_zhuye_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}，对攻击范围内1名其他角色造成1点伤害，然后执行一个额外回合`,
+    bts_sk_ruoshui_info: '锁；攻击范围内的其他角色失去最后一张手牌后，或你使用杀指定无手牌的目标后，你+1牌',
+    bts_sk_shanqing_info: `出牌阶段结束时，可-1杀并选择攻击范围内1名其他角色，判定后其弃1张类别不同的手牌，否则受到1点伤害（本回合你发动过${get.poptip('bts_glossary_ultimate_faq')}则改为判定3次）`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

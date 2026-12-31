@@ -4,8 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xinghelieshou';
 export const title = '虚数·欢愉·无敌玩家'; // 称号
 export const intro =
-    `${B('银狼LV999')}靠${get.poptip('bts_sk_baoshe_funny')}攒${get.poptip('bts_glossary_funnypoint_faq')}，${get.poptip('bts_sk_shunfeng')}把笑点获得转为${get.poptip('bts_glossary_fenshu_faq')}，${get.poptip('bts_sk_wuqi')}烧60分抢额外回合，狂到${get.poptip('bts_sk_langzun_funny')}附体。` +
-    `<li>${B('银狼LV999')}是欢愉角色：其造成的伤害会被欢愉规则取消，唯有处于${get.poptip('bts_glossary_huanju_shengge_faq')}时例外（阿哈·【欢愉万相】赋予，至其回合结束）——因此其杀伤依赖「失去体力」类效果（如${B(get.poptip('bts_sk_langzun_funny'))}·忙盒）。`;
+    `${B('银狼LV999')}　出牌开始弃【杀】用${get.poptip('bts_sk_baoshe_funny')}攒${get.poptip('bts_glossary_funnypoint_faq')}，全场谁拿${get.poptip('bts_glossary_funnypoint_faq')}你都得分。六十分开${get.poptip('bts_sk_wuqi')}，通常会换成${get.poptip('bts_sk_langzun_funny')}。此后跳过三个阶段各开一次忙盒，有机会让伤过你的人失去体力。` +
+    `<br><b>主公</b>　变身前先留好防牌。` +
+    `<br><b>忠臣</b>　趁还能出牌时先帮主公解掉延时锦囊。` +
+    `<br><b>反贼</b>　主公打伤过你，再开忙盒才有机会扣他的血。` +
+    `<br><b>内奸</b>　想靠手牌收尾，就别急着换掉出牌阶段。` +
+    `<br><b>克制</b>　没把握打死时少去碰她，免得忙盒找上你。`;
 
 export const character = {
     bts_ch_yinlang_lv999: {
@@ -29,6 +33,13 @@ export const skill = {
     // 出牌阶段，消耗60分数，结束出牌阶段；99.9%（+欢愉祝福×10%）改为狼尊（失去无启与爆射），
     // 此回合结束时执行一个额外回合。
     bts_sk_wuqi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '消耗六十分，结束阶段', cost: '六十分并结束阶段',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '大概率切换狼尊，回合末额外回合', tags: ['变身', '自获回合', '终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         bts_ultimate_angry: false, // 资源型必杀（分数发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryUltimate 门控）
@@ -77,19 +88,24 @@ export const skill = {
     // ── 触发技·爆射（源 st_baoshe_funny = TriggerSkill EventPhaseStart，L11345-11355）──
     // 出牌阶段开始时，你可以弃置一张【杀】，获得5枚笑点。
     bts_sk_baoshe_funny: {
+        bts_profile: [
+            {
+                timing: '出牌阶段开始', condition: '弃杀', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '获五枚笑点，欢愉行动获得分数', tags: ['弃杀', '获得笑点', '欢愉行动'],
+            },
+        ],
         // 欢愉技标签：funnyPlayer 以此判定「拥有欢愉行动」（utils.funnyPlayer）
         bts_funny_skill: true,
         trigger: { player: 'phaseUseBegin' },
         filter(event, player) {
-            return player.getCards('he').some((card) => get.name(card) === 'sha');
+            return player.getCards('he').some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             event.result = await player
                 .chooseCard(
                     'he',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '爆射：是否弃置一张【杀】获得5枚笑点？',
                 )
                 // AI 口径：弃1【杀】换5笑点，顺风同额转分数（冲无启60分≈1/12额外回合）；分数未满更积极
@@ -120,6 +136,13 @@ export const skill = {
     // ── 锁定技·真局（源 #st_zhenju，源内为空触发器，效果写在 AfterFunnyAct L1344-1349）──
     // 当你执行欢愉行动后，若你拥有欢愉升格标记：+20分；若处于欢愉时刻且笑点≥40，改为+40分。
     bts_sk_zhenju: {
+        bts_profile: [
+            {
+                timing: '欢愉行动后', condition: '已升格，锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '按时刻和笑点获得分数', tags: ['需要升格'],
+            },
+        ],
         trigger: { player: 'bts_funny_act_after' },
         forced: true,
         filter(event, player) {
@@ -136,6 +159,13 @@ export const skill = {
     // ── 锁定技·假局（源 #st_jiaju，效果写在 FunnyAct L1266-1269）──
     // 若你拥有欢愉升格标记，你的欢愉行动执行数值+1（结算见 utils.funnyAct）。
     bts_sk_jiaju: {
+        bts_profile: [
+            {
+                timing: '欢愉行动中', condition: '已升格，锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '行动数值加一', tags: ['需要升格'],
+            },
+        ],
         bts_funny_value_bonus: 1,
         silent: true,
         noHidden: true,
@@ -144,6 +174,13 @@ export const skill = {
     // ── 锁定技·隐藏（源 #st_yincang = TriggerSkill Compulsory CardFinished，V2.5 L12182-12195）──
     // 当你发动终结技后，若你拥有欢愉升格标记，获得20枚分数标记。
     bts_sk_yincang: {
+        bts_profile: [
+            {
+                timing: '发动终结技后', condition: '已升格，锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获分数', tags: ['需要升格'],
+            },
+        ],
         trigger: { player: 'useSkillAfter' },
         forced: true,
         filter(event, player) {
@@ -166,6 +203,14 @@ export const skill = {
     // 电驰 > 8 + 狼尊计数×3 时恢复爆射与无启、失去狼尊、清分数与电驰。
     // 由无启 99.9% 概率授予（不在角色基础技能内）。
     bts_sk_langzun_funny: {
+        bts_acquire: '无启换技后',
+        bts_profile: [
+            {
+                timing: '狼尊形态', condition: '跳过摸牌、出牌和弃牌阶段', cost: '无',
+                target: '自身及其他角色', choice: '自动', duration: '按效果结算',
+                effect: '每次跳过执行忙盒，可能令伤过自己的人失去体力，电驰超限还原', tags: ['跳过自身阶段', '忙盒失血'],
+            },
+        ],
         // 欢愉技标签：funnyPlayer 以此判定「拥有欢愉行动」（utils.funnyPlayer）
         bts_funny_skill: true,
         bts_funny_point_mult: 5,
@@ -260,6 +305,13 @@ export const skill = {
     // 当一名角色获得笑点后，你获得等量分数（源代码作笑点减少方向，翻译写「获得笑点」——
     // 同族 7 处 gain 方向与描述相反的系统性笔误，按描述方向实现，裁定 D-007）。
     bts_sk_shunfeng: {
+        bts_profile: [
+            {
+                timing: '角色获得笑点后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '按新增笑点获得分数', tags: ['观察笑点'],
+            },
+        ],
         trigger: { global: 'addMark' },
         forced: true,
         filter(event) {
@@ -308,9 +360,12 @@ export const translate = {
     bts_sk_yincang: '隐藏',
     bts_sk_yincang_info: `锁定技，当你发动${get.poptip('bts_glossary_ultimate_faq')}后，若你拥有${get.poptip('bts_glossary_huanju_shengge_faq')}标记，你获得20枚${get.poptip('bts_glossary_fenshu_faq')}。`,
     bts_sk_langzun_funny: '狼尊',
-    bts_sk_langzun_funny_info: `锁定技，${get.poptip('bts_glossary_funny_skill_faq')}，你跳过摸牌、出牌、弃牌阶段，每跳过一个阶段执行一次忙盒并获得1枚${get.poptip('bts_glossary_dianchi_faq')}；`
-        + `${get.poptip('bts_glossary_dianchi_faq')}超过 8（每失去一次${get.poptip('bts_glossary_fenshu_faq')}时若余量≥120 则上限+3）时，`
-        + `恢复${get.poptip('bts_sk_baoshe_funny')}与${get.poptip('bts_sk_wuqi')}、失去${get.poptip('bts_sk_langzun_funny')}、清空${get.poptip('bts_glossary_fenshu_faq')}与${get.poptip('bts_glossary_dianchi_faq')}。`
+    bts_sk_langzun_funny_info: `锁定技，${get.poptip('bts_glossary_funny_skill_faq')}。你跳过摸牌、出牌、弃牌阶段（已被其他来源跳过的阶段不计），每跳过一个阶段执行一次忙盒并获得1枚${get.poptip('bts_glossary_dianchi_faq')}；`
+        + `当你弃置的牌中有【杀】后，若你的${get.poptip('bts_glossary_funnypoint_faq')}少于60枚且已因此执行忙盒的次数少于3次，你执行一次忙盒；`
+        + `当你失去${get.poptip('bts_glossary_fenshu_faq')}后，若你拥有${get.poptip('bts_glossary_huanju_shengge_faq')}标记，则按当前${get.poptip('bts_glossary_fenshu_faq')}严格大于（扩容次数+1）×120反复扩容：每次令扩容次数+1，`
+        + `并插入一个含摸牌阶段、出牌阶段、弃牌阶段的额外阶段序列（一次失去分数至多扩容9次）；${get.poptip('bts_glossary_dianchi_faq')}数超过8+3×扩容次数时，`
+        + `恢复${get.poptip('bts_sk_baoshe_funny')}与${get.poptip('bts_sk_wuqi')}、失去${get.poptip('bts_sk_langzun_funny')}、清空${get.poptip('bts_glossary_fenshu_faq')}与${get.poptip('bts_glossary_dianchi_faq')}并重置扩容次数；`
+        + `你拥有${get.poptip('bts_glossary_huanju_shengge_faq')}标记时，欢愉时刻消耗${get.poptip('bts_glossary_funnypoint_faq')}换算层数时按5倍计算。`
         + `忙盒：随机摸两张牌、获得3枚${get.poptip('bts_glossary_funnypoint_faq')}、或令伤过你的角色各失去1点体力。`,
     bts_sk_shunfeng: '顺风',
     bts_sk_shunfeng_info: `锁定技，当一名角色获得${get.poptip('bts_glossary_funnypoint_faq')}后，你获得等量的${get.poptip('bts_glossary_fenshu_faq')}。`,
@@ -332,16 +387,18 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_wuqi_info: `${get.poptip('bts_glossary_ultimate_faq')}；耗60${get.poptip('bts_glossary_fenshu_faq')}并结束出牌阶段，99.9%-${get.poptip('bts_sk_wuqi')}/${get.poptip('bts_sk_baoshe_funny')}，`
-        + `转为${get.poptip('bts_sk_langzun_funny')}；回合结束时执行额外回合`,
-    bts_sk_baoshe_funny_info: `${get.poptip('bts_glossary_funny_skill_faq')}；出牌阶段开始时可-1杀+5${get.poptip('bts_glossary_funnypoint_faq')}；欢愉行动+15${get.poptip('bts_glossary_fenshu_faq')}`,
+    bts_sk_wuqi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，耗60${get.poptip('bts_glossary_fenshu_faq')}并结束出牌阶段，有99.9%（每层${get.poptip('bts_glossary_bless_funny_faq')}+10%）概率失去${get.poptip('bts_sk_wuqi')}与${get.poptip('bts_sk_baoshe_funny')}并获得${get.poptip('bts_sk_langzun_funny')}；此回合结束时你执行一个额外回合`,
+    bts_sk_baoshe_funny_info: `${get.poptip('bts_glossary_funny_skill_faq')}；出牌阶段开始时，可-1杀并+5${get.poptip('bts_glossary_funnypoint_faq')}；${get.poptip('bts_glossary_funny_act_faq')}：+15${get.poptip('bts_glossary_fenshu_faq')}`,
     bts_sk_zhenju_info: `锁；执行${get.poptip('bts_glossary_funny_act_faq')}后若有${get.poptip('bts_glossary_huanju_shengge_faq')}则+20${get.poptip('bts_glossary_fenshu_faq')}（欢愉时刻且笑点≥40改+40）`,
     bts_sk_jiaju_info: `锁；有${get.poptip('bts_glossary_huanju_shengge_faq')}时，${get.poptip('bts_glossary_funny_act_faq')}数值+1`,
     bts_sk_yincang_info: `锁；发动${get.poptip('bts_glossary_ultimate_faq')}后若有${get.poptip('bts_glossary_huanju_shengge_faq')}则+20${get.poptip('bts_glossary_fenshu_faq')}`,
-    bts_sk_langzun_funny_info: `锁；${get.poptip('bts_glossary_funny_skill_faq')}；跳过摸牌、出牌、弃牌阶段，每跳过一个阶段执行一次忙盒并+1${get.poptip('bts_glossary_dianchi_faq')}；`
-        + `${get.poptip('bts_glossary_dianchi_faq')}超过8（每次分数余量不少于120时上限+3）时，恢复${get.poptip('bts_sk_baoshe_funny')}与${get.poptip('bts_sk_wuqi')}、失去此技能并清空${get.poptip('bts_glossary_fenshu_faq')}与${get.poptip('bts_glossary_dianchi_faq')}（忙盒：随机+2牌、+3${get.poptip('bts_glossary_funnypoint_faq')}，`
-        + `或令伤过你的角色各-1体力）`,
-    bts_sk_shunfeng_info: `锁；笑点获得时+等量${get.poptip('bts_glossary_fenshu_faq')}`,
+    bts_sk_langzun_funny_info: `锁；${get.poptip('bts_glossary_funny_skill_faq')}。跳过摸牌、出牌、弃牌阶段（已被其他来源跳过的不计），每跳1个阶段执行一次忙盒并+1${get.poptip('bts_glossary_dianchi_faq')}；`
+        + `弃置的牌中有杀后若${get.poptip('bts_glossary_funnypoint_faq')}<60且已因此执行忙盒<3次，执行一次忙盒；`
+        + `失去${get.poptip('bts_glossary_fenshu_faq')}且拥有${get.poptip('bts_glossary_huanju_shengge_faq')}时，若剩余${get.poptip('bts_glossary_fenshu_faq')}严格大于(扩容次数+1)×120，则扩容次数+1并插入摸牌、出牌、弃牌阶段的额外序列（每失去一次${get.poptip('bts_glossary_fenshu_faq')}至多9次）；`
+        + `${get.poptip('bts_glossary_dianchi_faq')}>8+3×扩容次数时，恢复${get.poptip('bts_sk_baoshe_funny')}与${get.poptip('bts_sk_wuqi')}、失去此技能、清空${get.poptip('bts_glossary_fenshu_faq')}与${get.poptip('bts_glossary_dianchi_faq')}并重置扩容次数；`
+        + `${get.poptip('bts_glossary_huanju_shengge_faq')}期间，欢愉时刻消耗${get.poptip('bts_glossary_funnypoint_faq')}换算层数按5倍计。`
+        + `忙盒：随机+2牌、+3${get.poptip('bts_glossary_funnypoint_faq')}，或令伤过你的角色各-1体力`,
+    bts_sk_shunfeng_info: `锁；任意角色获得${get.poptip('bts_glossary_funnypoint_faq')}后，你+等量${get.poptip('bts_glossary_fenshu_faq')}`,
 };
 
 // 默认读音把「LV999」逐字符拆开：按叁岛式写「中文名 → 拼音数组」整段覆盖。

@@ -4,8 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, B, O } from '../../shared.j
 export const sort = 'yaliluo';
 export const title = '冰·存护·以朗道之名'; // 属性·命途
 export const intro =
-    `${B('杰帕德')}是防守反击：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_yongyi'))}给自己和队友加${get.poptip('bts_glossary_hudun_faq')}，${B(get.poptip('bts_sk_zhenshe'))}被【杀】指定时弃杀反击${get.poptip('bts_glossary_abnormal_freeze_faq')}，${B(get.poptip('bts_sk_gangzheng'))}濒死时回血。` +
-    `<li>${get.poptip('bts_glossary_abnormal_freeze_faq')}会让目标不能使用装备牌`;
+    `${B('杰帕德')}　有人用【杀】指你时，弃一张【杀】就能用${get.poptip('bts_sk_zhenshe')}${get.poptip('bts_glossary_abnormal_freeze_faq')}他。四点${get.poptip('bts_glossary_nuqi_faq')}开${get.poptip('bts_sk_yongyi')}给自己和同伴${get.poptip('bts_glossary_hudun_faq')}。第一次进濒死还有${get.poptip('bts_sk_gangzheng')}救命。伤害主要靠锦囊和多余的【杀】。` +
+    `<br><b>主公</b>　只剩一张【杀】时留着${get.poptip('bts_sk_zhenshe')}。` +
+    `<br><b>忠臣</b>　先给主公盾，再照顾残血同伴。` +
+    `<br><b>反贼</b>　给冲在前面的反贼套盾，自己用锦囊压血。` +
+    `<br><b>内奸</b>　单挑若开${get.poptip('bts_sk_yongyi')}，主公也会拿盾，先看谁更划算。` +
+    `<br><b>克制</b>　改用锦囊打他，逼出${get.poptip('bts_sk_gangzheng')}后再补刀。`;
 
 export const character = {
     bts_ch_jiepade: {
@@ -20,6 +24,13 @@ export const skill = {
     // ── 终结技·永屹（源 st_yongyi = SkillCard + ZeroCardViewAsSkill，L3909-3931）──
     // 出牌阶段，失4怒气并选择至少一名其他角色，你与这些角色各附加1层护盾。
     bts_sk_yongyi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '4 怒', cost: '4怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '自己和所选其他角色各获得护盾', tags: ['给盾', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -66,6 +77,13 @@ export const skill = {
     // ── 触发技·震慑（源 st_zhenshe = TriggerSkill TargetConfirmed，L3933-3946）──
     // 当其他角色使用【杀】指定你为目标后，你可以弃置一张【杀】，令其附加1层冻结。
     bts_sk_zhenshe: {
+        bts_profile: [
+            {
+                timing: '成为他人杀的目标', condition: '弃一张杀', cost: '弃杀',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '给使用者附加冻结', tags: ['弃杀', '施加冻结', '受杀冻结'],
+            },
+        ],
         trigger: { target: 'useCardToPlayer' },
         logTarget: 'player',
         filter(event, player) {
@@ -74,7 +92,7 @@ export const skill = {
                 event.target === player &&
                 event.card?.name === 'sha' &&
                 event.player !== player &&
-                player.getCards('h').some((card) => get.name(card) === 'sha')
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player))
             );
         },
         async cost(event, trigger, player) {
@@ -96,7 +114,7 @@ export const skill = {
             const cards = await player
                 .chooseCard(
                     'h',
-                    (card) => get.name(card) === 'sha',
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '弃置一张【杀】',
                 )
                 .set('ai', (card) => 6 - get.value(card)) // 弃估值最低的【杀】（源 AI sortByUseValue）
@@ -120,6 +138,13 @@ export const skill = {
     // ── 觉醒技·刚正（源 st_gangzheng = TriggerSkill Skill_Wake EnterDying，L3948-3960）──
     // 当你进入濒死状态时，回复体力至体力上限的一半（至多1点），此技能仅发动一次。
     bts_sk_gangzheng: {
+        bts_profile: [
+            {
+                timing: '进入濒死时', condition: '每局一次', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '回复体力', tags: ['濒死自救'],
+            },
+        ],
         trigger: { player: 'dying' },
         forced: true, // 觉醒技（源 Compulsory 语义）：濒死自动回复，无询问
         filter(event, player) {

@@ -1,10 +1,15 @@
 // 大丽花（源 animal.lua L5735-5825）—— 败谢与共舞。
-// 技能：沉溺（终结技·败谢异常）、拨弄（共舞持牌最多者伤害令目标空城后炎杀补刀）、舔舐（结束阶段弃杀赠共舞祝福）。
+// 技能：沉溺（终结技·败谢异常）、拨弄（其他共舞持牌最多者伤害空手角色后对来源用炎杀）、舔舐（结束阶段弃杀赠共舞祝福）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'yinhe';
 export const title = '火·虚无·流梦礁的舞者'; // 属性·命途
 export const intro =
-    `${B('大丽花')}用${get.poptip('bts_glossary_abnormal_baixie_faq')}压属性伤害，靠${get.poptip('bts_glossary_bless_gongwu_faq')}接炎杀补刀。`;
+    `${B('大丽花')}　结束阶段弃【杀】用${get.poptip('bts_sk_tianshi')}拿${get.poptip('bts_glossary_bless_gongwu_faq')}，也送一人${get.poptip('bts_glossary_bless_gongwu_faq')}。带着它打属性伤害能让对方手牌暂时离手。其他持有者中手牌最多的人打伤空手角色，还可能吃你一张炎【杀】。` +
+    `<br><b>主公</b>　别把${get.poptip('bts_glossary_bless_gongwu_faq')}送给能立刻打你的人。` +
+    `<br><b>忠臣</b>　用${get.poptip('bts_sk_chenni')}给反贼挂${get.poptip('bts_glossary_abnormal_baixie_faq')}，让主公的属性伤害顺带拆牌。` +
+    `<br><b>反贼</b>　先把主公手牌打空，让同伴补刀。` +
+    `<br><b>内奸</b>　只剩主公时慎送${get.poptip('bts_glossary_bless_gongwu_faq')}，先用${get.poptip('bts_sk_chenni')}压手牌。` +
+    `<br><b>克制</b>　别让她轻易打出属性伤害，先拆她留给${get.poptip('bts_sk_tianshi')}的【杀】。`;
 
 export const character = {
     bts_ch_dalihua: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·沉溺（源 max_chenni = SkillCard + ZeroCardViewAsSkill，L5736-5765）──
     // 出牌阶段，失5怒气，令任意名其他角色各附加1层败谢异常。
     bts_sk_chenni: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给目标各附加败谢', tags: ['施加败谢', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -64,9 +76,16 @@ export const skill = {
     },
 
     // ── 锁定技·拨弄（源 st_bonong = TriggerSkill Compulsory Damage，L5469-5491）──
-    // 拥有共舞祝福的其他角色（手牌数最多者）造成伤害令目标空城后，大丽花视为对其使用炎【杀】；
+    // 拥有共舞祝福的其他角色（手牌数最多者）造成伤害后，若受伤者空手，大丽花对来源使用炎【杀】；
     // 每名来源每回合至多一次（-start 标记于准备阶段清除）。
     bts_sk_bonong: {
+        bts_profile: [
+            {
+                timing: '其他共舞角色造成伤害后', condition: '来源在其他共舞者中手牌并列最多、尚无拨弄标记且受伤者空手', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '锁定，对伤害来源使用炎杀', tags: ['反击共舞来源', '视为杀'],
+            },
+        ],
         // 源 st_bonong（animal.lua L5469-5491）：共舞祝福持有者（手牌数最多者）造成伤害令目标
         // 空城后，大丽花视为对伤害来源使用炎【杀】；每名来源每回合至多一次（-start 标记于
         // 准备阶段清除）。原实现误将 gate 置于 filter 且目标取为受伤者，导致技能永不触发。
@@ -108,10 +127,17 @@ export const skill = {
     // ── 触发技·舔舐（源 st_tianshi = TriggerSkill EventPhaseStart Finish + OneCardViewAsSkill，L5493-5527）──
     // 结束阶段开始时，可弃置一张【杀】，令你与一名其他角色各附加1层共舞祝福。
     bts_sk_tianshi: {
+        bts_profile: [
+            {
+                timing: '结束阶段', condition: '弃杀', cost: '弃杀',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给自己和一名其他角色共舞', tags: ['弃杀', '赠祝福'],
+            },
+        ],
         trigger: { player: 'phaseJieshuBegin' },
         filter(event, player) {
             // 源 L5523：结束阶段且手牌有【杀】可弃（无名杀把弃牌放进 cost）
-            return player.getCards('h').some((card) => get.name(card) === 'sha');
+            return player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             // 源 L5524：askForUseCard("@@st_tianshi") —— 弃【杀】选目标。
@@ -122,7 +148,7 @@ export const skill = {
                 .chooseCardTarget({
                     prompt: '舔舐：弃置一张【杀】令你与一名其他角色获得共舞祝福',
                     position: 'h',
-                    filterCard: (card) => get.name(card) === 'sha',
+                    filterCard: (card) => lib.bts.api.canDiscardSha(card, player),
                     filterTarget: (card, source, target) => target !== source,
                     ai1: (card) => 6 - get.value(card),
                     ai2: (target) => {
@@ -158,13 +184,13 @@ export const marks = {
 };
 
 export const translate = {
-    'bts_mk_dalihua-start': '播弄已用',
+    'bts_mk_dalihua-start': '拨弄已用',
     bts_ch_dalihua: '大丽花',
     bts_sk_chenni: '沉溺…飞灰邀入墓床', // 源 max_chenni（L13929）；避免与星期日·赞颂撞名
     bts_sk_chenni_ab: '沉溺',
     bts_sk_chenni_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，令至少一名其他角色各附加1层${get.poptip('bts_glossary_abnormal_baixie_faq')}`,
     bts_sk_bonong: '拨弄',
-    bts_sk_bonong_info: `锁定技，拥有${get.poptip('bts_glossary_bless_gongwu_faq')}的其他角色造成伤害令目标空城后，你可以对其使用炎【杀】`,
+    bts_sk_bonong_info: `锁定技，其他角色造成伤害后，若受伤者没有手牌，且伤害来源拥有${get.poptip('bts_glossary_bless_gongwu_faq')}、手牌数在除你外拥有此祝福的角色中最多且没有「拨弄」标记，你令来源获得此标记并对来源使用炎【杀】`,
     bts_sk_tianshi: '舔舐',
     bts_sk_tianshi_info: `结束阶段开始时，你可以弃置一张【杀】，令你与一名其他角色各附加1层${get.poptip('bts_glossary_bless_gongwu_faq')}`,
     bts_bless_gongwu: '共舞祝福',
@@ -182,8 +208,8 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_chenni_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色+1${get.poptip('bts_glossary_abnormal_baixie_faq')}`,
-    bts_sk_bonong_info: `锁；${get.poptip('bts_glossary_bless_gongwu_faq')}角色伤害令目标失去最后一张手牌后可对其炎杀`,
+    bts_sk_chenni_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段可-5${get.poptip('bts_glossary_nuqi_faq')}，令至少1名其他角色各+1层${get.poptip('bts_glossary_abnormal_baixie_faq')}`,
+    bts_sk_bonong_info: `锁；其他${get.poptip('bts_glossary_bless_gongwu_faq')}角色中手牌最多者造成伤害后，若受伤者空手且来源无拨弄标记，给来源标记并对来源用炎杀`,
     bts_sk_tianshi_info: `结束阶段可-1杀令自己和1名其他角色各+1${get.poptip('bts_glossary_bless_gongwu_faq')}`,
 };
 
@@ -226,12 +252,7 @@ export const buffSkills = {
                 return;
             }
             game.log(player, '触发了共舞祝福');
-            await trigger.player.chooseToDiscard(
-                '共舞祝福：弃置一张手牌',
-                'h',
-                1,
-                true,
-            );
+            await lib.bts.api.chooseHandDiscard(trigger.player, '共舞祝福');
             // 源 L1221-1226：其余手牌于伤害结算前置旁（addToPile "@bless_gongwu"）
             const rest = trigger.player.getCards('h');
             if (rest.length) {
@@ -244,23 +265,21 @@ export const buffSkills = {
     bts_abnormal_baixie: {
         markKind: 'abnormal',
         glossaryId: 'bts_glossary_abnormal_baixie_faq',
-        trigger: { player: 'damageBegin2' },
+        trigger: { player: ['damageBegin2', 'bts_nature_added'] },
         forced: true,
         silent: true,
-        filter(event, player) {
-            return (
-                event.player === player &&
-                event.num > 0 &&
-                lib.bts.api.getNature(event) &&
-                player.countCards('h') > 0
-            );
+        filter(event, player, name) {
+            if (event.player !== player || !player.countCards('h')) return false;
+            return name === 'bts_nature_added' ||
+                (event.num > 0 && !!lib.bts.api.getNature(event));
         },
         async content(event, trigger, player) {
+            const reason = event.triggername === 'damageBegin2' ? '受到属性伤害' : '附加元素';
             game.log(
                 player,
-                `因【${get.translation('bts_abnormal_baixie')}】，受到属性伤害须弃置一张手牌`,
+                `因【${get.translation('bts_abnormal_baixie')}】，${reason}须弃置一张手牌`,
             );
-            await player.chooseToDiscard('败谢：弃置一张手牌', 'h', 1, true);
+            await lib.bts.api.chooseHandDiscard(player, '败谢');
         },
     },
 };

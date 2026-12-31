@@ -8,8 +8,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'erxiangleyuan';
 export const title = '虚数·欢愉·欢愉星神'; // 称号
 export const intro =
-    `${B('阿哈')}是欢愉本身：以${get.poptip('bts_glossary_yuanli_faq')}驱动${B(get.poptip('bts_sk_aha'))}让【${get.poptip('bts_glossary_huanju_wanxiang_faq')}】在出牌阶段接连上演，${B(get.poptip('bts_sk_yushi'))}钦定${get.poptip('bts_glossary_huanju_lingshi_faq')}代收信仰，${B(get.poptip('bts_sk_gongyan'))}为每一次谢幕累积愿力；当阿哈登台，${get.poptip('bts_glossary_aha_moment_faq')}降临——欢愉角色得以${get.poptip('bts_glossary_huanju_shengge_faq')}，暂获伤人的自由。` +
-    `<li>${B(get.poptip('bts_sk_gongyan'))}用【杀】与欢愉行动攒愿力至8枚即可发动${B(get.poptip('bts_sk_aha'))}；欢愉角色造成的伤害原会被欢愉规则取消（源版约束），唯${get.poptip('bts_glossary_huanju_shengge_faq')}者例外`;
+    `${B('阿哈')}　借刀打人的好手。弃【杀】发动${get.poptip('bts_sk_yushi')}，指定一人向另一人出【杀】。使用或弃置【杀】和${get.poptip('bts_glossary_funny_act_faq')}都能攒${get.poptip('bts_glossary_yuanli_faq')}。你的准备阶段开始时，额外触发${get.poptip('bts_glossary_aha_moment_faq')}。自己想打伤害，要等${get.poptip('bts_glossary_huanju_shengge_faq')}。` +
+    `<br><b>主公</b>　让能出伤的忠臣替你出刀。` +
+    `<br><b>忠臣</b>　逼反贼互砍，替主公省【闪】。` +
+    `<br><b>反贼</b>　让主公身边的人出刀，先耗掉主公的【闪】。` +
+    `<br><b>内奸</b>　剩三人时留足${get.poptip('bts_glossary_yuanli_faq')}，单挑就找不到两名其他角色了。` +
+    `<br><b>克制</b>　拆掉他的【杀】，别让他在一回合里接连借刀。`;
 
 export const character = {
     bts_ch_aha: {
@@ -24,6 +28,18 @@ export const skill = {
     // ── 终结技·阿哈！（源 max_aha；本移植为原创实现，V2.5 跟进「星启首次只花4枚」）──
     // 出牌阶段，弃8枚愿力（若你为星启则首次只花4枚）：此刻立即视为使用【欢愉万相】，并在接下来的两个出牌阶段开始时各再使用一次。
     bts_sk_aha: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '支付愿力，星启首次减半', cost: '愿力',
+                target: '自身', choice: '可选', duration: '含后两次出牌阶段',
+                effect: '当下及后续两次出牌阶段视为使用欢愉万相', tags: ['视为锦囊', '欢愉升格', '终结技'],
+            },
+            {
+                timing: '准备阶段开始', condition: '持有技能，锁定', cost: '无',
+                target: '全场', choice: '自动', duration: '按效果结算',
+                effect: '在洗牌触发之外额外发动欢愉时刻', tags: ['触发欢愉', '强制欢愉'],
+            },
+        ],
         // 终结技（原创必杀，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         bts_funny_skill: true, // 欢愉技标签：funnyPlayer 按此判定（含【阿哈！】持有者）
@@ -111,20 +127,24 @@ export const skill = {
     // 出牌阶段（不限次），弃置一张【杀】并选择一名其他角色（不可选自己）：其成为唯一的「欢愉令使」。
     // 键名 bts_sk_yushi 与源 V2.5 一致（源把风堇·愈世 改名为 st_yuchen 后腾出该名）。
     bts_sk_yushi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃杀并指定两名不同的其他角色', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '一人成为令使并向另一名角色使用虚拟杀', tags: ['弃杀', '出牌弃杀', '借刀'],
+            },
+        ],
         enable: 'phaseUse',
         usable: Infinity, // 「每回合无限制」（显式声明；不写 usable 时本就不限次）
         filter(event, player) {
             // 须有【杀】可弃，且存在其他存活角色（filterTarget 要求 t!==p），否则无目标可选
             return (
-                player.countCards('he', (card) => get.name(card) === 'sha') > 0 &&
+                player.countCards('he', (card) => lib.bts.api.canDiscardSha(card, player)) > 0 &&
                 game.hasPlayer((target) => target !== player && target.isAlive())
             );
         },
         filterCard(card, player) {
-            return (
-                get.name(card) === 'sha' &&
-                lib.filter.cardDiscardable(card, player)
-            );
+            return lib.bts.api.canDiscardSha(card, player);
         },
         selectCard: 1,
         position: 'he',
@@ -134,7 +154,6 @@ export const skill = {
         selectTarget: 1,
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_yushi');
-            await player.discard(event.cards);
             // 欢愉令使唯一：先撤全场旧令使，再授予新令使（换人即转移）
             // 含死者（源 getAllPlayers 清标记，V2.5 §四-C）：第三参 true = includeOut，
             // 避免阵亡者的残留令使标记挡住后续授予。
@@ -224,6 +243,13 @@ export const skill = {
     // ── 锁定技·公演（原创设计）──
     // 当你使用或弃置【杀】，或执行欢愉行动（使用/视为使用【无中生有】或【欢愉万相】）后，获得1枚愿力。
     bts_sk_gongyan: {
+        bts_profile: [
+            {
+                timing: '用杀、弃杀或欢愉行动后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动含可选分支', duration: '按效果结算',
+                effect: '积累愿力，欢愉行动可用无中生有或欢愉万相', tags: ['欢愉行动', '用杀受益'],
+            },
+        ],
         trigger: { player: ['useCard', 'loseAfter'] },
         forced: true,
         filter(event, player, triggername) {
@@ -318,7 +344,7 @@ export const translate = {
     bts_sk_aha: '啊哈！宇宙笑点大爆炸',
     bts_sk_aha_ab: '阿哈',
     bts_sk_aha_info: `${get.poptip('bts_glossary_ultimate_faq')}，${get.poptip('bts_glossary_funny_skill_faq')}，出牌阶段，你可以弃8枚${get.poptip('bts_glossary_yuanli_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}则首次只需4枚），`
-        + `此刻以及之后的两个出牌阶段开始时，你视为使用【${get.poptip('bts_glossary_huanju_wanxiang_faq')}】。`,
+        + `此刻以及之后的两个出牌阶段开始时，你视为使用【${get.poptip('bts_glossary_huanju_wanxiang_faq')}】。你的准备阶段开始时，额外触发一次${get.poptip('bts_glossary_aha_moment_faq')}。你的【无中生有】视为【${get.poptip('bts_glossary_huanju_wanxiang_faq')}】。`,
     bts_sk_yushi: '愉使',
     bts_sk_yushi_info: `出牌阶段（不限次），你可以弃置一张【杀】并选择一名其他角色，其于你下次发动此技能前视为${get.poptip('bts_glossary_huanju_lingshi_faq')}：其回合开始时，你获得1枚${get.poptip('bts_glossary_yuanli_faq')}。然后其视为对你选择的另一名其他角色使用【杀】。`,
     bts_sk_gongyan: '公演',
@@ -332,10 +358,10 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_aha_info: `${get.poptip('bts_glossary_ultimate_faq')}；${get.poptip('bts_glossary_funny_skill_faq')}；-8${get.poptip('bts_glossary_yuanli_faq')}（${get.poptip('bts_glossary_xingqi_faq')}首发4），`
-        + `此刻与之后2个出牌阶段开始时视为用欢愉万相`,
-    bts_sk_yushi_info: `不限次；-1杀选一名其他角色为${get.poptip('bts_glossary_huanju_lingshi_faq')}（唯一）；其回合开始时你+1愿力；然后其视为对你选的另一名其他角色用杀`,
-    bts_sk_gongyan_info: `锁；使用/弃置杀或执行${get.poptip('bts_glossary_funny_act_faq')}后+1${get.poptip('bts_glossary_yuanli_faq')}`,
+    bts_sk_aha_info: `${get.poptip('bts_glossary_ultimate_faq')}；${get.poptip('bts_glossary_funny_skill_faq')}；出牌阶段，可-8${get.poptip('bts_glossary_yuanli_faq')}（${get.poptip('bts_glossary_xingqi_faq')}本局首次4），`
+        + `此刻与之后2个出牌阶段开始时视为使用${get.poptip('bts_glossary_huanju_wanxiang_faq')}。你的准备阶段开始时额外触发一次${get.poptip('bts_glossary_aha_moment_faq')}；无中生有视为${get.poptip('bts_glossary_huanju_wanxiang_faq')}`,
+    bts_sk_yushi_info: `出牌阶段（不限次），可-1杀并选一名其他角色视为${get.poptip('bts_glossary_huanju_lingshi_faq')}（于你下次发动此技能前有效，全场唯一）；其回合开始时你+1${get.poptip('bts_glossary_yuanli_faq')}；然后其视为对你选的另一名其他角色使用杀`,
+    bts_sk_gongyan_info: `锁；使用或弃置杀，或使用/视为使用欢愉万相（含无中生有）后+1${get.poptip('bts_glossary_yuanli_faq')}`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xianzhou';
 export const title = '火·虚无·街头艺人'; // 属性·命途
 export const intro =
-    `${B('桂乃芬')}引爆${get.poptip('bts_glossary_abnormal_burn_faq')}炸伤害，别人回合外还能弃【杀】继续挂火。`;
+    `${B('桂乃芬')}　敌人在自己回合外失牌时，弃【杀】用${get.poptip('bts_sk_yinghong')}给他${get.poptip('bts_glossary_abnormal_burn_faq')}。三点${get.poptip('bts_glossary_nuqi_faq')}就能用${get.poptip('bts_sk_kanxi')}清空${get.poptip('bts_glossary_abnormal_burn_faq')}，每层打一点无来源伤害。${get.poptip('bts_sk_yangyi')}还会给挨烧的人添${get.poptip('bts_curse')}。` +
+    `<br><b>主公</b>　给总在回合外出牌的反贼挂${get.poptip('bts_glossary_abnormal_burn_faq')}。` +
+    `<br><b>忠臣</b>　留【杀】等敌人交【闪】，别急着把一层${get.poptip('bts_glossary_abnormal_burn_faq')}引爆。` +
+    `<br><b>反贼</b>　主公的血量不超过${get.poptip('bts_glossary_abnormal_burn_faq')}层数时就可以开${get.poptip('bts_sk_kanxi')}。` +
+    `<br><b>内奸</b>　先逼对手交牌，单挑也能自己叠${get.poptip('bts_glossary_abnormal_burn_faq')}。` +
+    `<br><b>克制</b>　她手里有【杀】时少在回合外白白失牌，${get.poptip('bts_glossary_abnormal_burn_faq')}叠高就赶快清。`;
 
 export const character = {
     bts_ch_guinaifen: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·看戏（源 st_kanxi = SkillCard + ZeroCardViewAsSkill，L5861-5889）──
     // 出牌阶段，失3怒气并选择一名有烧伤的其他角色，移除其所有烧伤并逐层造成1点无来源伤害。
     bts_sk_kanxi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3 怒，目标有烧伤', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '移除烧伤，逐层造成无来源伤害', tags: ['消耗烧伤', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -34,11 +46,12 @@ export const skill = {
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_kanxi');
             const target = event.targets[0];
+            if (!target?.isIn()) return;
             lib.bts.api.loseAngry(player, 3); // 源 L5867：LoseAngry(player, 3)
             // 源 L5868-5877：移除全部烧伤，逐层造成无来源伤害
             const layers = lib.bts.api.getAbnor(target, 'burn', -1);
             lib.bts.api.removeAbnormal(target, 'burn', layers);
-            for (let i = 0; i < layers; i++) {
+            for (let i = 0; i < layers && target.isIn(); i++) {
                 const damage = target.damage(null, 1, 'nosource');
                 damage.reason = 'bts_abnormal_burn';
                 await damage;
@@ -50,17 +63,13 @@ export const skill = {
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_kanxi')) return -1;
                 if (!lib.bts.api.getAngry(player, 3)) return -1; // 与 filter 同门
-                let best = 0;
-                for (const target of game.players) {
-                    if (!target.isAlive() || target === player) continue;
-                    if (get.attitude(player, target) >= 0) continue; // 只爆破敌方
+                const helpers = lib.bts.aiHelpers;
+                const best = helpers.bestEnemyScore(player, target => {
+                    if (!helpers.legalSkillTarget('bts_sk_kanxi', player, target)) return 0;
                     const layers = lib.bts.api.getAbnor(target, 'burn', -1);
-                    if (!layers) continue;
-                    // 逐层1点即时伤害；≥2层再折算养艺诅咒（下次受伤追加等量，按+1计）
-                    let value = layers + (layers >= 2 ? 1 : 0);
-                    if (target.hp <= layers) value += 2; // 可一击斩杀
-                    best = Math.max(best, value);
-                }
+                    const damage = helpers.burstDamage(target, 0, layers);
+                    return damage ? damage + (layers >= 2 ? 1 : 0) + helpers.killBonus(target, damage, 2) : 0;
+                });
                 if (best < 2) return -1; // 收益太薄：留住怒气
                 return Math.min(9, 4 + best);
             },
@@ -68,10 +77,13 @@ export const skill = {
                 // 对敌：移除全部烧伤并逐层造成1点无来源伤害；养艺联动再叠等量诅咒
                 target: (player, target) => {
                     const layers = lib.bts.api.getAbnor(target, 'burn', -1);
-                    if (!layers) return 0;
+                    const helpers = lib.bts.aiHelpers;
+                    if (!layers || !helpers.legalSkillTarget('bts_sk_kanxi', player, target)) return 0;
+                    const damage = helpers.burstDamage(target, 0, layers);
+                    if (!damage) return 0;
                     return -(
-                        layers +
-                        (player.hasSkill('bts_sk_yangyi') ? layers * 0.5 : 0)
+                        damage + helpers.killBonus(target, damage, 2) +
+                        (player.hasSkill('bts_sk_yangyi') && damage > lib.bts.api.getShield(target) ? 0.5 : 0)
                     );
                 },
             },
@@ -81,6 +93,13 @@ export const skill = {
     // ── 触发技·迎红（源 st_yinghong = TriggerSkill CardsMoveOneTime，L6233-6246）──
     // 其他角色于其回合外失去牌后，你可以弃置一张【杀】，令其附加1层烧伤。
     bts_sk_yinghong: {
+        bts_profile: [
+            {
+                timing: '他人于其回合外失牌后', condition: '弃一张杀', cost: '弃杀',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '令失牌者附加烧伤', tags: ['弃杀', '施加烧伤'],
+            },
+        ],
         // 范式：守成 dcshoucheng（huicui/skill.js）——全牌移事件族 + getl 遍历找失去者 +
         // _status.currentPhase 判回合外；界周泰·奋激为弃置限定，与迎红"任何失去"（源含出牌/自弃）不符。
         trigger: { global: ['equipAfter', 'addJudgeAfter', 'loseAfter', 'gainAfter', 'loseAsyncAfter', 'addToExpansionAfter'] },
@@ -94,7 +113,7 @@ export const skill = {
             if (
                 !player
                     .getCards('h')
-                    .some((card) => get.name(card) === 'sha')
+                    .some((card) => lib.bts.api.canDiscardSha(card, player))
             )
                 return false;
             const target = _status.currentPhase;
@@ -124,8 +143,7 @@ export const skill = {
                 .chooseCard(
                     'h',
                     (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     '迎红：是否弃置一张【杀】令失去牌的角色附加1层烧伤？',
                 )
                 .set('ai', (card) => base - get.value(card))
@@ -151,6 +169,13 @@ export const skill = {
     // ── 锁定技·养艺（源 st_yangyi = TriggerSkill Compulsory Damaged，L5906-5922）──
     // 角色受到烧伤造成的伤害后，其附加1层诅咒。
     bts_sk_yangyi: {
+        bts_profile: [
+            {
+                timing: '角色受到烧伤伤害后', condition: '锁定', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '给该角色附加诅咒', tags: ['需要烧伤', '施加诅咒'],
+            },
+        ],
         trigger: { global: 'damageEnd' },
         forced: true,
         filter(event, player) {
@@ -189,9 +214,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_kanxi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}清空目标${get.poptip('bts_glossary_abnormal_burn_faq')}并逐层造成无源伤害`,
+    bts_sk_kanxi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}，选1名有${get.poptip('bts_glossary_abnormal_burn_faq')}的其他角色，移除其全部烧伤并逐层造成1点无来源伤害`,
     bts_sk_yinghong_info: `他人回合外失牌后可-1杀令其+1${get.poptip('bts_glossary_abnormal_burn_faq')}`,
-    bts_sk_yangyi_info: `锁；角色受${get.poptip('bts_glossary_abnormal_burn_faq')}伤害后+1诅咒`,
+    bts_sk_yangyi_info: `锁；角色受到${get.poptip('bts_glossary_abnormal_burn_faq')}伤害后，该角色+1层诅咒`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

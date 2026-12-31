@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'xinghelieshou';
 export const title = '火·毁灭·格拉默铁骑'; // 属性·命途
 export const intro =
-    `${B('流萤')}是爆发核心：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_huoying'))}牺牲出牌阶段换来${get.poptip('bts_glossary_bless_fullburn_faq')}与额外回合，${B(get.poptip('bts_sk_zhongshu'))}在残血时减伤，${B(get.poptip('bts_sk_tianhuo'))}在有满燃时令炎属性与${get.poptip('bts_glossary_abnormal_burn_faq')}角色各弃一张手牌并造成炎伤，否则失去体力并回复${get.poptip('bts_glossary_nuqi_faq')}。` +
-    `<li>${get.poptip('bts_glossary_bless_fullburn_faq')}：对无手牌角色造成炎伤后其失去1体力`;
+    `${B('流萤')}　${get.poptip('bts_sk_tianhuo')}有两种用法。出牌开始弃【杀】，平时用两点体力换三点${get.poptip('bts_glossary_nuqi_faq')}。发动${get.poptip('bts_sk_huoying')}后结束出牌，结束阶段开始时进入${get.poptip('bts_glossary_bless_fullburn_faq')}并再动。这时${get.poptip('bts_sk_tianhuo')}会回血、拆牌，波及带火或${get.poptip('bts_glossary_abnormal_burn_faq')}的人。` +
+    `<br><b>主公</b>　先看忠臣身上有没有火，再决定要不要波及全场。` +
+    `<br><b>忠臣</b>　主公带火时慎用${get.poptip('bts_sk_tianhuo')}，别把他一起烧到。` +
+    `<br><b>反贼</b>　给下一回合留一张【杀】，变身后直接点主公。` +
+    `<br><b>内奸</b>　低血量时别硬换${get.poptip('bts_glossary_nuqi_faq')}，留意对手的${get.poptip('bts_glossary_ultimate_faq')}。` +
+    `<br><b>克制</b>　趁她变身前拆掉【杀】，血线压低后用${get.poptip('bts_glossary_ultimate_faq')}避开${get.poptip('bts_sk_zhongshu')}。`;
 
 export const character = {
     bts_ch_liuying: {
@@ -32,6 +36,13 @@ export function tianhuoLoseHpWorth(player) {
 export const skill = {
     // ── 终结技·火萤（源 st_huoying = ZeroCardViewAsSkill target_fixed + EventPhaseStart，L2643-2676）──
     bts_sk_huoying: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '未完全燃烧，怒气消耗从3点递增至5点', cost: '3加已发动次数（至多加2）点怒气并结束出牌阶段',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '结束出牌阶段，结束阶段开始时获得两层完全燃烧并安排额外回合', tags: ['自获回合', '变身', '终结技', '怒气终结技'],
+            },
+        ],
         bts_nature_player: { angry: 5 },
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
@@ -75,7 +86,7 @@ export const skill = {
             },
         },
         ai: {
-            // AI 口径：代价=失3+X怒气并结束出牌阶段，收益=回合末+2满燃与额外回合；
+            // AI 口径：代价=失3+X怒气并结束出牌阶段，收益=结束阶段开始时+2满燃与额外回合；
             // 手握【杀】先出牌（本阶段内排序靠后），无杀则尽快转入额外回合（源 animal.lua L2643-2676）
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_huoying'))
@@ -96,16 +107,27 @@ export const skill = {
     // 然后弃所有烧伤/炎角色各一张手牌，对其造成1点炎属性伤害。
     //（历史裁定：源为出牌阶段开始触发一次，故取 trigger+cost，非 enable 不限次主动技）
     bts_sk_tianhuo: {
+        bts_profile: [
+            {
+                timing: '出牌阶段开始', condition: '未完全燃烧，弃杀', cost: '弃杀并失去体力',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '失去两点体力并回怒', tags: ['弃杀', '主动失血'],
+            },
+            {
+                timing: '出牌阶段开始', condition: '完全燃烧，弃杀', cost: '弃杀',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '回血，目标附火，若其有手牌则弃牌并波及火或烧伤者，随后对目标造成火伤', tags: ['弃杀', '需要烧伤', '需要火', '破坏手牌', '波及火', '自疗'],
+            },
+        ],
         trigger: { player: 'phaseUseBegin' },
         filter(event, player) {
             // 源 L2687：出牌阶段开始且手牌有【杀】可弃（无名杀把弃牌放进 cost）
-            return player.getCards('h').some((card) => get.name(card) === 'sha');
+            return player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             // 源 L2687：askForCard(player, "Slash") —— 弃置移到 content
             const filterCard = (card) =>
-                get.name(card) === 'sha' &&
-                lib.filter.cardDiscardable(card, player);
+                lib.bts.api.canDiscardSha(card, player);
             // 无完全燃烧时目标不存在（源只失体力回怒），仅选弃牌
             if (!lib.bts.api.getBless(player, 'fullburn')) {
                 event.result = await player
@@ -199,18 +221,26 @@ export const skill = {
 
     // ── 锁定技·中枢（源 st_zhongshu = TriggerSkill Compulsory DamageInflicted，V2.5 L7682-7694）──
     bts_sk_zhongshu: {
+        bts_profile: [
+            {
+                timing: '受伤或计算手牌上限时', condition: '体力值不大于1且场上有其他存活同势力角色时非终结技减伤，锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '满足条件时伤害值-1，手牌上限始终按体力上限计算', tags: ['囤牌', '减自身伤害'],
+            },
+        ],
         // 受方减免槽（源 DamageInflicted = damageBegin4，见核实 A-13）——damageBegin2 为造成方减免槽，勿互换。
         trigger: { player: 'damageBegin4' },
         forced: true,
+        hasGroupMate(player) {
+            return game.hasPlayer(p => p !== player && p.isAlive() && p.group === player.group);
+        },
         filter(event, player) {
             // 源 V2.5 条件：hp≤1、非终结技伤害，且**场上有其他与你势力相同的角色**（V2.5 新增，明确削弱）
             return (
                 player.hp <= 1 &&
                 event.num > 0 &&
                 !lib.bts.api.isUltimateReason(event.reason) &&
-                game.hasPlayer(
-                    (p) => p !== player && p.isAlive() && p.group === player.group,
-                )
+                lib.skill.bts_sk_zhongshu.hasGroupMate(player)
             );
         },
         async content(event, trigger, player) {
@@ -223,13 +253,13 @@ export const skill = {
             },
         },
         ai: {
-            // AI 口径：体力≤1 时受到伤害-1（终结技伤害不减免，此处近似未细分）——受损评估×0.5，
+            // AI 口径：满足中枢条件时将普通伤害牌的受损评估×0.5，
             // 供敌方出牌 AI 感知（与藤甲 ai.effect.target 同机制、方向相反；源 animal.lua L2716-2728）
             effect: {
                 target(card, player, target, current) {
                     if (current >= 0 || !card) return;
                     if (!get.tag(card, 'damage')) return;
-                    if (target.hp <= 1) return 0.5;
+                    if (lib.skill.bts_sk_zhongshu.filter({ num: 1, reason: card.name }, target)) return 0.5;
                 },
             },
         },
@@ -263,13 +293,13 @@ export const translate = {
     bts_sk_huoying: '火萤Ⅳ型-完全燃烧',
     bts_sk_huoying_ab: '火萤',
     bts_sk_huoying_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，若你没有${get.poptip('bts_glossary_bless_fullburn_faq')}，你可以失去3+X点${get.poptip('bts_glossary_nuqi_faq')}（X为你发动此技能结算完毕的次数且至多为2），`
-        + `结束此阶段，若如此做，此回合结束时，你附加2层${get.poptip('bts_glossary_bless_fullburn_faq')}，执行一个额外的回合。`,
+        + `结束此阶段，若如此做，结束阶段开始时，你附加2层${get.poptip('bts_glossary_bless_fullburn_faq')}，执行一个额外的回合。`,
     bts_sk_zhongshu: '中枢',
-    bts_sk_zhongshu_info: `锁定技，当你受到不为${get.poptip('bts_glossary_ultimate_faq')}的伤害时，若你的体力值不大于1，伤害值-1；锁定技，你的手牌上限为${get.poptip('bts_glossary_bless_maxhp_faq')}。`,
+    bts_sk_zhongshu_info: `锁定技，当你受到非${get.poptip('bts_glossary_ultimate_faq')}伤害时，若你的体力值不大于1且场上有其他存活同势力角色，此伤害值-1；锁定技，你的手牌上限为你的体力上限。`,
     bts_sk_tianhuo: '天火',
     bts_sk_tianhuo_info: `出牌阶段开始时，你可以弃置一张【杀】，然后若你没有${get.poptip('bts_glossary_bless_fullburn_faq')}，失去2点体力，回复3点${get.poptip('bts_glossary_nuqi_faq')}，`
-        + `否则，你回复1点体力并选择一名角色，令其附加${get.poptip('bts_glossary_nature_flame_faq')}，弃置其一张手牌，然后弃置所有处于${get.poptip('bts_glossary_abnormal_burn_faq')}的角色和${get.poptip('bts_glossary_nature_flame_faq')}角色各一张手牌，`
-        + `对其造成1点${get.poptip('bts_glossary_nature_flame_dmg_faq')}伤害。`,
+        + `否则，你回复1点体力并选择一名角色，令其附加${get.poptip('bts_glossary_nature_flame_faq')}，若其有手牌，令其弃置一张手牌，再令所有处于${get.poptip('bts_glossary_abnormal_burn_faq')}的角色和${get.poptip('bts_glossary_nature_flame_faq')}角色各弃置一张手牌。`
+        + `然后对所选角色造成1点${get.poptip('bts_glossary_nature_flame_dmg_faq')}伤害。`,
 
     '$bts_sk_huoying1': "飞萤扑火，向死而生",
     '$bts_sk_huoying2': "我为自我而战，直至一切…燃烧殆尽！",
@@ -279,15 +309,14 @@ export const translate = {
     '$bts_sk_zhongshu2': "我会为自己夺得胜利",
     '~bts_ch_liuying': "任务……终止……",
     bts_bless_fullburn: '完全燃烧祝福',
-    bts_bless_fullburn_info: `来源：${get.poptip('bts_sk_huoying')}赋予；无牌角色火伤后失去体力；回合结束自然减少1层`,
+    bts_bless_fullburn_info: `来源：${get.poptip('bts_sk_huoying')}赋予；无牌角色火伤后失去体力；你的结束阶段开始时减少1层`,
 };
 
 export const simpleTranslate = {
     bts_sk_huoying_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，若你没有${get.poptip('bts_glossary_bless_fullburn_faq')}，可-（3+X）${get.poptip('bts_glossary_nuqi_faq')}（X为本技能结算过的次数，`
-        + `至多2）并结束此阶段；此回合结束时，你+2层${get.poptip('bts_glossary_bless_fullburn_faq')}并执行一个额外回合`,
-    bts_sk_zhongshu_info: `锁；受不为${get.poptip('bts_glossary_ultimate_faq')}的伤害时若体力≤1伤害-1；手牌上限=${get.poptip('bts_glossary_bless_maxhp_faq')}`,
-    bts_sk_tianhuo_info: `出牌阶段开始时，可-1杀：若你没有${get.poptip('bts_glossary_bless_fullburn_faq')}，-2体力、+3${get.poptip('bts_glossary_nuqi_faq')}；`
-        + `否则+1体力，令1名角色附加炎属性并-其1手牌，然后-处于${get.poptip('bts_glossary_abnormal_burn_faq')}或为炎属性的角色各1手牌，并对其造成1点炎属性伤害`,
+        + `至多2）并结束此阶段；结束阶段开始时，你+2层${get.poptip('bts_glossary_bless_fullburn_faq')}并执行一个额外回合`,
+    bts_sk_zhongshu_info: `锁；你体力值不大于1且场上有其他存活同势力角色时，受到的非${get.poptip('bts_glossary_ultimate_faq')}伤害值-1；你的手牌上限为你的体力上限`,
+    bts_sk_tianhuo_info: `出牌阶段开始时，可-1杀：若你没有${get.poptip('bts_glossary_bless_fullburn_faq')}，你-2体力、+3${get.poptip('bts_glossary_nuqi_faq')}；否则你+1体力，选1名角色附加${get.poptip('bts_glossary_nature_flame_faq')}；若其当前有手牌，先弃其1手牌、再按座次弃处于${get.poptip('bts_glossary_abnormal_burn_faq')}或有${get.poptip('bts_glossary_nature_flame_faq')}的角色各1手牌；随后对所选目标造成1点${get.poptip('bts_glossary_nature_flame_dmg_faq')}伤害`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '量子·巡猎·惊风击雨之蝶'; // 属性·命途
 export const intro =
-    `${B('希儿')}是收割输出：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_glossary_abnormal_luandie_faq'))}${get.poptip('bts_glossary_bless_zengfu_faq')}伤害，${B(get.poptip('bts_sk_zaixian'))}击杀后额外摸牌，${B(get.poptip('bts_sk_guiren'))}摸牌阶段弃【杀】追击。` +
-    `<li>${get.poptip('bts_glossary_xingqi_faq')}时，${get.poptip('bts_sk_luandie')}伤害会令目标附加1层${get.poptip('bts_glossary_abnormal_luandie_faq')}`;
+    `${B('希儿')}　摸完牌弃【杀】发动${get.poptip('bts_sk_guiren')}，打一点再补一张。${get.poptip('bts_sk_luandie')}消耗五点${get.poptip('bts_glossary_nuqi_faq')}，目标身上的乱蝶每层能抵一点，最多抵五点。杀死一人后，${get.poptip('bts_sk_zaixian')}让你在回合末多摸牌、多出牌，额外阶段再用${get.poptip('bts_glossary_ultimate_faq')}击杀还能继续。` +
+    `<br><b>主公</b>　先辨清身份，别为多动一次误杀忠臣。` +
+    `<br><b>忠臣</b>　找残血反贼起手，再追下一个。` +
+    `<br><b>反贼</b>　能直接打死主公就别绕道收人头。` +
+    `<br><b>内奸</b>　留一名残血对手，用${get.poptip('bts_sk_zaixian')}接上主内单挑。` +
+    `<br><b>克制</b>　留【桃】救她盯上的人，断掉后续的出牌阶段。`;
 
 export const character = {
     bts_ch_xier: {
@@ -16,9 +20,16 @@ export const character = {
 
 export const skill = {
     // ── 终结技·乱蝶（源 st_luandie = SkillCard + ZeroCardViewAsSkill + DamageCaused，L4128-4167）──
-    // 出牌阶段，失5怒气并选择一名其他角色（移除其拥有的乱蝶数代替失去等量的怒气），
+    // 出牌阶段，失5怒气并选择一名其他角色（移除其拥有的乱蝶（至多5层），代替失去等量的怒气），
     // 你附加2层增幅祝福（平衡改动：源为1），对其造成1点伤害；若你为星启，以此法对其造成伤害前，令其附加1层乱蝶。
     bts_sk_luandie: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '怒气与目标乱蝶层数之和至少为5', cost: '5怒，移除目标至多5层乱蝶等量抵扣',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '获增幅并造成伤害', tags: ['直接伤害', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -130,6 +141,13 @@ export const skill = {
     // 当你杀死一名角色后，此回合结束时，你附加1层增幅祝福并执行额外的摸牌/出牌阶段；
     // 若于这些额外出牌阶段中发动终结技杀死角色，则重复此流程（可连击）。
     bts_sk_zaixian: {
+        bts_profile: [
+            {
+                timing: '击杀后', condition: '回合结束时，额外阶段用终结技击杀可连击', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '进入额外摸牌与出牌阶段', tags: ['过牌', '需击杀'],
+            },
+        ],
         trigger: { source: 'dieAfter' },
         forced: true,
         filter(event, player) {
@@ -181,12 +199,19 @@ export const skill = {
     // ── 触发技·归刃（源 st_guiren = TriggerSkill EventPhaseEnd Draw + OneCardViewAsSkill，L4200-4232）──
     // 摸牌阶段结束时，你可以弃置一张【杀】并选择一名其他角色，对其造成1点伤害，然后摸1张牌。
     bts_sk_guiren: {
+        bts_profile: [
+            {
+                timing: '摸牌阶段结束', condition: '弃杀', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '对他人造成伤害后摸一张', tags: ['弃杀', '直接伤害', '过牌'],
+            },
+        ],
         trigger: { player: 'phaseDrawEnd' },
         filter(event, player) {
             // 源 L4228：摸牌阶段结束且手牌有【杀】可弃。
             // 另需存在「其他存活角色」这一合法目标，否则表面满足却无目标可选（filterTarget 要求 t!==p）。
             return (
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer((target) => target !== player && target.isAlive())
             );
         },
@@ -200,9 +225,7 @@ export const skill = {
                 .chooseCardTarget({
                     prompt: '归刃：弃置一张【杀】并选择一名其他角色',
                     position: 'h',
-                    filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    filterCard: (card) => lib.bts.api.canDiscardSha(card, player),
                     filterTarget: (card, source, target) => target !== source,
                     // AI 口径：弃分值最低的【杀】（≥6 视为过贵→放弃发动；同风堇·虹光 ai1 范式）
                     ai1: (card) =>
@@ -243,7 +266,7 @@ export const translate = {
     bts_ch_xier: '希儿',
     bts_sk_luandie: '乱蝶',
     bts_sk_luandie_ab: '乱蝶',
-    bts_sk_luandie_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色（移除其拥有的${get.poptip('bts_glossary_abnormal_luandie_faq')}数代替失去等量的${get.poptip('bts_glossary_nuqi_faq')}），`
+    bts_sk_luandie_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色（移除其至多5层${get.poptip('bts_glossary_abnormal_luandie_faq')}，抵扣等量的${get.poptip('bts_glossary_nuqi_faq')}），`
         + `你附加2层${get.poptip('bts_glossary_bless_zengfu_faq')}，对其造成1点伤害，若你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `以此法对其造成伤害前，令其附加1层${get.poptip('bts_glossary_abnormal_luandie_faq')}。`,
     bts_sk_zaixian: '再现',
@@ -262,10 +285,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_luandie_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}（可用目标${get.poptip('bts_glossary_abnormal_luandie_faq')}数抵扣）对1名其他角色造成1点伤害，`
-        + `+2${get.poptip('bts_glossary_bless_zengfu_faq')}（${get.poptip('bts_glossary_xingqi_faq')}造成伤害前令其+1${get.poptip('bts_glossary_abnormal_luandie_faq')}）`,
+    bts_sk_luandie_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}（需目标${get.poptip('bts_glossary_abnormal_luandie_faq')}层数与你的怒气之和不少于5，移除目标至多5层${get.poptip('bts_glossary_abnormal_luandie_faq')}等量抵扣），你+2${get.poptip('bts_glossary_bless_zengfu_faq')}后对1名其他角色造成1点伤害（${get.poptip('bts_glossary_xingqi_faq')}时伤害前令其+1层${get.poptip('bts_glossary_abnormal_luandie_faq')}）`,
     bts_sk_zaixian_info: `锁；杀死角色后回合结束时进入额外摸牌阶段+出牌阶段各1并+1${get.poptip('bts_glossary_bless_zengfu_faq')}，期间${get.poptip('bts_glossary_ultimate_faq')}再杀可连击`,
-    bts_sk_guiren_info: '摸牌阶段结束时，-1杀对1名其他角色造成1点伤害并+1牌',
+    bts_sk_guiren_info: '摸牌阶段结束时，可-1杀对1名其他角色造成1点伤害，然后+1牌',
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

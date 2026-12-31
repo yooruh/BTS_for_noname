@@ -1,7 +1,13 @@
 // 托帕（源 animal.lua L4410-4513）—— 负债循环与涨幅。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'gongsi';
 export const title = '火·巡猎·落日条款'; // 属性·命途
-export const intro = `${B('托帕')}用${get.poptip('bts_sk_touzhi')}给目标挂${get.poptip('bts_glossary_abnormal_fuzhai_faq')}，开${get.poptip('bts_sk_niukui')}拿${get.poptip('bts_sk_zhangfu')}。`;
+export const intro =
+    `${B('托帕')}　专追欠债的人。准备阶段弃【杀】用${get.poptip('bts_sk_touzhi')}给对方三层${get.poptip('bts_glossary_abnormal_fuzhai_faq')}，攒到四层，${get.poptip('bts_sk_jinrong')}便会扣三层并追一张【杀】。开${get.poptip('bts_sk_niukui')}取得${get.poptip('bts_sk_zhangfu')}后，${get.poptip('bts_glossary_abnormal_fuzhai_faq')}者受伤还会再添一层。` +
+    `<br><b>主公</b>　把${get.poptip('bts_glossary_abnormal_fuzhai_faq')}挂给离你最近的反贼。` +
+    `<br><b>忠臣</b>　追着正在集火主公的人打。` +
+    `<br><b>反贼</b>　先给主公三层，等同伴补伤害引出追杀。` +
+    `<br><b>内奸</b>　单挑前拿到${get.poptip('bts_sk_zhangfu')}，自己也能把追击接起来。` +
+    `<br><b>克制</b>　身上已有三层时优先防住下一击，别让追杀接上。`;
 export const character = {
     bts_ch_tuopa: {
         sex: 'female',
@@ -12,6 +18,13 @@ export const character = {
 };
 export const skill = {
     bts_sk_niukui: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '获得额外技能', tags: ['授予自身', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -46,6 +59,14 @@ export const skill = {
         },
     },
     bts_sk_zhangfu: {
+        bts_acquire: '扭亏后',
+        bts_profile: [
+            {
+                timing: '有负债者受伤后', condition: '已获得此技能，锁定', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '增加负债，虚拟杀积累到阈值后失去技能', tags: ['需要负债'],
+            },
+        ],
         charlotte: true,
         forced: true,
         // 负债②（源 st_zhangfu Damaged 分支）：任意负债角色受伤后 +1（按源改；取代原「仅持有者自身」口径）。
@@ -72,6 +93,13 @@ export const skill = {
         },
     },
     bts_sk_jinrong: {
+        bts_profile: [
+            {
+                timing: '角色负债达四层', condition: '锁定', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '移除三层并视为对其用杀', tags: ['视为杀', '需要负债'],
+            },
+        ],
         // 源 st_jinrong（animal.lua L4462-4479）：MarkChanged 时负债≥4 即移除3层并视为用杀，
         // 不限于受伤（原实现误挂 damageEnd，导致透支/涨幅叠层后不即时触发）。
         trigger: { global: ['addMark', 'removeMark'] },
@@ -98,11 +126,18 @@ export const skill = {
         },
     },
     bts_sk_touzhi: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '弃杀', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给另一人三层负债', tags: ['弃杀', '施加负债'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
             return player
                 .getCards('h')
-                .some((card) => get.name(card) === 'sha');
+                .some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             event.result = await player
@@ -110,8 +145,7 @@ export const skill = {
                     prompt: '透支：弃置一张【杀】令一名其他角色附加3层负债',
                     position: 'h',
                     filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     filterTarget: (card, source, target) => source !== target,
                     // cost 型触发技：引擎不询顶层 check，发动与否由 ai1/ai2 定（最高分 ≤0 → 取消）。
                     // AI 口径（源 AI StarRail-ai st_touzhi）：ai1 弃价值最低的【杀】；ai2 只给敌方，
@@ -149,7 +183,7 @@ export const translate = {
     bts_sk_niukui_ab: '扭亏',
     bts_sk_niukui_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，获得“${get.poptip('bts_sk_zhangfu')}”。`,
     bts_sk_zhangfu: '涨幅',
-    bts_sk_zhangfu_info: `锁定技，任意角色拥有${get.poptip('bts_glossary_abnormal_fuzhai_faq')}时受伤后，其附加1层${get.poptip('bts_glossary_abnormal_fuzhai_faq')}；使用虚拟【杀】后获得${get.poptip('bts_sk_zhangfu')}，达到阈值时失去此技能。`,
+    bts_sk_zhangfu_info: `锁定技，任意角色拥有${get.poptip('bts_glossary_abnormal_fuzhai_faq')}时受伤后，其附加1层${get.poptip('bts_glossary_abnormal_fuzhai_faq')}；当你使用虚拟【杀】后，你获得1枚涨幅标记，若涨幅标记超过1枚（若你为${get.poptip('bts_glossary_xingqi_faq')}则为2枚），清空涨幅标记并失去此技能。`,
     bts_sk_jinrong: '金融',
     bts_sk_jinrong_info: `锁定技，当角色拥有至少4层${get.poptip('bts_glossary_abnormal_fuzhai_faq')}后，你移除其3层${get.poptip('bts_glossary_abnormal_fuzhai_faq')}并视为对其使用【杀】。`,
     bts_sk_touzhi: '透支',
@@ -169,9 +203,10 @@ export const translate = {
     bts_mk_zhangfu_info: `来源：${get.poptip('bts_sk_niukui')}赋予；任意负债角色受伤后+1层${get.poptip('bts_glossary_abnormal_fuzhai_faq')}；你使用虚拟【杀】后+1枚，超过1枚（星启为2枚）时清空并失去${get.poptip('bts_sk_zhangfu')}`,
 };
 export const simpleTranslate = {
-    bts_sk_niukui_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}获得${get.poptip('bts_sk_zhangfu')}`,
+    bts_sk_niukui_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，未拥有${get.poptip('bts_sk_zhangfu')}时可-5${get.poptip('bts_glossary_nuqi_faq')}获得${get.poptip('bts_sk_zhangfu')}`,
     bts_sk_jinrong_info: `锁；角色${get.poptip('bts_glossary_abnormal_fuzhai_faq')}≥4时移除其3层并视为对其用杀`,
-    bts_sk_touzhi_info: `准备阶段可-1杀令1名其他角色+3${get.poptip('bts_glossary_abnormal_fuzhai_faq')}`,
+    bts_sk_touzhi_info: `准备阶段开始时，可-1杀，令1名其他角色+3层${get.poptip('bts_glossary_abnormal_fuzhai_faq')}`,
+    bts_sk_zhangfu_info: `锁；有${get.poptip('bts_glossary_abnormal_fuzhai_faq')}的角色受伤后，其+1层${get.poptip('bts_glossary_abnormal_fuzhai_faq')}；你使用虚拟杀后+1枚涨幅标记，标记超过1枚（${get.poptip('bts_glossary_xingqi_faq')}为2枚）时清空标记并失去此技能`,
 };
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音
 

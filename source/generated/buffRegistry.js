@@ -119,6 +119,7 @@ export const MARKS_REGISTRY = {
         'bts_mk_yuanli',
         'bts_mk_zhangfu',
         'bts_mk_zhugu',
+        'bts_mk_zhulu',
         'bts_n_dark',
         'bts_n_earth',
         'bts_n_elec',
@@ -128,11 +129,9 @@ export const MARKS_REGISTRY = {
         'bts_n_wind',
         'bts_sk_mengchong',
         'bts_sk_piji',
-        'bts_sk_zhankan',
-        'bts_sk_zhulu'
+        'bts_sk_zhankan'
     ],
     'record': [
-        'bts_mk_canku-start',
         'bts_mk_canmeng_active',
         'bts_mk_canmeng_damage',
         'bts_mk_canmeng_dis_used',
@@ -147,7 +146,6 @@ export const MARKS_REGISTRY = {
         'bts_mk_guangshu-play',
         'bts_mk_hesheng_used',
         'bts_mk_huoying-time',
-        'bts_mk_jungong_owner',
         'bts_mk_liubu-clear',
         'bts_mk_misha_frozen-turn',
         'bts_mk_paozhu_funny_used',
@@ -325,6 +323,7 @@ export const BUFF_GLOSSARY = {
     'bts_mk_yizhi': 'bts_glossary_yizhi_faq',
     'bts_mk_yuanli': 'bts_glossary_yuanli_faq',
     'bts_mk_zhugu': 'bts_glossary_zhugu_faq',
+    'bts_mk_zhulu': 'bts_glossary_bailu_zhulu_faq',
     'bts_n_dark': 'bts_glossary_nature_dark_faq',
     'bts_n_earth': 'bts_glossary_nature_earth_faq',
     'bts_n_elec': 'bts_glossary_nature_elec_faq',
@@ -335,6 +334,5 @@ export const BUFF_GLOSSARY = {
     'bts_shield': 'bts_glossary_hudun_faq',
     'bts_sk_mengchong': 'bts_glossary_st_mengchong_faq',
     'bts_sk_piji': 'bts_glossary_st_piji_faq',
-    'bts_sk_zhankan': 'bts_glossary_st_zhankan_faq',
-    'bts_sk_zhulu': 'bts_glossary_bailu_zhulu_faq'
+    'bts_sk_zhankan': 'bts_glossary_st_zhankan_faq'
 };

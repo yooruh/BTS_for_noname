@@ -275,6 +275,9 @@ function staticStage() {
         records.push(runNode(checkScript, args, ROOT, `check ${args[0]}（${label}）`));
     }
 
+    records.push(runNode(join(ROOT, 'scripts', 'team-fit.mjs'), ['check'], ROOT, 'team-fit check（技能配合）'));
+    records.push(runNode(join(ROOT, 'scripts', 'skill-audit.mjs'), [], ROOT, 'skill-audit（技能说明与分支）'));
+
     const generateScript = join(ROOT, 'scripts', 'generate.mjs');
     records.push(runNode(generateScript, ['--check'], ROOT, 'generate --check（派生表）'));
 

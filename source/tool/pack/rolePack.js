@@ -70,7 +70,7 @@ export function createRolePack(fileNames, modules, packName) {
                     ];
                 }),
             );
-            // 替代形态（transformCharacter）不进入 ROLE_FILES，资源名取角色 ID 本身（如 bts_ch_xing、bts_ch_shiwaluo）。
+            // 替代形态（transformCharacter）不进入 ROLE_FILES，资源名取角色 ID 本身（如 bts_ch_xing）。
             for (const fileName of fileNames) {
                 for (const id of Object.keys(
                     roles[fileName].transformCharacter || {},

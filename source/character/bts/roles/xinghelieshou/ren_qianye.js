@@ -5,7 +5,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xinghelieshou';
 export const title = '火·虚无·千冶成刃'; // 属性·命途
 export const intro =
-    `${B('千冶·刃')}用${get.poptip('bts_sk_xinrou')}换出${get.poptip('bts_glossary_abnormal_shahuo_faq')}形态，濒死后再把${get.poptip('bts_sk_xinrou')}拿回来。`;
+    `${B('千冶·刃')}　五点${get.poptip('bts_glossary_nuqi_faq')}加一点体力才能用${get.poptip('bts_sk_xinrou')}换形态。此后伤害兼有${get.poptip('bts_glossary_bless_critical_faq')}和${get.poptip('bts_glossary_bless_fatal_faq')}，体力还有两点就能用${get.poptip('bts_sk_renzang')}打【决斗】。全场${get.poptip('bts_glossary_abnormal_shahuo_faq')}凑够九层还可改出【杀】。` +
+    `<br><b>主公</b>　注意${get.poptip('bts_sk_xinrou')}也会给忠臣${get.poptip('bts_glossary_abnormal_shahuo_faq')}。` +
+    `<br><b>忠臣</b>　变身后用${get.poptip('bts_sk_qianye')}打多个反贼。` +
+    `<br><b>反贼</b>　先看全场${get.poptip('bts_glossary_abnormal_shahuo_faq')}够不够直接打主公。` +
+    `<br><b>内奸</b>　残局人少，留体力走【决斗】这条路。` +
+    `<br><b>克制</b>　趁他攒怒时抢攻，变身后留【杀】接【决斗】。`;
 
 export const character = {
     bts_ch_ren_qianye: {
@@ -20,6 +25,13 @@ export const skill = {
     // ── 终结技·薪肉（源 st_xinrou = SkillCard + ZeroCardViewAsSkill，L9573-9594）──
     // 出牌阶段，失5怒气和1点体力，移除薪肉并取得千冶/忿怒/尽偿/刃葬，所有其他角色各附加2层煞火。
     bts_sk_xinrou: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒和一点体力', cost: '五怒并失去体力',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '换为千叶形态技能，其他人各获两层煞火', tags: ['主动失血', '变身', '施加煞火', '终结技', '怒气终结技'],
+            },
+        ],
         bts_nature_player: { angry: 5 },
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
@@ -32,6 +44,8 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_xinrou');
             lib.bts.api.loseAngry(player, 5); // 源 L9577：LoseAngry(player, 5)
             await player.loseHp(); // 源 L9578：room:loseHp(player)
+            // 支付最后一点体力可能引发濒死，等求救链结束后再判断是否还能变身。
+            if (!player.isIn()) return;
             // 源 L9579 handleAcquireDetachSkills：移除薪肉、取得千冶形态四技（一次换载，走 changeSkills 事件）。
             await player.changeSkills(
                 ['bts_sk_qianye', 'bts_sk_fennu', 'bts_sk_jinchang', 'bts_sk_renzang'],
@@ -59,6 +73,14 @@ export const skill = {
     // ── 终结技·千冶（源 st_qianye = SkillCard + ZeroCardViewAsSkill，L9596-9617）──
     // 出牌阶段，失5怒气，对任意名其他角色各造成1点通常伤害。
     bts_sk_qianye: {
+        bts_acquire: '薪肉变身后',
+        bts_profile: [
+            {
+                timing: '千叶出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '对多名其他角色造成伤害', tags: ['直接伤害', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         charlotte: true,
@@ -78,6 +100,7 @@ export const skill = {
             lib.bts.api.loseAngry(player, 5); // 源 L9602：LoseAngry(player, 5)
             for (const target of event.targets) {
                 // 源 L9604：reason 含 "_normal"（通常伤害，_common 等价标记使 reason 不触发特殊伤害）
+                if (!target.isIn()) continue;
                 const damage = target.damage(player, 1, 'nocard');
                 damage.reason = 'bts_sk_qianye_bts_reason_common';
                 await damage;
@@ -103,6 +126,14 @@ export const skill = {
     // ── 锁定技·忿怒（源 st_fennu = TriggerSkill Compulsory EnterDying/ConfirmDamage，L9620-9643）──
     // 你造成的伤害视为暴击+致命伤害；进入濒死时回复至3点，移除本形态技能并重获薪肉。
     bts_sk_fennu: {
+        bts_acquire: '薪肉变身后',
+        bts_profile: [
+            {
+                timing: '千叶形态', condition: '造成伤害或濒死时锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '伤害强化，濒死回复并还原形态', tags: ['濒死自救'],
+            },
+        ],
         bts_nature_player: true,
         charlotte: true,
         trigger: { source: 'damageBegin1', player: 'dying' },
@@ -120,12 +151,13 @@ export const skill = {
             }
             // 源 L9630：恢复至3点体力
             await player.recover(player, 3 - player.hp);
-            // 源 L9631-9634：移除全部可见技能并重获薪肉（还原为原始形态），一次换载走 changeSkills 事件
-            const formRemove = ['bts_sk_qianye', 'bts_sk_fennu', 'bts_sk_jinchang', 'bts_sk_renzang'].filter(
-                (skill) => player.hasSkill(skill),
+            // changeSkills 按实际持有的技能过滤移除列表，封锁中的形态技也必须卸下。
+            if (!player.isAlive()) return;
+            const owned = player.getSkills(true, false, false);
+            await player.changeSkills(
+                owned.includes('bts_sk_xinrou') ? [] : ['bts_sk_xinrou'],
+                ['bts_sk_qianye', 'bts_sk_fennu', 'bts_sk_jinchang', 'bts_sk_renzang'],
             );
-            const formAdd = player.hasSkill('bts_sk_xinrou') ? [] : ['bts_sk_xinrou'];
-            if (formAdd.length || formRemove.length) await player.changeSkills(formAdd, formRemove);
         },
     },
 
@@ -133,12 +165,20 @@ export const skill = {
     // 当你对其他角色造成伤害后，令其附加1层煞火。同盟：未对你造成过伤害的角色
     //（源 L9665-9677：非持技来源、从未伤害过你，经双方同意可代发，来源仍记为伤害来源）。
     bts_sk_jinchang: {
+        bts_acquire: '薪肉变身后',
+        bts_profile: [
+            {
+                timing: '千叶造成伤害后', condition: '锁定，合资格同盟造成伤害时须双方同意', cost: '无',
+                target: '事件关联角色', choice: '自动含可选分支', duration: '按效果结算',
+                effect: '给伤害目标施加煞火', tags: ['施加煞火', '观察伤害'],
+            },
+        ],
         charlotte: true,
         trigger: { source: 'damageEnd' },
         forced: true,
         filter(event, player) {
             // 源 L9666-9667：伤害目标 ≠ 自己（且存活）
-            return event.player !== player && event.num > 0;
+            return event.player !== player && event.player.isIn() && event.num > 0;
         },
         async content(event, trigger, player) {
             // 源 L9681：AddAbnormal(damage.to, "@abnormal_shahuo", 1, player)（trigger=伤害事件）
@@ -153,10 +193,10 @@ export const skill = {
                 trigger: { global: 'damageEnd' },
                 filter(event, player) {
                     const source = event.source;
-                    if (!source || source === player) return false;
+                    if (!source?.isIn() || source === player) return false;
                     if (event.player === player) return false; // 伤害目标≠自己
                     if (event.player === source) return false; // 无自伤
-                    if (!event.player.isAlive() || event.num <= 0) return false;
+                    if (!event.player.isIn() || event.num <= 0) return false;
                     if (source.hasSkill('bts_sk_jinchang')) return false; // 持技者走主分支
                     // 源 L9672：来源从未伤害过持技者（累计 DamageLink）
                     return !source.countMark(
@@ -165,7 +205,7 @@ export const skill = {
                 },
                 async cost(event, trigger, player) {
                     const source = trigger.source;
-                    if (!source || source.isDead()) return false;
+                    if (!source?.isIn() || !trigger.player.isIn()) return;
                     const mine = await player
                         .chooseBool(
                             `尽偿（同盟）：是否与${get.translation(source)}共同发动，令其伤害目标附加1层煞火？`,
@@ -173,7 +213,7 @@ export const skill = {
                         // AI 口径：伤害来源为友方才代发（源 AI st_jinchang=asFriend(来源)，StarRail-ai.lua L3441）
                         .set('ai', () => get.attitude(player, source) > 0)
                         .forResult();
-                    if (!mine.bool) return false;
+                    if (!mine.bool || !source.isIn() || !trigger.player.isIn()) return;
                     const theirs = await source
                         .chooseBool(
                             `尽偿（同盟）：${get.translation(player)}想与你共同发动，是否同意？`,
@@ -185,6 +225,7 @@ export const skill = {
                     event.result = { bool: true };
                 },
                 async content(event, trigger, player) {
+                    if (!trigger.source.isIn() || !trigger.player.isIn()) return;
                     // 源 L9681：AddAbnormal(damage.to, "@abnormal_shahuo", 1, player)（player=伤害来源）
                     lib.bts.api.addAbnormal(
                         trigger.player,
@@ -200,6 +241,19 @@ export const skill = {
     // ── 主动技·刃葬（源 st_renzang = SkillCard + ZeroCardViewAsSkill，V2.5 L11020-11117）──
     // 出牌阶段，煞火总数≥9时可吸收全场煞火视为使用【杀】；体力>1时可附加地狱并视为使用【决斗】。
     bts_sk_renzang: {
+        bts_acquire: '薪肉变身后',
+        bts_profile: [
+            {
+                timing: '千叶出牌阶段', condition: '煞火总数达九', cost: '吸收煞火',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '吸收煞火并视为杀', tags: ['视为杀'],
+            },
+            {
+                timing: '千叶出牌阶段', condition: '体力大于一', cost: '附加地狱',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '附加地狱并视为决斗', tags: ['视为伤害锦囊'],
+            },
+        ],
         charlotte: true,
         enable: 'phaseUse',
         usable: 1,
@@ -341,7 +395,7 @@ export const translate = {
     bts_sk_jinchang_info: `锁定技，当你对其他角色造成伤害后，令其附加1层${get.poptip('bts_glossary_abnormal_shahuo_faq')}。${get.poptip('bts_glossary_tongmeng_faq')}：未对你造成过伤害的其他角色造成伤害后，`
         + `可经你与其的同意，令其伤害目标附加1层${get.poptip('bts_glossary_abnormal_shahuo_faq')}。`,
     bts_sk_renzang: '刃葬',
-    bts_sk_renzang_info: `出牌阶段，你可以在${get.poptip('bts_glossary_abnormal_shahuo_faq')}总数达到9时吸收${get.poptip('bts_glossary_abnormal_shahuo_faq')}视为使用【杀】，`
+    bts_sk_renzang_info: `出牌阶段限一次，你可以在${get.poptip('bts_glossary_abnormal_shahuo_faq')}总数达到9时吸收${get.poptip('bts_glossary_abnormal_shahuo_faq')}视为使用【杀】，`
         + `或体力大于1时附加${get.poptip('bts_glossary_abnormal_diyu_faq')}并视为使用【决斗】。`,
     bts_abnormal_shahuo: '煞火',
     // ── 语音台词来源优先级见《语音音频规范》§一 ──
@@ -360,13 +414,11 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xinrou_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}与1体力并变身，并令所有其他角色各+2${get.poptip('bts_glossary_abnormal_shahuo_faq')}`,
-    bts_sk_qianye_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色各造成1点${get.poptip('bts_glossary_dmg_normal_faq')}`,
-    bts_sk_fennu_info: `锁；伤害${get.poptip('bts_glossary_bless_critical_faq')}${get.poptip('bts_glossary_bless_fatal_faq')}，濒死回复并还原`,
-    bts_sk_jinchang_info: `锁；你造成伤害后，目标+1层${get.poptip('bts_glossary_abnormal_shahuo_faq')}；${get.poptip('bts_glossary_tongmeng_faq')}：未伤过你的其他角色造成伤害后，`
-        + `经双方同意，令其目标+1层${get.poptip('bts_glossary_abnormal_shahuo_faq')}`,
-    bts_sk_renzang_info: `${get.poptip('bts_glossary_abnormal_shahuo_faq')}总数达到9时，可吸收${get.poptip('bts_glossary_abnormal_shahuo_faq')}并视为用杀；`
-        + `或体力大于1时附加${get.poptip('bts_glossary_abnormal_diyu_faq')}并视为用决斗`,
+    bts_sk_xinrou_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可自身-5${get.poptip('bts_glossary_nuqi_faq')}并-1体力，失去此技能并获得${get.poptip('bts_sk_qianye')}、${get.poptip('bts_sk_fennu')}、${get.poptip('bts_sk_jinchang')}、${get.poptip('bts_sk_renzang')}，所有其他角色各+2层${get.poptip('bts_glossary_abnormal_shahuo_faq')}`,
+    bts_sk_qianye_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}并选择至少1名其他角色，对这些角色各造成1点${get.poptip('bts_glossary_dmg_normal_faq')}`,
+    bts_sk_fennu_info: `锁；你造成的伤害视为${get.poptip('bts_glossary_bless_critical_faq')}${get.poptip('bts_glossary_bless_fatal_faq')}伤害；进入濒死时回复至3点体力，失去本形态四技并重获${get.poptip('bts_sk_xinrou')}`,
+    bts_sk_jinchang_info: `锁；你对其他角色造成伤害后，其+1层${get.poptip('bts_glossary_abnormal_shahuo_faq')}；${get.poptip('bts_glossary_tongmeng_faq')}：未对你造成过伤害的其他角色对其他角色造成伤害后，可经双方同意，令其伤害目标+1层${get.poptip('bts_glossary_abnormal_shahuo_faq')}`,
+    bts_sk_renzang_info: `出牌阶段限一次，可在全场${get.poptip('bts_glossary_abnormal_shahuo_faq')}总数达到9层时，吸收全场${get.poptip('bts_glossary_abnormal_shahuo_faq')}（扣除9层后余量仍归你）并视为对所选合法目标使用杀；或在你体力大于1时，自身+1层${get.poptip('bts_glossary_abnormal_diyu_faq')}并视为对所选合法目标使用决斗`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音
@@ -401,6 +453,6 @@ export const glossary = [
     {
         id: 'bts_glossary_abnormal_shahuo_faq',
         name: '|煞火|',
-        info: `异常状态：由技能效果赋予；持有者造成的无属性伤害视为炎属性。`,
+        info: `持有者受到的无属性伤害视为炎属性。`,
     },
 ];

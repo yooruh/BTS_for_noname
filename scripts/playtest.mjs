@@ -6,7 +6,7 @@
  * 用法（AI/自动化一律「子命令 + 参数」直用；`npm run playtest` = 人类交互菜单；直接 node 无参 = 打本速览）：
  *   auto [ms] [--char <id|none>] [--test] [--turbo] [--no-open] [--no-auto] [--keep]  无人值守刷局（后台 + 开页）
  *   open [url] [--test] [--turbo] [--char <id|none>] [--no-auto] [--keep]            打开调试页（未跑则先拉起）
- *   scenario <名称> [--no-open] [--no-turbo] [--timeout <ms>] [--keep]       运行场景剧本（构造→触发→断言）
+ *   scenario <名称> [--no-open|--headless] [--revision <hash>] [--no-turbo] [--timeout <ms>] [--keep]  运行场景剧本（构造→触发→断言）
  *   status [--json] | stop | events [--tail N] [--type t] [--json]         状态 / 停止 / 看事件
  *   set <k=v | ls.k=v | @id=v> ...                                         写配置（@id = 调试键，见 keys）
  *   keys [id] [--json] | char [<id>|none]                                  调试键登记表 / 每局直刷角色
@@ -17,6 +17,7 @@
  * 机制细节：文档/调试与自动化测试手册.md（§2 启停 · §3.7 设置注入 · §3.8 调试键规范）；入口导航：文档/AgentSkill.md。
  */
 
+import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -207,31 +208,7 @@ const getJson = (url, timeout = 2000) =>
         req.on('error', () => done(null));
     });
 
-const isRunning = async () => (await get(URL_BASE)) !== null;
-
-/** 统计 playtest.jsonl 尾部（256KB 窗口）中 boot 事件数（验证「浏览器是否真的打开了页面」）。
- *  只读尾部——此前全量读取，日志数 MB 时 openBrowser 轮询会反复全量扫描。 */
-function countBoots() {
-    try {
-        const st = statSync(playtestLog);
-        const start = Math.max(0, st.size - 256 * 1024);
-        const fd = openSync(playtestLog, 'r');
-        let txt;
-        try {
-            const buf = Buffer.alloc(st.size - start);
-            readSync(fd, buf, 0, buf.length, start);
-            txt = buf.toString('utf8');
-        } finally {
-            closeSync(fd);
-        }
-        let n = 0;
-        let i = -1;
-        while ((i = txt.indexOf('"type":"boot"', i + 1)) !== -1) n++;
-        return n;
-    } catch {
-        return 0;
-    }
-}
+const isRunning = async () => (await get(URL_BASE + '__playtest/stats')) === 200;
 
 /** 解析 VS Code 实际使用的扩展目录（多来源候选 + pylance 存在性探测器） */
 function getExtensionsDir() {
@@ -378,7 +355,7 @@ async function probeOtherEngines() {
     const out = [];
     for (const e of engines) {
         if (e.port === PORT) continue;
-        if ((await get(`http://127.0.0.1:${e.port}/`, 800)) !== null) out.push(e);
+        if ((await get(`http://127.0.0.1:${e.port}/__playtest/stats`, 800)) === 200) out.push(e);
     }
     return out;
 }
@@ -426,7 +403,7 @@ function parseArgs(argv) {
                 continue;
             }
             if (
-                ['char', 'restore', 'file', 'tail', 'type', 'from', 'owner', 'life', 'timeout'].includes(name)
+                ['char', 'restore', 'file', 'tail', 'type', 'from', 'owner', 'life', 'timeout', 'revision', 'sample'].includes(name)
             ) {
                 const t = take(name, inline);
                 if (t.error) return { error: t.error };
@@ -461,10 +438,10 @@ function reportHelperTabs(dumpFile, since) {
 
 /**
  * 在 VS Code 内置浏览器打开页面（含辅助扩展安装/升级与结果核验）。
- * 核验：轮询 boot 计数（页面已加载并起 playtest 客户端）与 stats.pageLoads（新服务器）。
+ * 核验：只接受本次 URL 对应的客户端启动回报。
  * 标签治理：默认先关闭「标题匹配调试页」的旧浏览器标签（一页纪律；keep=true 保留）。
  */
-async function openBrowser(url, { waitMs = 15000, keep = false } = {}) {
+async function openBrowser(url, { waitMs = 15000, keep = false, launch = randomUUID() } = {}) {
     if (!(await isRunning())) {
         log.warn('服务器未运行——先执行「无人值守启动」。');
         return false;
@@ -481,13 +458,11 @@ async function openBrowser(url, { waitMs = 15000, keep = false } = {}) {
         console.log(`  也可先手动打开：${url}`);
         return false;
     }
-    const bootsBefore = countBoots();
-    const stats0 = await getJson(URL_BASE + '__playtest/stats');
-    const loads0 =
-        stats0 && stats0.data && typeof stats0.data.pageLoads === 'number' ? stats0.data.pageLoads : null;
+    const target = new URL(url);
+    target.searchParams.set('__bts_launch', launch);
     const dumpFile = join(dataDir, 'helper-tabs.json');
     const uri =
-        `vscode://${HELPER_ID}/open?url=${encodeURIComponent(url)}` +
+        `vscode://${HELPER_ID}/open?url=${encodeURIComponent(target.href)}` +
         `&dump=${encodeURIComponent(dumpFile)}` +
         (keep ? '' : `&closeLabelRe=${encodeURIComponent('无名杀|崩铁杀')}`);
     if (VERBOSE) log.info('调起 VS Code：' + uri);
@@ -495,22 +470,14 @@ async function openBrowser(url, { waitMs = 15000, keep = false } = {}) {
     fireVsCodeUri(uri);
     while (Date.now() - t0 < waitMs) {
         await sleep(1000);
-        if (countBoots() > bootsBefore) {
-            log.ok(`已打开调试页：${url}`);
+        const stats = await getJson(URL_BASE + '__playtest/stats');
+        if (stats?.data?.lastLaunch === launch) {
+            log.ok(`调试客户端已启动：${url}`);
             reportHelperTabs(dumpFile, t0);
             return true;
         }
-        if (loads0 !== null) {
-            const stats = await getJson(URL_BASE + '__playtest/stats');
-            const loads = stats && stats.data && stats.data.pageLoads;
-            if (typeof loads === 'number' && loads > loads0) {
-                log.ok(`已打开调试页：${url}`);
-                reportHelperTabs(dumpFile, t0);
-                return true;
-            }
-        }
     }
-    log.warn('未检测到新页面加载——辅助扩展刚装/升级（需重载一次 VS Code 窗口）· VS Code 未运行/URI 被拦 · 该页此前已开（可能只聚焦旧标签）。');
+    log.warn('未收到本次客户端启动回报，请确认调试服务器已更新——辅助扩展刚装/升级（需重载一次 VS Code 窗口）· VS Code 未运行/URI 被拦 · 该页此前已开（可能只聚焦旧标签）。');
     console.log(`  手动兜底：在内置浏览器打开 ${url}`);
     return false;
 }
@@ -929,9 +896,13 @@ async function showStatus({ json = false } = {}) {
         log.warn(`运行实例与配置版本不一致（实际跑的是 ${findEngineByRoot(d.root) || d.root}）——auto/fg/open 会自动切换，或先 stop。`);
     if (d)
         console.log(
-            `  计数：页面加载 ${typeof d.pageLoads === 'number' ? d.pageLoads : '—'}；对局 ${d.gameStart} 开始 / ${d.gameEnd} 结束 / clean ${d.cleanEnd}；错误 ${d.errors} · 挂起 ${d.pauses}`,
+            `  服务可达 · HTML 请求 ${typeof d.pageLoads === 'number' ? d.pageLoads : '—'}；客户端启动 ${d.boots ?? '—'}；对局 ${d.gameStart} 开始 / ${d.gameEnd} 结束 / clean ${d.cleanEnd}；错误 ${d.errors} · 挂起 ${d.pauses}`,
         );
     else log.warn('未取到统计（页面尚未打开或服务器版本过旧）。');
+    if (d?.scenario) {
+        const { id, runtime, ok, passed } = d.scenario;
+        console.log(`  剧本 ${id} · 对局就绪 ${runtime?.ready ? '是' : '未确认'} · 断言通过 ${passed} 项 · ${ok == null ? '未结束' : ok ? '完成' : '失败'}`);
+    }
     if (logInfo)
         console.log(
             `  事件流：${dataRel(logInfo.path)}（${(logInfo.bytes / 1024).toFixed(1)} KB，${new Date(logInfo.mtime).toLocaleString('zh-CN', { hour12: false })}）${pLogInfo ? ` · persist-log ${(pLogInfo.bytes / 1024).toFixed(1)} KB` : ''}`,
@@ -1169,6 +1140,15 @@ async function cmdClean({ dry = false, all = false } = {}) {
             log.warn(`删除失败：${t.name}（${(e && e.message) || e}）`);
         }
     }
+    // archive/ 仅在确有归档文件时保留；已清空或原本为空时移除目录，后续按需重建
+    try {
+        const archDir = join(dataDir, 'archive');
+        if (existsSync(archDir) && readdirSync(archDir).length === 0) {
+            rmSync(archDir, { recursive: true, force: true });
+        }
+    } catch {
+        /* 已不存在或正被写入 */
+    }
     if (pendingSets) {
         try {
             const pf = join(dataDir, 'pending.json');
@@ -1201,7 +1181,8 @@ const CLI_GROUPS = [
         items: [
             ['auto [ms] [--char <id|none>] [--test] [--turbo] [--no-open] [--no-auto] [--keep]', '无人值守刷局（后台 + 自动开页；ms=崩溃自动跳过毫秒，缺省 15000）', '无人值守启动（后台 + 开页）'],
             ['open [url] [--test] [--turbo] [--char <id|none>] [--no-auto] [--keep]', '打开调试页（未运行则先以无人值守拉起）', '打开调试页'],
-            ['scenario <名称> [--no-open] [--no-turbo] [--timeout <ms>] [--keep]', '运行场景剧本（构造状态→触发→断言；默认自动开页并等待结果）', '运行场景剧本（scenario）'],
+            ['room --headless [--revision <hash>]', '仅在回环地址启动三个隔离端，复验房主设置与终结技演出', '联机验收（room）'],
+            ['scenario <名称> [--no-open|--headless] [--revision <hash>] [--no-turbo] [--timeout <ms>] [--keep]', '运行剧本（--headless 默认验证工作区，--revision 指定本地提交）', '运行场景剧本（scenario）'],
             ['status [--json]', '运行状态 / 统计（含调试键现值）；--json 机器可读', '查看状态 / 统计'],
             ['stop', '停止服务器（释放各版本端口）', '停止服务器'],
             ['fg', '前台启动（关闭自动游玩、日志直出；Ctrl+C 停止）', '前台启动（调试用）'],
@@ -1584,7 +1565,7 @@ async function cmdEngine(arg, opts = { flags: new Set(), values: {} }) {
     // 各版本服务器端口独立、可同时运行；切换只影响之后启动的实例
     const running = [];
     for (const e of engines) {
-        if ((await get(`http://127.0.0.1:${e.port}/`, 800)) !== null) running.push(e);
+        if ((await get(`http://127.0.0.1:${e.port}/__playtest/stats`, 800)) === 200) running.push(e);
     }
     if (running.length) {
         const same = running.find((e) => samePath(e.root, target.root));
@@ -2236,7 +2217,7 @@ function postJson(url, body, timeout = 5000) {
 async function cmdScenario(opts) {
     const name = opts.positional[0];
     if (!name) {
-        log.error('用法：playtest scenario <名称> [--no-open] [--no-turbo] [--timeout <ms>] [--keep]');
+        log.error('用法：playtest scenario <名称> [--no-open|--headless] [--revision <hash>] [--no-turbo] [--timeout <ms>] [--keep]');
         process.exitCode = 1;
         return;
     }
@@ -2265,41 +2246,109 @@ async function cmdScenario(opts) {
         process.exitCode = 1;
         return;
     }
+    const { revision } = opts.values;
+    if (revision !== undefined && !opts.flags.has('headless'))
+        throw new Error('--revision 仅适用于 scenario --headless');
+    if (opts.flags.has('headless')) {
+        if (opts.flags.has('no-open') || opts.flags.has('keep'))
+            throw new Error('--headless 需独立开页并自动关闭，不能与 --no-open 或 --keep 合用');
+        const { withHeadlessScenario } = await import('./lib/headless-scenario.mjs');
+        return withHeadlessScenario(
+            { debugDir, engineRoot, dataDir, project: resolve(__dirname, '..'), revision, sample: name === 't15-match' ? opts.values.sample : undefined },
+            (base, page, commit) => runScenario(opts, scenario, base, page, commit),
+        );
+    }
     if (!(await isRunning())) {
         await startDetached({ autoskipMs: DEFAULT_AUTOSKIP_MS, off: false, openUrl: '', quiet: true });
     }
     ensureEngineSeed();
+    return runScenario(opts, scenario, URL_BASE);
+}
+
+function workspaceRevision() {
+    const git = (...args) => spawnSync('git', args, {
+        cwd: resolve(__dirname, '..'), encoding: 'utf8', windowsHide: true,
+    });
+    const head = git('rev-parse', '--short', 'HEAD');
+    const status = git('status', '--porcelain');
+    if (head.status !== 0 || status.status !== 0) return '未知';
+    return head.stdout.trim() + (status.stdout ? '+未提交修改' : '');
+}
+
+async function runScenario(opts, scenario, base, page, commit) {
+    const name = opts.positional[0];
     const id = `sc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const turbo = !opts.flags.has('no-turbo');
-    const posted = await postJson(URL_BASE + '__bts/scenario', { id, scenario, turbo });
+    const turbo = !opts.flags.has('no-turbo') && scenario.turbo !== false;
+    // 只有 --no-open 可以由已有测试页接单。自动开页的剧本与本次启动标识绑定。
+    const launch = opts.flags.has('no-open') ? null : randomUUID();
+    const posted = await postJson(base + '__bts/scenario', { id, scenario, turbo, launch });
     if (!posted || !posted.success) {
         log.error(`场景剧本入队失败：${(posted && posted.errorMsg) || '服务器未响应'}`);
         process.exitCode = 1;
         return;
     }
+    const timeoutMs = Number(opts.values.timeout) || Number(scenario.timeoutMs) || 180000;
+    const mode = page ? 'headless' : opts.flags.has('no-open') ? 'no-open' : 'open';
+    const total = scenario.steps.filter(step => step.type === 'assert').length;
+    const version = commit ? `提交 ${commit}` : `工作区 ${workspaceRevision()}`;
+    console.log(`  服务可达 · ${id} · ${scenario.name || name} · 入口 ${scenario.entry || '未标注'} · ${version} · ${mode} turbo=${turbo} timeout=${timeoutMs}ms keep=${opts.flags.has('keep')}`);
+    function report(runtime, passed) {
+        const sources = (runtime?.sources || []).map(s =>
+            s === 'bts-installed' ? '安装目录' : commit ? `提交隔离副本 ${commit.slice(0, 10)}` : page ? '工作区隔离副本' : '调试覆盖层',
+        );
+        console.log(`  客户端启动 ${runtime?.boot ? '是' : '未确认'} · 对局就绪 ${runtime?.ready ? '是' : '未确认'} · 断言通过 ${passed}/${total} · 引擎 ${runtime?.engine || '未知'} · 实载脚本 ${sources.join('+') || '未知'} · 实际加速 ${runtime?.turbo ?? '未知'}`);
+    }
+    if (page) {
+        // 独立服务器尚未开页。重现旧的首页探测，确保它不能充当客户端或对局证据。
+        const html = await get(base);
+        const stats = (await getJson(base + '__playtest/stats'))?.data;
+        if (html !== 200 || !stats?.pageLoads || stats.boots !== 0 || stats.gameStart !== 0 ||
+            stats.scenario?.id !== id || stats.scenario.runtime || stats.scenario.ok !== null)
+            throw new Error('HTML 对照失败，未开页时调试统计与预期不符');
+        const stale = await getJson(base + '__bts/scenario?launch=stale');
+        if (!stale?.success || stale.data !== null) throw new Error('旧页面可领取新任务');
+        console.log('  HTML 对照通过 · 客户端未启动 · 对局未就绪 · 未执行断言 · 旧页未领到任务');
+    }
     if (!opts.flags.has('no-open')) {
         // 只带测试台参数（短 URL，规避集成浏览器截断）；char 由页面场景执行器自动点将。
-        const url = buildPageUrl({ test: true, turbo });
-        await openBrowser(url, { keep: opts.flags.has('keep') });
+        const url = buildPageUrl({ urlArg: base, test: true, turbo });
+        if (page) {
+            if (VERBOSE) page.on('console', msg => {
+                if (['warning', 'error'].includes(msg.type())) console.warn(msg.text().slice(0, 250));
+            });
+            const target = new URL(url);
+            target.searchParams.set('__bts_launch', launch);
+            await page.goto(target.href, { waitUntil: 'commit' });
+        } else if (!(await openBrowser(url, { keep: opts.flags.has('keep'), launch }))) {
+            throw new Error('未收到指定页面启动回执，无法确认本次剧本执行');
+        }
     } else {
         log.info(`场景剧本已入队（--no-open）：${scenario.name || name}（id=${id}），等待页面运行…`);
     }
-    const timeoutMs = Number(opts.values.timeout) || Number(scenario.timeoutMs) || 180000;
     const startedAt = Date.now();
     while (Date.now() - startedAt < timeoutMs) {
-        const reply = await getJson(URL_BASE + '__bts/scenario/result', 2000);
+        const reply = await getJson(base + '__bts/scenario/result', 2000);
         const result = reply && reply.success ? reply.data : null;
         if (result && result.id === id) {
+            if (page && name === 't15-match' && result.runtime?.ready) {
+                const sample = await page.evaluate(() => globalThis.__btsMatchResult);
+                if (sample) console.log('BTS_MATCH ' + JSON.stringify({...sample, version, engine:result.runtime.engine}));
+            }
+            report(result.runtime, result.asserts?.filter(a => a.ok).length || 0);
             const label = scenario.name || name;
-            if (result.ok) {
-                log.ok(`场景通过：${label}（${result.elapsedMs || 0}ms，${(result.steps || []).length} 步）`);
+            if (page && result.runtime?.ready && (result.runtime.sources?.join() !== 'bts-overlay' || result.runtime.turbo !== turbo)) {
+                throw new Error('隔离剧本实载脚本来源或加速状态与启动参数不符');
+            }
+            if (result.ok && result.runtime?.id === id && (!launch || result.runtime.launch === launch) && result.runtime.boot && result.runtime.ready &&
+                result.asserts?.length === total && result.asserts.every(a => a.ok)) {
+                log.ok(`${total ? '场景通过' : '步骤完成（无断言）'}：${label}（${result.elapsedMs || 0}ms，${(result.steps || []).length} 步）`);
                 for (const a of result.asserts || []) {
                     console.log(`  ✓ ${a.name}${a.value === undefined ? '' : ' = ' + JSON.stringify(a.value)}`);
                 }
             } else {
                 log.error(
                     `场景失败：${label}（${result.elapsedMs || 0}ms）` +
-                        (result.error ? ` — ${String(result.error).split('\n')[0]}` : ''),
+                        (result.error ? ` — ${String(result.error).split('\n')[0]}` : ' — 缺少本次启动、就绪或断言证据，请核对服务器与客户端版本'),
                 );
                 for (const s of result.steps || []) {
                     if (s.ok) console.log(`  ✓ ${s.name}`);
@@ -2311,8 +2360,19 @@ async function cmdScenario(opts) {
         }
         await sleep(500);
     }
+    const current = (await getJson(base + '__playtest/stats'))?.data?.scenario;
+    if (current?.id === id) report(current.runtime, current.passed);
     log.error(`场景超时（${timeoutMs}ms）：${name}（id=${id}；可 check 页面 __BTS_SCENARIO.lastResult）`);
     process.exitCode = 1;
+    if (page) console.error(await page.evaluate(() => ({
+        event: window._status?.event?.name,
+        round: window.game?.roundNumber,
+        choosing: window._status?.imchoosing,
+        characters: window.game?.players?.map(p => p.name),
+        api: !!window.lib?.bts?.api,
+        dialog: window.ui?.dialog?.textContent?.slice(0, 120),
+        error: window.__BTS_SCENARIO?.lastError,
+    })));
 }
 
 async function main() {
@@ -2347,6 +2407,12 @@ async function main() {
             printUsage();
             return;
         }
+        if (cmd === 'auto' && opts.values.sample !== undefined) {
+            if (!opts.flags.has('headless') || !/^(style|score|random|fixed|previous|burn|relay|solo)-[1-9]\d{0,7}$/.test(opts.values.sample))
+                throw Error('配对跑局需要 --headless --sample <style|score|random|fixed|previous|burn|relay|solo>-<正整数>');
+            opts.positional = ['t15-match'];
+            return await cmdScenario(opts);
+        }
         if (cmd === 'auto') {
             const ms = opts.values.ms === undefined ? DEFAULT_AUTOSKIP_MS : Number(opts.values.ms);
             // --char none 等清除值：服务器在跑 → 走 direct 一次性通道（可靠）；未跑 → 保留 URL 语义。
@@ -2368,6 +2434,12 @@ async function main() {
         } else         if (cmd === 'open') {
             const opened = await cmdOpen(opts);
             if (!opened) process.exitCode = 1;
+        } else if (cmd === 'room') {
+            if (!opts.flags.has('headless') || opts.flags.size !== 1 || opts.positional.length ||
+                opts.sets.length || opts.queries.length || Object.keys(opts.values).some(key => key !== 'revision'))
+                throw Error('联机验收请用 room --headless [--revision <hash>]');
+            const { runRoom } = await import('./lib/room-scenario.mjs');
+            await runRoom({ debugDir, engineRoot, dataDir, project: resolve(__dirname, '..'), revision: opts.values.revision });
         } else if (cmd === 'scenario') {
             await cmdScenario(opts);
         } else if (cmd === 'set') {

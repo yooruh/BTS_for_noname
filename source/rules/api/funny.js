@@ -1,8 +1,37 @@
 // 崩铁杀规则 API：funny 机制模块（由 rules/utils.js 拆分；通过 Object.assign 合并进 lib.bts.api，方法内 this 指向合并对象）。
-import { lib, game, ui, get, _status } from '../../../../../noname.js';
-import { MARKS, syncMarkSources, isLordGodEnabled, shouldLogMark } from '../markRegistry.js';
-import { NATURES } from '../natures.js';
-import { markName, allMarks, addMarkWithLifecycle, removeMarkWithLifecycle, readSkillSnapshot, getSuppressMarkKeys } from './_shared.js';
+import { lib, game, _status } from '../../../../../noname.js';
+import { addMarkWithLifecycle, readSkillSnapshot } from './_shared.js';
+
+// 行动调度器需要等待监听结束。独立追补沿用 afterFunnyAct 的同步、无返回值接口。
+function emitFunnyActAfter(api, player) {
+    addMarkWithLifecycle(player, 'bts_mk_funnypoint', 1);
+    return api.emit('bts_funny_act_after', { player });
+}
+
+async function runFunnyTurn(api, player, funny, num, initiator) {
+    const storage = player.storage;
+    const hadFlag = Object.hasOwn(storage, 'bts_funny_time');
+    const previous = storage.bts_funny_time;
+    storage.bts_funny_time = true;
+    try {
+        await api.funnyAct(player, funny, null, initiator);
+        if (num === 'max_changyao' && player.isIn() && api.funnyNumber(player, 0.0116)) {
+            // 首次行动已结束。只为有欢愉技能的角色标出追加段，离场时按实际返回次数收尾。
+            const announce = api.funnyPlayer(player);
+            let extra = 0;
+            if (announce) game.log(player, '开始追加欢愉行动');
+            try {
+                for (; extra < 9 && player.isIn(); extra++)
+                    await api.funnyAct(player, funny, null, initiator);
+            } finally {
+                if (announce) game.log(player, `的欢愉连发结束，追加结算了${extra}次`);
+            }
+        }
+    } finally {
+        if (hadFlag) storage.bts_funny_time = previous;
+        else delete storage.bts_funny_time;
+    }
+}
 
 export const funnyApi = {
 
@@ -63,43 +92,36 @@ export const funnyApi = {
     /** 欢愉行动后置（源 AfterFunnyAct L11137-11192）：+1 笑点并广播 bts_funny_act_after；
      * 花手弃牌等效果由各技能监听该事件结算。 */
     afterFunnyAct(player) {
-        addMarkWithLifecycle(player, 'bts_mk_funnypoint', 1);
-        this.emit('bts_funny_act_after', { player });
+        emitFunnyActAfter(this, player);
     },
 
 
-    /** 欢愉时刻（源 FunnyTime L11193-11205）：全场各执行一次欢愉行动。
+    /** 欢愉时刻（源 FunnyTime）：全场各执行一次欢愉行动。
      * @param {number|null} funny 传 -1/空=按笑点换算；其余按 funny/10
-     * @param {*} num 'max_changyao' 时附带 0.0116 概率连发 9 次
+     * @param {*} num 'max_changyao' 时调用 funnyNumber(player, 0.0116)，命中后追加 9 次
      * @param {string} [initiator] 发起技能 id（透传给 funnyAct 做日志去重） */
     async funnyTime(room, funny, num, initiator) {
-        // 重入守卫（洗牌触发引入）：funnyTime 内的摸牌若又触发洗牌，会再次进入本函数形成
-        // 递归——此处改记 pending，由外层循环补跑（上限 3 防死循环；行为等价于源版逐次触发）。
+        // 洗牌可由行动中的摸牌触发。嵌套请求须立即返回，不能等待仍在等本次摸牌的外层。
+        // D-036 按到达顺序追加，保留已执行项计入三轮上限（含首轮）。
+        const request = { funny: funny == null || funny === -1 ? -1 : funny / 10, num, initiator };
         if (_status.bts_funny_time_busy) {
-            _status.bts_funny_time_pending = true;
+            const queue = _status.bts_funny_time_pending;
+            if (queue.length < 3) queue.push(request);
+            else console.warn('[崩铁杀] 欢愉时刻嵌套补发超限，丢弃请求', initiator);
             return;
         }
-        if (funny == null) funny = -1;
-        else funny = funny / 10;
+        const queue = [request];
         _status.bts_funny_time_busy = true;
+        _status.bts_funny_time_pending = queue;
         try {
-            let guard = 0;
-            do {
-                _status.bts_funny_time_pending = false;
+            for (const current of queue) {
                 for (const p of this.seatOrder(game.filterPlayer((p) => p.isAlive()))) {
-                    p.storage.bts_funny_time = true;
-                    await this.funnyAct(p, funny, null, initiator);
-                    if (num === 'max_changyao' && this.funnyNumber(p, 0.0116))
-                        for (let i = 0; i < 9; i++)
-                            await this.funnyAct(p, funny, null, initiator);
-                    delete p.storage.bts_funny_time;
+                    // 前一位的行动可能导致后续参与者死亡或离场。
+                    if (p.isIn()) await runFunnyTurn(this, p, current.funny, current.num, current.initiator);
                 }
-            } while (_status.bts_funny_time_pending && ++guard < 3);
-            if (_status.bts_funny_time_pending) {
-                _status.bts_funny_time_pending = false;
-                console.warn('[崩铁杀] 欢愉时刻嵌套补发超限，丢弃一次触发');
             }
         } finally {
+            _status.bts_funny_time_pending = false;
             _status.bts_funny_time_busy = false;
         }
     },
@@ -178,7 +200,7 @@ export const funnyApi = {
             await this.addBless(player, 'funny', ctx.funny);
         for (const handler of handlers)
             if (handler.late && !(await run(handler))) return false;
-        if (ctx.after && this.funnyPlayer(player)) this.afterFunnyAct(player);
+        if (ctx.after && this.funnyPlayer(player)) await emitFunnyActAfter(this, player);
         return ctx.done;
     },
 

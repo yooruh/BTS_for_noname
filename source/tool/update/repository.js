@@ -216,7 +216,7 @@ class GitAdapter {
      * 因此不论当前更新源都指向 GitHub；Gitee 源下由 UI 说明下载来源。
      */
     getPackageURLs(pkgMeta = {}) {
-        const filename = pkgMeta.filename;
+        const filename = pkgMeta.assetName || pkgMeta.filename;
         const tag = pkgMeta.tag;
         if (!filename || !tag) return [];
         return [`https://github.com/${this.owner}/${this.repo}/releases/download/${tag}/${encodeURIComponent(filename)}`];

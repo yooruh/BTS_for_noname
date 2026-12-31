@@ -160,6 +160,7 @@ export function patchVersionJsonArtifact(version, kind, info) {
         md5: info.md5,
         tag: info.tag,
     };
+    if (info.assetName) data.assetName = info.assetName;
     if (kind === 'code') data.branch = info.branch;
     entry[field] = data;
     writeText(PATHS.versionJson, `${JSON.stringify(content, null, 2)}\n`);

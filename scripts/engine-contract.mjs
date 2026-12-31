@@ -10,6 +10,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { auditTriggers } from './lib/trigger-audit.mjs';
 import { PATHS } from './lib/shared.mjs';
 import { pack as PACK_CFG } from './lib/dev-config.mjs';
 
@@ -75,6 +76,7 @@ if (!existsSync(join(engineRoot, 'library', 'element', 'content.js'))) {
     process.exit(0);
 }
 
+auditTriggers(join(PATHS.root, 'source'), engineRoot);
 let fail = 0;
 for (const check of CHECKS) {
     const full = join(engineRoot, check.file);

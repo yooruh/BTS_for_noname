@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xianzhou';
 export const title = '量子·存护·太卜司太卜'; // 属性·命途
 export const intro =
-    `${B('符玄')}用${get.poptip('bts_sk_qiongguan')}替队友挨打，${get.poptip('bts_glossary_st_piji_faq')}能在濒死时把自己拉回来。`;
+    `${B('符玄')}　准备阶段弃【杀】发动${get.poptip('bts_sk_qiongguan')}，到下回合开始前，选中的人挨打都由你扛。进濒死时若已损失至少两点体力，${get.poptip('bts_sk_piji')}能救你一次。花五点${get.poptip('bts_glossary_nuqi_faq')}用${get.poptip('bts_sk_tianlv')}清掉${get.poptip('bts_glossary_st_piji_faq')}，才能再自救。进攻靠普通牌。` +
+    `<br><b>主公</b>　只保最值得救的一人，别把全队的伤害都揽过来。` +
+    `<br><b>忠臣</b>　先保主公，留【桃】撑到下次准备阶段。` +
+    `<br><b>反贼</b>　护住手牌充足的队友，让他放心进攻。` +
+    `<br><b>内奸</b>　留下自救机会，主内单挑时别再替对方受伤。` +
+    `<br><b>克制</b>　可以直接对她出手，也可以让被保护的人失去体力，绕开代受。`;
 
 export const character = {
     bts_ch_fuxuan: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·天律（源 st_tianlv = SkillCard + ZeroCardViewAsSkill，L6629-6646）──
     // 出牌阶段，若拥有否极标记，失5怒气并移除全部否极标记。
     bts_sk_tianlv: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒且持有否极标记', cost: '5怒',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '移除全部否极标记', tags: ['重置限定', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -57,11 +69,18 @@ export const skill = {
     // ── 触发技·穷观（源 st_qiongguan = TriggerSkill EventPhaseStart/DamageInflicted + OneCardViewAsSkill，L6648-6701）──
     // 准备阶段开始时，可弃置一张【杀】并选择任意名其他角色，本回合其受到伤害时由你承受等量伤害。
     bts_sk_qiongguan: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '弃一张杀，选其他角色', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '暂至下一回合开始',
+                effect: '代替目标承受伤害至下回合开始前', tags: ['弃杀', '代受伤害'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
             // 源 L6678-6680：准备阶段且可弃手牌；另需存在其他存活角色（filterTarget 要求 t!==source）
             return (
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer((target) => target !== player && target.isAlive())
             );
         },
@@ -71,9 +90,7 @@ export const skill = {
                 .chooseCardTarget({
                     prompt: '穷观：弃置一张【杀】并选择任意名其他角色，代为承受其伤害',
                     position: 'h',
-                    filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    filterCard: (card) => lib.bts.api.canDiscardSha(card, player),
                     selectCard: 1,
                     filterTarget: (card, source, target) => target !== source,
                     selectTarget: [1, Infinity],
@@ -151,6 +168,13 @@ export const marks = {
     // 否极：觉醒标记 + 真实触发逻辑（源 st_piji = TriggerSkill Compulsory EnterDying，L6703-6714）。
     // 每局限一次，当你进入濒死状态且已失去至少2点体力时，获得1枚否极标记并将体力回复至仅失去1点。
     bts_sk_piji: {
+        bts_profile: [
+            {
+                timing: '濒死时', condition: '每局一次且已损至少两点体力', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获否极并将体力恢复至上限减一', tags: ['濒死自救'],
+            },
+        ],
         markKind: 'mark',
         glossaryId: 'bts_glossary_st_piji_faq',
         trigger: { player: 'dying' },
@@ -179,7 +203,8 @@ export const translate = {
     // 原写「本回合」与实际窗口（-start 标记于下个准备阶段清理）不符，改按源口径。
     bts_sk_qiongguan_info: '准备阶段开始时，你可以弃置一张【杀】并选择任意名其他角色，这些角色于你的下个回合开始前受到伤害时，由你承受等量伤害。',
     bts_sk_piji: '否极',
-    bts_sk_piji_info: `锁定技，每局限一次，当你进入濒死状态且已失去至少2点体力时，获得1枚${get.poptip('bts_glossary_st_piji_faq')}标记并将体力回复至仅失去1点体力。`,
+    bts_sk_piji_info: `锁定技，当你进入濒死状态时，若你未拥有${get.poptip('bts_glossary_st_piji_faq')}标记且已失去至少2点体力，你获得1枚${get.poptip('bts_glossary_st_piji_faq')}标记并将体力回复至仅失去1点体力；`
+        + `${get.poptip('bts_sk_tianlv')}移除${get.poptip('bts_glossary_st_piji_faq')}标记后，同一局内可再次触发。`,
 
     '$bts_sk_tianlv1': "世间万物自有其法……",
     '$bts_sk_tianlv2': "但换斗移星，谋事，在人！",
@@ -191,8 +216,8 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_tianlv_info: `${get.poptip('bts_glossary_ultimate_faq')}；有${get.poptip('bts_glossary_st_piji_faq')}时-5${get.poptip('bts_glossary_nuqi_faq')}并清空${get.poptip('bts_glossary_st_piji_faq')}`,
-    bts_sk_qiongguan_info: '准备阶段可-1杀标记其他角色，其于你的下个回合开始前受伤害时由你承伤',
+    bts_sk_tianlv_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，有${get.poptip('bts_glossary_st_piji_faq')}时，可-5${get.poptip('bts_glossary_nuqi_faq')}并移除全部${get.poptip('bts_glossary_st_piji_faq')}`,
+    bts_sk_qiongguan_info: '准备阶段开始时，可-1杀并选至少1名其他角色，其于你的下个回合开始前受伤害时由你承受等量伤害',
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

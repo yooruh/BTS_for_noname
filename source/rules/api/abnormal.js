@@ -71,7 +71,7 @@ export const abnormalApi = {
     // 通用异常引爆（原卡芙卡 bts_sk_mosuo.util.kafuka，供卡芙卡与海瑟音等显式调用）：
     // num 缺省引爆全部，指定则麻痹/烧伤/中毒各引爆至多 num 层；麻痹/烧伤为无来源伤害，中毒为失去体力。
     async burstAbnormal(target, from, num) {
-        if (!target) return;
+        if (!target?.isIn()) return;
         const layers = {
             numb: target.countMark(markName('numb', 'abnormal')),
             burn: target.countMark(markName('burn', 'abnormal')),
@@ -87,17 +87,18 @@ export const abnormalApi = {
             .filter((name) => rm[name])
             .map((name) => `${get.translation(markName(name, 'abnormal'))}${rm[name]}`);
         if (burst.length) game.log(target, `引爆异常：${burst.join('、')}`);
-        for (let i = 0; i < rm.numb; i++) {
+        // 层数已经扣除。每段都可能触发阵亡或暂离，离场后不再派发后续事件。
+        for (let i = 0; i < rm.numb && target.isIn(); i++) {
             const damage = target.damage(1, 'nosource');
             damage.reason = 'bts_abnormal_numb';
             await damage;
         }
-        for (let i = 0; i < rm.burn; i++) {
+        for (let i = 0; i < rm.burn && target.isIn(); i++) {
             const damage = target.damage(1, 'nosource');
             damage.reason = 'bts_abnormal_burn';
             await damage;
         }
-        for (let i = 0; i < rm.poison; i++) await target.loseHp(); // 与上方 numb/burn 一致地 await，避免结算滞后
+        for (let i = 0; i < rm.poison && target.isIn(); i++) await target.loseHp(); // 与上方 numb/burn 一致地 await，避免结算滞后
     },
 
 

@@ -115,10 +115,11 @@ export const ARTIFACT_DEFS = {
         category: ARTIFACT_CATEGORIES.PLAYER,
         platform: 'all',
         template: '{version}崩铁杀.zip',
+        releaseTemplate: '{version}.zip',
         releaseUpload: true,
         requiredForRelease: true,
         consumers: ['已有无名杀本体时导入或覆盖更新'],
-        contentRule: '不含无名杀引擎；只用于不自带本扩展的无名杀版本',
+        contentRule: '不含无名杀引擎；只用于不自带本扩展的无名杀版本；Release 附件名使用 ASCII `{version}.zip`',
         validate: ['zip', 'extension-root', 'version'],
     },
     'optional-offline-pack': {
@@ -157,11 +158,11 @@ export const ARTIFACT_DEFS = {
         title: '可选内容组件包',
         category: ARTIFACT_CATEGORIES.MACHINE,
         platform: 'all',
-        template: '{version}_组件_{componentId}.zip',
+        template: '{version}_component_{componentId}.zip',
         releaseUpload: true,
         requiredForRelease: true,
         consumers: ['游戏内可选内容面板下载安装', '离线内容导入'],
-        contentRule: '内嵌 manifest；路径只允许可选内容白名单；单卷不超过 150 MB',
+        contentRule: '内嵌 manifest；路径只允许可选内容白名单；单卷不超过 150 MB；文件名使用 ASCII 以适配 GitHub Release',
         validate: ['zip', 'optional-manifest', 'component-consistency'],
     },
 };
@@ -172,13 +173,7 @@ export function getArtifactDef(id) {
     return def;
 }
 
-/**
- * 计算产物文件名。
- * @param {string} id 产物 id
- * @param {Record<string, any>} vars 模板变量
- */
-export function artifactFileName(id, vars = {}) {
-    getArtifactDef(id);
+function renderArtifactTemplate(id, template, vars = {}) {
     const v = {
         version: vars.version ?? '',
         baseStem: vars.baseStem ?? '',
@@ -189,13 +184,32 @@ export function artifactFileName(id, vars = {}) {
     };
     for (const key of ['version', 'baseStem', 'bodyStem', 'componentId']) {
         if (String(v[key]) === '') {
-            const def = ARTIFACT_DEFS[id];
-            if (def.template.includes(`{${key}}`)) {
+            if (template.includes(`{${key}}`)) {
                 throw new Error(`产物 ${id} 缺少模板变量 ${key}`);
             }
         }
     }
-    return ARTIFACT_DEFS[id].template.replace(/\{(\w+)\}/g, (_, key) => String(v[key] ?? ''));
+    return template.replace(/\{(\w+)\}/g, (_, key) => String(v[key] ?? ''));
+}
+
+/**
+ * 计算产物文件名。
+ * @param {string} id 产物 id
+ * @param {Record<string, any>} vars 模板变量
+ */
+export function artifactFileName(id, vars = {}) {
+    const def = getArtifactDef(id);
+    return renderArtifactTemplate(id, def.template, vars);
+}
+
+/** 计算产物上传 GitHub Release 时的附件名（附件名只用 ASCII；缺省与本地文件名相同）。 */
+export function artifactReleaseName(id, vars = {}) {
+    const def = getArtifactDef(id);
+    const name = renderArtifactTemplate(id, def.releaseTemplate || def.template, vars);
+    if (/[^\x20-\x7E]/.test(name)) {
+        throw new Error(`Release 附件名必须为 ASCII：${name}`);
+    }
+    return name;
 }
 
 /** 发布时必须存在的产物类型（按注册表生成白名单）。 */

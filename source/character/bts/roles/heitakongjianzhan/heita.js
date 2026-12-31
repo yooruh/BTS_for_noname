@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'heitakongjianzhan';
 export const title = '冰·智识·天才人偶'; // 属性·命途
 export const intro =
-    `${B('黑塔')}是压制输出：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_xiaomofa'))}对同体力目标造成${get.poptip('bts_glossary_dmg_normal_faq')}，${B(get.poptip('bts_sk_xiaolv'))}锁定追击残血目标，${B(get.poptip('bts_sk_yichui'))}造成伤害后拼点反打。` +
-    `<li>${get.poptip('bts_sk_xiaolv')}对同一角色每局限一次`;
+    `${B('黑塔')}　先找体力相同的敌人，用${get.poptip('bts_sk_xiaomofa')}一起打。造成伤害后，手里还有【杀】和一张大点数非装备牌，就能用${get.poptip('bts_sk_yichui')}拼点。拼输的人挨打，却也能摸两张。` +
+    `<br><b>主公</b>　挑血量相同的反贼，别顺手给他们补牌。` +
+    `<br><b>忠臣</b>　先碰一下高血量目标，等队友把他打残再靠${get.poptip('bts_sk_xiaolv')}追杀。` +
+    `<br><b>反贼</b>　想给主公补最后一点伤害时再拼点。` +
+    `<br><b>内奸</b>　手里留大点数牌，别让主公靠输拼点补齐防牌。` +
+    `<br><b>克制</b>　保留大点数手牌，逼她为一次拼点花掉两张牌。`;
 
 export const character = {
     bts_ch_heita: {
@@ -17,6 +21,13 @@ export const character = {
 export const skill = {
     // ── 终结技·魔法（源 st_xiaomofa = ZeroCardViewAsSkill，L2882-2905）──
     bts_sk_xiaomofa: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒，选择体力相同的其他角色', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '造成伤害', tags: ['直接伤害', '体力相同', '终结技', '怒气终结技'],
+            },
+        ],
         bts_nature_player: { angry: 3 },
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
@@ -95,6 +106,13 @@ export const skill = {
 
     // ── 锁定技·效率（源 st_xiaolv = TriggerSkill Damaged，L2906-2944）──
     bts_sk_xiaolv: {
+        bts_profile: [
+            {
+                timing: '他人受伤后', condition: '自己曾伤害且其体力低于已损体力，每人一次', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '视为使用霜杀', tags: ['观察伤害', '视为杀'],
+            },
+        ],
         trigger: { global: 'damageEnd' },
         forced: true,
         logTarget: 'player',
@@ -120,6 +138,13 @@ export const skill = {
     // ── 一锤（源 st_yichui = TriggerSkill Damage/Pindian + ViewAsSkill n=2，L2936-3061）：多目标拼点 ──
     // 当前机制（与源差异：不要求黑塔自身体力高于已损失，改为拼点目标须体力高于已损失；没赢者无条件结算）
     bts_sk_yichui: {
+        bts_profile: [
+            {
+                timing: '造成伤害后', condition: '弃杀并另选非装备牌拼点，须有合法对手', cost: '弃杀并拼点',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '拼点没赢者受伤并摸两张', tags: ['弃杀', '拼点'],
+            },
+        ],
         trigger: { source: 'damageEnd' },
         filter(event, player) {
             if (!(event.num > 0)) return false;
@@ -128,7 +153,7 @@ export const skill = {
             if (
                 !hand.some(
                     (card) =>
-                        get.name(card) === 'sha' &&
+                        lib.bts.api.canDiscardSha(card, player) &&
                         hand.some((other) => other !== card && get.type(other) !== 'equip'),
                 )
             )
@@ -147,7 +172,7 @@ export const skill = {
             const slash = await player
                 .chooseCard(
                     'h',
-                    (card) => get.name(card) === 'sha',
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '一锤：弃置一张【杀】',
                 )
                 .forResult();
@@ -264,7 +289,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xiaomofa_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}对至少1名同体力其他角色各造成1点${get.poptip('bts_glossary_dmg_normal_faq')}（${get.poptip('bts_glossary_xingqi_faq')}${get.poptip('bts_glossary_nature_frost_faq')}）`,
+    bts_sk_xiaomofa_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}并选择至少1名体力值相同的其他角色，对这些角色各造成1点${get.poptip('bts_glossary_dmg_normal_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}，视为${get.poptip('bts_glossary_nature_frost_dmg_faq')}伤害）`,
     bts_sk_xiaolv_info: '锁；其他角色受伤后，若你伤过他且其体力<已损失体力，视为对其用霜杀（每角色限一次）',
     bts_sk_yichui_info: '造成伤害后，可-1杀，与任意名体力>已损失且有手牌的其他角色拼点（拼点牌为1张非装备牌）；每次没赢的角色受1点伤害并+2牌',
 };

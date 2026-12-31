@@ -2,7 +2,13 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'huangjinyi';
 export const title = '风·记忆·天空的医师'; // 属性·命途
-export const intro = `${B('风堇')}用${get.poptip('bts_glossary_bless_yuguotianqing_faq')}召${get.poptip('bts_ch_xiaoyika')}，边奶队友边用${get.poptip('bts_glossary_nature_wind_faq')}追着收残。`;
+export const intro =
+    `${B('风堇')}　靠${get.poptip('bts_sk_hongguang')}救人。准备阶段弃【杀】治疗伤员并召唤${get.poptip('bts_ch_xiaoyika')}。想反击就开${get.poptip('bts_sk_chenhun')}，趁${get.poptip('bts_glossary_bless_yuguotianqing_faq')}还在，结束阶段会对上次打伤你的人造成风伤。自己回血也可能招来${get.poptip('bts_glossary_abnormal_scary_faq')}。` +
+    `<br><b>主公</b>　${get.poptip('bts_glossary_xingqi_faq')}时开${get.poptip('bts_sk_chenhun')}，抬高自己和忠臣的体力上限。` +
+    `<br><b>忠臣</b>　备好【杀】给主公回血，${get.poptip('bts_glossary_abnormal_scary_faq')}期间别指望能弃牌。` +
+    `<br><b>反贼</b>　照顾能连续攻击主公的同伴，自己留牌接反击。` +
+    `<br><b>内奸</b>　留${get.poptip('bts_glossary_nuqi_faq')}给残局。发动${get.poptip('bts_sk_qingkong')}要失去1点体力，先算好自己能否撑到下回合。` +
+    `<br><b>克制</b>　她刚获得${get.poptip('bts_glossary_abnormal_scary_faq')}时集中打同一人，${get.poptip('bts_sk_hongguang')}暂时救不了他。`;
 export const character = {
     bts_ch_fengjin: {
         sex: 'female',
@@ -40,13 +46,10 @@ export const characterSubstitute = {
     bts_ch_fengjin: [['bts_ch_fengjin_and_xiaoyika', []]],
 };
 
-// 晴空 AI 共用口径（cost 内联 chooseBool=发动决策；content 只执行）：
-// 仅救治友方，且自身体力高于当前诅咒+1——每层诅咒会在你下次受伤时追加等量伤害
-//（rules/globalBuffs.js DamageInflicted 结算；源 StarRail-ai.lua st_qingkong：asFriend 且自身不虚弱）。
-// 保留模块级函数（棘轮允许项）：门槛依赖角色专属诅咒层数与自身体力，无通用下沉项。
+// 晴空由自己支付体力。避免为满体力目标付费，也不主动把自己送入濒死。
 export function qingkongWorth(player, target) {
     if (!lib.bts.aiHelpers.isAllyTarget(player, target)) return false;
-    return player.hp > lib.bts.api.getCurse(player) + 1;
+    return player.hp > 1 && target.isDamaged();
 }
 
 // 晨昏回复量：源 GetXiLian 拥有爱诗时 1→2（D-026 显式跨角色判定唯一入口）。
@@ -59,6 +62,13 @@ export const skill = {
     // 出牌阶段，失5怒气并选择至少一名其他角色，你附加3层雨过天晴祝福并召唤小伊卡；
     // 若你为星启，你与这些角色各附加2层体力上限祝福。然后你与这些角色各回复1点体力。
     bts_sk_chenhun: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '召唤忆灵并回复自己和队友，星启还给上限祝福', tags: ['召唤', '回复队友', '爱诗受益', '给上限', '终结技', '怒气终结技', '自疗'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         // 召唤忆灵的技能均为 unique:true（实现约定：防被复制或随技能检索异常）
@@ -141,6 +151,13 @@ export const skill = {
     // ── 锁定技·愈世（源 st_yushi = TriggerSkill Compulsory PreHpRecover，L7997-8008）──
     // 当你回复体力前，你附加1层体力上限祝福；若你不处于恐惧，附加1层恐惧。
     bts_sk_yuchen: {
+        bts_profile: [
+            {
+                timing: '回复体力前', condition: '正的回复量', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获得体力上限祝福，未恐惧时还会恐惧', tags: ['回复前受益', '回复前恐惧'],
+            },
+        ],
         trigger: { player: 'recoverBegin' },
         forced: true,
         filter(event) {
@@ -159,13 +176,20 @@ export const skill = {
     // 准备阶段开始时，可弃置一张【杀】并选择受伤的其他角色，召唤小伊卡并令其回复1点体力；
     // 若你的体力值为场上最低，你可以选择任意名角色。
     bts_sk_hongguang: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '弃杀，须有受伤的其他角色', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '召唤忆灵并令目标回复体力', tags: ['弃杀', '回复队友'],
+            },
+        ],
         // 召唤忆灵的技能均为 unique:true（实现约定：防被复制或随技能检索异常）
         unique: true,
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
             // 源 L8046-8053：准备阶段、存在受伤其他角色、且手牌有【杀】可弃
             return (
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer(
                     (target) =>
                         target !== player &&
@@ -185,9 +209,7 @@ export const skill = {
                 .chooseCardTarget({
                     prompt: `虹光：弃置一张【杀】并选择至多${maximum === Infinity ? '任意名' : '一名'}受伤其他角色回复1点体力`,
                     position: 'h',
-                    filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    filterCard: (card) => lib.bts.api.canDiscardSha(card, player),
                     selectCard: 1,
                     filterTarget: (card, source, target) =>
                         target !== source &&
@@ -229,56 +251,60 @@ export const skill = {
         },
     },
 
-    // ── 触发技·晴空（源 st_qingkong，L8058 起）──
-    // 当其他角色扣减体力后，若你的诅咒层数少于忆灵当前体力，你可以获得1层诅咒并令其回复1点体力。
-    //（定夺 C-04：阈值由固定 2 改为取小伊卡当前体力 bts_pet_xiaoyika。）
+    // 晴空（源 V2.7 L9082–9102）：先失去体力，再令原目标回复。
     bts_sk_qingkong: {
+        bts_acquire: '小伊卡在场',
+        bts_profile: [
+            {
+                timing: '小伊卡在场且他人扣血后', condition: '其他角色扣减体力', cost: '失去1点体力',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '令其回复1点体力', tags: ['主动失血', '回复队友'],
+            },
+        ],
         trigger: { global: ['damageEnd', 'loseHpEnd'] },
-        // frequent:'check'：扣减体力事件频发，qingkongWorth 成立（友方受伤且诅咒额度够）时
-        // 引擎自动确认，免去每次手点；不成立时照常弹询问。check 与 cost 内联 ai 共用 qingkongWorth。
         check(trigger, player) {
             return qingkongWorth(player, trigger.player);
         },
         frequent: 'check',
         filter(event, player) {
-            // 其他角色扣减体力、存活、且你的诅咒<忆灵当前体力（源 GetPetHp 语义；移除忆灵=0 则完全禁发）
             return (
                 event.player &&
                 event.player !== player &&
                 event.player.isAlive() &&
                 lib.bts.api.getLostHp(event) > 0 &&
-                lib.bts.api.getCurse(player) <
-                    player.countMark('bts_pet_xiaoyika')
+                player.countMark('bts_pet_xiaoyika') > 0
             );
         },
         async cost(event, trigger, player) {
             // cost 型触发技：引擎不询顶层 check，发动与否由此处内联 ai 定
             const target = trigger.player; // trigger=伤害/失血事件
-            // 询问是否获得1层诅咒并治疗目标
             const ask = player.chooseBool(
-                `晴空：是否获得1层诅咒并令${get.translation(target)}回复1点体力？`,
+                `晴空：是否失去1点体力并令${get.translation(target)}回复1点体力？`,
             );
             // frequent 型触发技的自动确认须由 cost 转发 frequentSkill（本体·狂骨范式）
             if (event.frequentSkill) ask.set('frequentSkill', event.skill);
             event.result = await ask
-                .set(
-                    'ai',
-                    // AI 口径：仅救治友方，且自身体力扛得住诅咒+1（qingkongWorth；诅咒会在下次受伤时
-                    // 追加等量伤害）（源 L8058 起；源 AI asFriend）
-                    () => qingkongWorth(player, target),
-                )
+                .set('ai', () => qingkongWorth(player, target))
                 .forResult();
         },
         async content(event, trigger, player) {
             const target = trigger.player; // trigger=伤害/失血事件
-            lib.bts.api.addCurse(player, 1);
-            await target.recover(player);
+            await player.loseHp();
+            if (target.isIn()) await target.recover(player);
         },
     },
 
     // ── 锁定技·走开（源 st_zoukai，L8082-8094）──
     // 结束阶段开始时，若你拥有雨过天晴祝福，对上个对你造成伤害的角色造成1点风属性伤害。
     bts_sk_zoukai: {
+        bts_acquire: '小伊卡在场或离场结算',
+        bts_profile: [
+            {
+                timing: '小伊卡结束阶段', condition: '有雨过天晴', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '对上次伤害来源造成伤害', tags: ['直接伤害', '反伤来源'],
+            },
+        ],
         bts_nature_player: true,
         trigger: { player: 'phaseJieshuBegin' },
         forced: true,
@@ -308,6 +334,14 @@ export const skill = {
     // 源壳为空（效果硬编码在 AddPet/RemovePet）；监听 bts_pet_add（登场/重复召唤 +1 怒气，
     // 源 L819-822）与 bts_pet_remove（离场摸 1）（D-008）。
     bts_sk_zhanluo: {
+        bts_acquire: '小伊卡在场或离场结算',
+        bts_profile: [
+            {
+                timing: '小伊卡召唤或离场时', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '召唤回怒，离场摸牌', tags: ['过牌'],
+            },
+        ],
         charlotte: true,
         trigger: { player: ['bts_pet_add', 'bts_pet_remove'] },
         forced: true,
@@ -348,7 +382,7 @@ export const translate = {
     bts_sk_hongguang: '虹光',
     bts_sk_hongguang_info: `准备阶段开始时，你可以弃置一张【杀】并选择一名受伤的其他角色，召唤${get.poptip('bts_ch_xiaoyika')}并令其回复1点体力；若你的体力值为场上最低，你可以选择任意名角色。`,
     bts_sk_qingkong: '晴空',
-    bts_sk_qingkong_info: '当其他角色扣减体力后，若你的诅咒层数少于忆灵当前体力，你可以获得1层诅咒并令其回复1点体力。',
+    bts_sk_qingkong_info: '当其他角色扣减体力后，你可以失去1点体力，令其回复1点体力。',
     bts_sk_zoukai: '走开',
     bts_sk_zoukai_info: `锁定技，结束阶段开始时，若你拥有${get.poptip('bts_glossary_bless_yuguotianqing_faq')}，对上个对你造成伤害的角色造成1点${get.poptip('bts_glossary_nature_wind_dmg_faq')}伤害。`,
     bts_sk_zhanluo: '展落',
@@ -376,13 +410,12 @@ export const translate = {
     '$bts_sk_zhanluo1': "荧荧微光，也将汇成璀璨星河",
 };
 export const simpleTranslate = {
-    bts_sk_chenhun_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+3${get.poptip('bts_glossary_bless_yuguotianqing_faq')}并召唤${get.poptip('bts_ch_xiaoyika')}，`
-        + `${get.poptip('bts_glossary_xingqi_faq')}时你与目标各+2${get.poptip('bts_glossary_bless_maxhp_faq')}；然后你与目标各+1体力`,
+    bts_sk_chenhun_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}并选择至少1名其他角色，你+3${get.poptip('bts_glossary_bless_yuguotianqing_faq')}并召唤${get.poptip('bts_ch_xiaoyika')}；若你为${get.poptip('bts_glossary_xingqi_faq')}，你与这些角色各+2${get.poptip('bts_glossary_bless_maxhp_faq')}；然后你与这些角色各+1体力（若你拥有爱诗则改为各+2体力）`,
     bts_sk_yuchen_info: `锁；回复体力前+${get.poptip('bts_glossary_bless_maxhp_faq')}，未${get.poptip('bts_glossary_abnormal_scary_faq')}则+${get.poptip('bts_glossary_abnormal_scary_faq')}`,
-    bts_sk_hongguang_info: `准备阶段开始时，可-1杀选择1名受伤的其他角色，召唤${get.poptip('bts_ch_xiaoyika')}并令其+1体力；若你体力为全场最低，可选择任意名角色`,
-    bts_sk_qingkong_info: `他人-体力且诅咒<忆灵体力时可+1诅咒并令其+1体力`,
+    bts_sk_hongguang_info: `准备阶段开始时，可-1杀选择1名受伤的其他角色，召唤${get.poptip('bts_ch_xiaoyika')}并令其+1体力；若你体力为全场最低（含并列），可选择任意名受伤的其他角色`,
+    bts_sk_qingkong_info: '他人扣减体力后，可-1体力令其+1体力',
     bts_sk_zoukai_info: `锁；有${get.poptip('bts_glossary_bless_yuguotianqing_faq')}时结束阶段对上个伤你的角色造成1风伤`,
-    bts_sk_zhanluo_info: `锁；${get.poptip('bts_ch_xiaoyika')}登场+1${get.poptip('bts_glossary_nuqi_faq')}、离场+1牌`
+    bts_sk_zhanluo_info: `锁；${get.poptip('bts_ch_xiaoyika')}被召唤（含重复召唤）时+1${get.poptip('bts_glossary_nuqi_faq')}，离场时+1牌`
 };
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音
 

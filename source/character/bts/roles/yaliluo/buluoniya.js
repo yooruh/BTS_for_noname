@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '风·同谐·大守护者继承人'; // 属性·命途
 export const intro =
-    `${B('布洛妮娅')}是${get.poptip('bts_glossary_guantong_faq')}支援：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_xingqu'))}叠加${get.poptip('bts_glossary_guantong_faq')}，${B(get.poptip('bts_sk_bushu'))}弃【杀】调整站位并跳过出牌阶段，${B(get.poptip('bts_sk_junshi'))}回合结束额外摸牌。` +
-    `<li>${get.poptip('bts_glossary_guantong_faq')}伤害无视${get.poptip('bts_glossary_hudun_faq')}`;
+    `${B('布洛妮娅')}　出牌开始弃【杀】发动${get.poptip('bts_sk_bushu')}，能解一层异常，把同伴调成下家，代价是跳过出牌。想自己进攻就用${get.poptip('bts_sk_xingqu')}拿${get.poptip('bts_glossary_guantong_faq')}，出过【杀】回合结束还可再摸一轮。` +
+    `<br><b>主公</b>　让能护你的人坐到下家。` +
+    `<br><b>忠臣</b>　主公正被异常拖住时，调他过来先动。` +
+    `<br><b>反贼</b>　别把够得着主公的人调远，给${get.poptip('bts_glossary_guantong_faq')}让他打穿盾。` +
+    `<br><b>内奸</b>　单挑时保住出牌阶段，每轮尽量出一次【杀】。` +
+    `<br><b>克制</b>　拆掉她的【杀】，让她难以调座或多摸牌。`;
 
 export const character = {
     bts_ch_buluoniya: {
@@ -17,6 +21,13 @@ export const character = {
 export const skill = {
     // ── 终结技·行曲（源 st_xingqu = ZeroCardViewAsSkill，L3963-3982）──
     bts_sk_xingqu: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '4怒', cost: '4怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给自己和其他目标贯通', tags: ['赠祝福', '赠贯通', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -74,6 +85,13 @@ export const skill = {
 
     // ── 部署（源 st_bushu = OneCardViewAsSkill + EventPhaseChanging，L4184-4220）──
     bts_sk_bushu: {
+        bts_profile: [
+            {
+                timing: '进入出牌阶段前', condition: '弃一张杀并跳过自己的出牌阶段', cost: '弃杀并跳过出牌',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给另一人移除一层异常并调整座次', tags: ['弃杀', '移除异常', '调整座次'],
+            },
+        ],
         // 源 st_bushu = EventPhaseChanging（进入出牌阶段前触发）：在 phaseUseBegin 里 skip('phaseUse')
         // 时出牌阶段已开始，checkSkipped 不消费该标记、残留会误跳下一回合；故取 phaseChange
         //（阶段切换前），skip 才会在阶段事件启动时被消费（同款范式：xingqiri.js 恩赐 L76-84）。
@@ -83,7 +101,7 @@ export const skill = {
             return (
                 event.phaseList?.[event.num]?.startsWith('phaseUse') &&
                 !player.skipList.includes('phaseUse') &&
-                player.getCards('h').some((c) => get.name(c) === 'sha') &&
+                player.getCards('h').some((c) => lib.bts.api.canDiscardSha(c, player)) &&
                 game.hasPlayer((target) => target !== player && target.isAlive())
             );
         },
@@ -97,9 +115,7 @@ export const skill = {
                 .chooseCardTarget({
                     prompt: '部署：弃置一张【杀】并跳过出牌阶段',
                     position: 'h',
-                    filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    filterCard: (card) => lib.bts.api.canDiscardSha(card, player),
                     // 源 L4186-4187：任意其他角色（无需有异常；无异常时仅换座）
                     filterTarget: (card, source, target) =>
                         target !== source,
@@ -165,6 +181,13 @@ export const skill = {
 
     // ── 锁定技·军势（源 st_junshi = TriggerSkill Compulsory EventPhaseStart，L4011-4034）──
     bts_sk_junshi: {
+        bts_profile: [
+            {
+                timing: '回合结束时', condition: '本回合使用过杀', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '执行额外摸牌阶段', tags: ['用杀受益', '过牌'],
+            },
+        ],
         trigger: { player: 'phaseAfter' },
         forced: true,
         filter(event, player) {
@@ -204,8 +227,8 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xingqu_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}与至少1名其他角色各+2${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}`,
-    bts_sk_bushu_info: '出牌阶段开始时，可-1杀选择1名其他角色，移除其1层异常，其成为你下家，然后你跳过出牌阶段',
+    bts_sk_xingqu_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-4${get.poptip('bts_glossary_nuqi_faq')}并选择至少1名其他角色，你与这些角色各+2层${get.poptip('bts_glossary_bless_through_faq')}`,
+    bts_sk_bushu_info: '出牌阶段开始时，可-1杀选择1名其他角色，若其有异常，你选择移除其1层异常，其成为你下家，然后你跳过出牌阶段',
     bts_sk_junshi_info: '锁；回合结束时，若你于此回合内使用过杀，你执行一个额外的摸牌阶段',
 };
 

@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'heitakongjianzhan';
 export const title = '雷·毁灭·「黑塔」防卫科负责人'; // 属性·命途
 export const intro =
-    `${B('阿兰')}是续航反击：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_kuangcai'))}花${get.poptip('bts_glossary_nuqi_faq')}拿走多人手牌，${B(get.poptip('bts_sk_zhitong'))}免疫异常伤害但防止伤害后再次受伤会失去此技能，${B(get.poptip('bts_sk_jiejin'))}受伤后叠${get.poptip('bts_glossary_bless_busi_faq')}并反伤。` +
-    `<li>${get.poptip('bts_sk_zhitong')}防止异常伤害后，再受到一次伤害就会失去此技能，注意时机`;
+    `${B('阿兰')}　受伤后只要还站得住，就能用${get.poptip('bts_sk_jiejin')}反打来源。${get.poptip('bts_sk_kuangcai')}花三点${get.poptip('bts_glossary_nuqi_faq')}取牌，自己掉血越多，通常能选的人越多。${get.poptip('bts_sk_zhitong')}能防异常伤害，防过后再受伤就会失去这层保护。` +
+    `<br><b>主公</b>　别为了多拿一张牌把血线压到濒死。` +
+    `<br><b>忠臣</b>　挑有手牌的反贼，取走他够得到主公的武器。` +
+    `<br><b>反贼</b>　先取主公的牌再出【杀】，逼他还手。` +
+    `<br><b>内奸</b>　少掉血，单挑时${get.poptip('bts_sk_kuangcai')}也只需要一个目标。` +
+    `<br><b>克制</b>　先把他的【桃】拆掉，能一击打进濒死就别分两次。`;
 
 export const character = {
     bts_ch_alan: {
@@ -17,6 +21,13 @@ export const character = {
 export const skill = {
     // ── 终结技·狂裁（源 st_kuangcai = ZeroCardViewAsSkill，L2815-2838）──
     bts_sk_kuangcai: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3 怒，选择有手牌的其他角色', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '获取目标的手牌或装备，通常按已损失体力决定人数', tags: ['取牌', '已损体力', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -48,7 +59,8 @@ export const skill = {
             lib.bts.api.loseAngry(player, 3); // 源 L2833
             for (const t of event.targets || []) {
                 // 源 L2925-2926：askForCardChosen(p, "he") + obtainCard —— 获得一张手牌或装备牌
-                await player.gainPlayerCard(t, 'he', 'visible');
+                if (t.isIn() && t.countGainableCards(player, 'he'))
+                    await player.gainPlayerCard(t, 'he', 'visible', true);
             }
         },
         ai: {
@@ -84,6 +96,13 @@ export const skill = {
     // ── 锁定技·至痛（源 st_zhitong = TriggerSkill Compulsory DamageInflicted/Damaged，L2839-2861）──
     // 锁定技（forced，含 lose 子技）：防止异常伤害与防止后失技能均自动结算 → 不配 ai。
     bts_sk_zhitong: {
+        bts_profile: [
+            {
+                timing: '受到异常伤害时', condition: '防止过后下次受伤失效', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '防止异常伤害', tags: ['伤害防止'],
+            },
+        ],
         trigger: { player: 'damageBegin2' },
         forced: true,
         filter(event, player) {
@@ -113,6 +132,13 @@ export const skill = {
 
     // ── 解禁（源 st_jiejin = TriggerSkill Damaged，L2862-2880）──
     bts_sk_jiejin: {
+        bts_profile: [
+            {
+                timing: '受伤后', condition: '体力至少一', cost: '无',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '可获不死并反击来源', tags: ['自身受伤', '直接伤害', '反伤来源'],
+            },
+        ],
         trigger: { player: 'damageEnd' },
         logTarget: (trigger, player) => trigger.source,
         filter(event, player) {
@@ -167,7 +193,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_kuangcai_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}+最多X名（X=已损失体力，${get.poptip('bts_glossary_xingqi_faq')}无限制）有手牌角色各1牌`,
+    bts_sk_kuangcai_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}，选有手牌的其他角色并获得其各1张手牌或装备牌（非${get.poptip('bts_glossary_xingqi_faq')}恰选X名，X为你已损失的体力且至少为1；${get.poptip('bts_glossary_xingqi_faq')}至少1名且人数不限）`,
     bts_sk_zhitong_info: '锁；防止异常造成的伤害；若曾以此法防止伤害，受到伤害后失去此技能',
     bts_sk_jiejin_info: `受到伤害后，若体力≥1可+1${get.poptip('bts_glossary_bless_busi_faq')}并对来源造成1点伤害`,
 };

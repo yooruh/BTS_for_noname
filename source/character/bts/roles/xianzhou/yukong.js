@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xianzhou';
 export const title = '虚数·同谐·天舶司司舵'; // 属性·命途
 export const intro =
-    `${B('驭空')}进${get.poptip('bts_glossary_xingqi_faq')}后，给队友发${get.poptip('bts_glossary_bless_fatal_faq')}和${get.poptip('bts_glossary_bless_critical_faq')}${get.poptip('bts_glossary_bless_faq')}。`;
+    `${B('驭空')}　准备阶段弃【杀】用${get.poptip('bts_sk_tianque')}取得${get.poptip('bts_glossary_xingqi_faq')}，再花三点${get.poptip('bts_glossary_nuqi_faq')}发动${get.poptip('bts_sk_guanyun')}。除了直接打一点伤害，还能给自己和同伴${get.poptip('bts_glossary_bless_fatal_faq')}、${get.poptip('bts_glossary_bless_critical_faq')}两种${get.poptip('bts_glossary_bless_faq')}。` +
+    `<br><b>主公</b>　自己已有${get.poptip('bts_glossary_xingqi_faq')}时可以省下这张【杀】。` +
+    `<br><b>忠臣</b>　把${get.poptip('bts_glossary_bless_faq')}给主公和下一位能出手的忠臣。` +
+    `<br><b>反贼</b>　先点主公，再让拿到${get.poptip('bts_glossary_bless_faq')}的同伴接着打。` +
+    `<br><b>内奸</b>　给自己留一张进攻牌，${get.poptip('bts_sk_guanyun')}之后马上接上。` +
+    `<br><b>克制</b>　她还没${get.poptip('bts_glossary_xingqi_faq')}时先拆【杀】，有${get.poptip('bts_glossary_bless_faq')}的同伴也要提防。`;
 
 export const character = {
     bts_ch_yukong: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·贯云（源 st_guanyun = SkillCard + ZeroCardViewAsSkill + buff 子技，L5785-5835）──
     // 出牌阶段，失3怒气，对一名其他角色造成1点伤害；若你为星启，你与任意名其他角色各附加1层致命和暴击祝福。
     bts_sk_guanyun: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒', cost: '3怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '造成伤害，星启给自己和他人致命与暴击', tags: ['直接伤害', '赠祝福', '赠致命', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         // audit-choosetarget: skip  —— 星启分支的致命/暴击祝福分配是次级 0..many（依赖本分支是否星启），无法上提；0下限为合法「不分发」
@@ -96,10 +108,17 @@ export const skill = {
     // ── 触发技·天阙（源 st_tianque = TriggerSkill EventPhaseStart Start，L5837-5846）──
     // 准备阶段开始时，可弃置一张【杀】，获得1层星启祝福。
     bts_sk_tianque: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '弃杀', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '获得一层星启', tags: ['弃杀'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
             // 源 L5841：准备阶段且手牌有【杀】可弃（无名杀把弃牌放进 cost）
-            return player.getCards('h').some((card) => get.name(card) === 'sha');
+            return player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             // 源 L5841：askForCard(player, "Slash") —— 仅选择要弃置的【杀】（弃置移到 content）。
@@ -109,8 +128,7 @@ export const skill = {
                 .chooseCard(
                     'h',
                     (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     '天阙：是否弃置一张【杀】获得星启祝福？',
                     (card) => {
                         if (!card || typeof card !== 'object') return -1; // 技能按钮候选（非牌）不选
@@ -132,6 +150,13 @@ export const skill = {
     // ── 锁定技·七札（源 st_qizha = TriggerSkill Compulsory EventPhaseStart NotActive，L5848-5858）──
     // 回合结束时，你附加1层赐福祝福。
     bts_sk_qizha: {
+        bts_profile: [
+            {
+                timing: '回合结束时', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获赐福', tags: ['自身祝福', '回合末自获祝福'],
+            },
+        ],
         trigger: { player: 'phaseAfter' },
         forced: true,
         async content(event, trigger, player) {
@@ -165,8 +190,8 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_guanyun_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}对1名其他角色造成1点伤害，${get.poptip('bts_glossary_xingqi_faq')}时自身与所选角色各+2${get.poptip('bts_glossary_bless_fatal_faq')}/${get.poptip('bts_glossary_bless_critical_faq')}`,
-    bts_sk_tianque_info: `准备阶段可-1杀+1层${get.poptip('bts_glossary_xingqi_faq')}`,
+    bts_sk_guanyun_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-3${get.poptip('bts_glossary_nuqi_faq')}，对1名其他角色造成1点伤害；若你为${get.poptip('bts_glossary_xingqi_faq')}，你可再选任意名其他角色（可不选），你与所选角色各+2层${get.poptip('bts_glossary_bless_fatal_faq')}和${get.poptip('bts_glossary_bless_critical_faq')}`,
+    bts_sk_tianque_info: `准备阶段开始时，可-1杀，+1层${get.poptip('bts_glossary_bless_god_faq')}`,
     bts_sk_qizha_info: `锁；回合结束时+1${get.poptip('bts_glossary_bless_cifu_faq')}`,
 };
 

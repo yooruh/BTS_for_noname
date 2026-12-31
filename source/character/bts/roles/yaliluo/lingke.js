@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '量子·丰饶·雪原探险家'; // 属性·命途
 export const intro =
-    `${B('玲可')}是后勤回复：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_fangan'))}群体回复，${B(get.poptip('bts_sk_jingyan'))}回复他人时附加${get.poptip('bts_glossary_bless_zhiyu_faq')}，${B(get.poptip('bts_sk_guantou'))}受伤时弃【杀】补给队友并让其代为承伤。` +
-    `<li>${get.poptip('bts_glossary_bless_zhiyu_faq')}在受伤时能提供额外回复`;
+    `${B('玲可')}　三点${get.poptip('bts_glossary_nuqi_faq')}用${get.poptip('bts_sk_fangan')}，能给一两人回血、解异常。还没濒死的队友会改拿治愈。自己挨打时可弃【杀】用${get.poptip('bts_sk_guantou')}找伤员或带盾同伴帮忙，伤害靠普通牌。` +
+    `<br><b>主公</b>　挑能替你扛下一击的人送${get.poptip('bts_sk_guantou')}。` +
+    `<br><b>忠臣</b>　别等主公濒死才想用${get.poptip('bts_sk_fangan')}，出牌时先解异常。` +
+    `<br><b>反贼</b>　把治愈给下一轮还能打主公的人。` +
+    `<br><b>内奸</b>　单挑时${get.poptip('bts_sk_fangan')}只选自己，慢慢磨对方的手牌。` +
+    `<br><b>克制</b>　抓住治愈还没兑现的空当，集中打一个人。`;
 
 export const character = {
     bts_ch_lingke: {
@@ -17,6 +21,13 @@ export const character = {
 export const skill = {
     // ── 终结技·方案（源 max_fangan = SkillCard + ZeroCardViewAsSkill，L3992-4021）──
     bts_sk_fangan: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒，选一至两人', cost: '3怒',
+                target: '可选自身', choice: '可选', duration: '按效果结算',
+                effect: '移除一层异常并尝试回复，非濒死他人受经验替代', tags: ['移除异常', '治疗替代', '终结技', '怒气终结技', '自疗'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -76,6 +87,13 @@ export const skill = {
 
     // ── 锁定技·经验（源 st_jingyan = TriggerSkill Compulsory PreHpRecover，L4023-4040）──
     bts_sk_jingyan: {
+        bts_profile: [
+            {
+                timing: '给其他角色回复时', condition: '对方不在濒死，锁定', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '取消回复改为治愈祝福', tags: ['赠祝福', '治疗替代'],
+            },
+        ],
         // 源 L4027：PreHpRecover —— 回复结算前，防止回复并令被回复者附加等量治愈祝福。
         // recoverBefore 取消 → 事件走 recoverOmitted，不触发 recoverEnd（避免被误判为已回复，
         // 与源「return true 完全阻止恢复链」语义一致；recoverBegin 取消会误走 recoverEnd）。
@@ -97,17 +115,23 @@ export const skill = {
     },
 
     // ── 罐头（源 st_guantou = TriggerSkill DamageInflicted + OneCardViewAsSkill，L4041-4090）：
-    // 受伤时弃一张【杀】选一名受伤/护盾角色，其摸1回1并被标记（至其下回合结束前），
-    // 之后你任一次受伤，任一有标记的存活角色都可代受（源 L4050 setPlayerFlag + L4073-4086 转移循环）。 ──
+    // 补给和代受在同一伤害的两个时点处理，代受不依赖玲可是否再次支付。
     bts_sk_guantou: {
+        bts_profile: [
+            {
+                timing: '受伤时', condition: '弃杀，其他受伤或有盾者', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '至对方下回合结束前',
+                effect: '令其摸一张并尝试治疗，对方可代受本次及后续伤害', tags: ['自身受伤', '弃杀', '补给他人', '有来源获牌', '需带盾目标'],
+            },
+        ],
         trigger: { player: 'damageBegin2' },
         filter(event, player) {
             return (
                 event.num > 0 &&
-                player.getCards('h').some((c) => get.name(c) === 'sha') &&
+                player.getCards('h').some((c) => lib.bts.api.canDiscardSha(c, player)) &&
                 game.hasPlayer(
                     (t) =>
-                        t.isAlive() &&
+                        t.isIn() &&
                         t !== player &&
                         (t.isDamaged() || lib.bts.api.getShield(t)),
                 )
@@ -116,12 +140,12 @@ export const skill = {
         async cost(event, trigger, player) {
             event.result = await player
                 .chooseCardTarget({
-                    prompt: '罐头：弃置一张【杀】，令一名受伤或拥有护盾的角色摸1张牌并回复1点体力，其于下回合结束前可为你承受伤害',
+                    prompt: '罐头：弃置一张【杀】，令一名受伤或拥有护盾的其他角色摸1张牌并回复1点体力，至其下回合结束时可代你承受本次及后续伤害',
                     position: 'h',
-                    filterCard: (c) => get.name(c) === 'sha',
+                    filterCard: (c) => lib.bts.api.canDiscardSha(c, player),
                     selectCard: 1,
                     filterTarget: (c, s, x) =>
-                        x.isAlive() &&
+                        x.isIn() &&
                         x !== s &&
                         (x.isDamaged() || lib.bts.api.getShield(x)),
                     selectTarget: 1,
@@ -146,77 +170,63 @@ export const skill = {
             // 源 L4048-4049：targets[1]:drawCards(1) + room:recover(targets[1], 玲可)
             await target.draw(player, 1);
             await target.recover(player, 1);
-            // 源 L4050：room:setPlayerFlag(target, "st_guantou"..玲可id) —— 持久标记
-            //（无名杀以 mark + 子技能清除模拟；窗口至目标「下回合结束」前，见 bts_sk_guantou_clear）
-            // 动态键（含来源 playerid）运行时注册：引擎 addMark/removeMark 在 log!==false 时会 get.info(key)，
-            // 未注册即告警「孩子，你的技能…」（含下文 clear 子技的移除路径）。
-            const guardMark = `bts_guantou_${player.playerid}`;
-            lib.skill[guardMark] ??= { markKind: 'record' };
-            lib.translate[guardMark] ??= '罐头庇护';
-            lib.bts.api.addMark(target, guardMark, 1);
-            target.storage[`bts_guantou_set_${player.playerid}`] =
-                game.getGlobalHistory('everything', (e) => e.name === 'phaseAfter').length;
-            // 源 L4073-4086：遍历全场存活且有标记者，依次询问是否代受本次伤害
-            for (const p of lib.bts.api.seatOrder(game.players)) {
-                if (
-                    p !== player &&
-                    p.isAlive() &&
-                    p.countMark(`bts_guantou_${player.playerid}`) > 0
-                ) {
-                    const agree = await p
-                        .chooseBool(
-                            `罐头：是否为${get.translation(player)}承受本次伤害？`,
-                        )
-                        .set(
-                            'ai',
-                            () =>
-                                get.attitude(p, player) > 0 &&
-                                p.hp > trigger.num,
-                        )
-                        .forResult();
-                    if (!agree.bool) continue;
-                    // 源 L4082-4084：damage.to = p、transfer=true、重发伤害并取消原伤害
-                    //（保留来源/数值/reason/属性，省略卡牌）
-                    const d = p.damage(trigger.source, trigger.num, 'nocard');
-                    d.reason = trigger.reason || 'bts_sk_guantou';
-                    if (trigger._btsNature)
-                        lib.bts.api.setDamageNature(d, trigger._btsNature);
-                    await d;
-                    trigger.cancel();
-                    break;
-                }
+            // 源 L4050，D-045：按玲可分别记录庇护者的个人回合数，重复选择只刷新期限。
+            if (target.isIn()) {
+                player.setStorage('bts_sk_guantou', {
+                    ...player.getStorage('bts_sk_guantou', {}),
+                    [target.playerid]: target.phaseNumber,
+                });
             }
         },
-        group: ['bts_sk_guantou_clear'],
+        onremove: true,
+        group: ['bts_sk_guantou_transfer', 'bts_sk_guantou_clear'],
         subSkill: {
-            clear: {
-                // 定夺（F-04）：按无名杀，窗口到目标下回合结束即清——
-                // 源代码为永久 flag（无清除），源描述「下回合结束前」与代码矛盾；维持描述化窗口，
-                // 不跟随源永久标记。
-                // 源翻译「于其下回合结束前」：标记持续至目标下一次回合结束时清除。
-                // 若标记设在其当回合内（该角色回合中受伤被标记），窗口延续至其下一回合结束。
-                trigger: { global: 'phaseAfter' },
-                forced: true,
+            transfer: {
+                // 源 L4073-4086：同一伤害先结算补给，再询问庇护者。后续受伤无需再次弃杀。
+                trigger: { player: 'damageBegin2' },
+                lastDo: true,
+                popup: false, // 只记录实际代受，避免再次显示玲可发动罐头。
                 filter(event, player) {
-                    const mark = `bts_guantou_${player.playerid}`;
-                    return event.player && event.player.countMark(mark) > 0;
+                    const guards = player.getStorage('bts_sk_guantou', {});
+                    return event.num > 0 && game.hasPlayer((target) => target.playerid in guards);
+                },
+                async cost(event, trigger, player) {
+                    const guards = player.getStorage('bts_sk_guantou', {});
+                    for (const target of lib.bts.api.seatOrder(game.players)) {
+                        if (!target.isIn() || !(target.playerid in guards)) continue;
+                        const result = await target
+                            .chooseBool(`罐头：是否为${get.translation(player)}承受本次伤害？`)
+                            // AI 只在能承受本次伤害时保护友方。
+                            .set('ai', () => get.attitude(target, player) > 0 && target.hp > trigger.num)
+                            .forResult();
+                        if (result.bool) {
+                            event.result = { bool: true, targets: [target] };
+                            return;
+                        }
+                    }
+                    event.result = { bool: false };
                 },
                 async content(event, trigger, player) {
-                    const mark = `bts_guantou_${player.playerid}`;
-                    const setAt =
-                        trigger.player.storage[`bts_guantou_set_${player.playerid}`];
-                    const turnCount = game.getGlobalHistory(
-                        'everything',
-                        (e) => e.name === 'phaseAfter',
-                    ).length;
-                    if (typeof setAt !== 'number' || turnCount < setAt + 2) return;
-                    lib.bts.api.removeMark(trigger.player, 
-                        mark,
-                        trigger.player.countMark(mark),
-                    );
-                    delete trigger.player.storage[
-                        `bts_guantou_set_${player.playerid}`
-                    ];
+                    // 同本体「共患」直接更换受伤者，保留来源和属性，避免重发伤害时互相代受。
+                    trigger.player = event.targets[0];
+                    game.log(trigger.player, '因【罐头】代', player, '承受了本次伤害');
+                },
+            },
+            clear: {
+                // F-04：庇护者当回合获赠时，须等到其下一次回合结束。
+                trigger: { global: ['phaseAfter', 'dieAfter'] },
+                forced: true,
+                silent: true,
+                filter(event, player) {
+                    const guards = player.getStorage('bts_sk_guantou', {});
+                    const target = event.player;
+                    return target.playerid in guards &&
+                        (event.name === 'die' || target.phaseNumber > guards[target.playerid]);
+                },
+                async content(event, trigger, player) {
+                    const guards = { ...player.getStorage('bts_sk_guantou', {}) };
+                    delete guards[trigger.player.playerid];
+                    player.setStorage('bts_sk_guantou', guards);
                 },
             },
         },
@@ -235,7 +245,7 @@ export const translate = {
     bts_sk_jingyan: '经验',
     bts_sk_jingyan_info: `锁定技，当你令一名不处于濒死的其他角色回复体力时，防止之，其改为附加等同于回复量的${get.poptip('bts_glossary_bless_zhiyu_faq')}。`,
     bts_sk_guantou: '罐头',
-    bts_sk_guantou_info: `当你受到伤害时，你可以弃置一张【杀】并选择一名受伤或拥有${get.poptip('bts_glossary_hudun_faq')}的其他角色，其摸1张牌并回复1点体力；于其下回合结束前，当你受到伤害时，其可以为你承受。`,
+    bts_sk_guantou_info: `当你受到伤害时，你可以弃置一张【杀】并选择一名受伤或拥有${get.poptip('bts_glossary_hudun_faq')}的其他角色，其摸1张牌并回复1点体力；从本次伤害起，直到其下回合结束，每当你受到伤害时，按座次询问这些角色，首名同意者代你承受此次伤害。`,
 
     '$bts_sk_fangan1': "为了去往远方…",
     '$bts_sk_fangan2': "不管什么手段，通通拿出来吧！",
@@ -249,7 +259,7 @@ export const translate = {
 export const simpleTranslate = {
     bts_sk_fangan_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令1-2名角色各+1体力并移除1层异常（由你选）`,
     bts_sk_jingyan_info: `锁；你令不濒死的其他角色回复时防止之，其改+等量${get.poptip('bts_glossary_bless_zhiyu_faq')}`,
-    bts_sk_guantou_info: `受伤时-1杀补给1名受伤/有${get.poptip('bts_glossary_hudun_faq')}角色；其下回合结束前可代你承伤`,
+    bts_sk_guantou_info: `受伤时可-1杀，令1名受伤或有${get.poptip('bts_glossary_hudun_faq')}的其他角色+1牌、+1体力；从本次起至其下回合结束，你每次受伤时按座次询问，首名同意者代受`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

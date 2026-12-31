@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xingqionglieche';
 export const title = '虚数·同谐·向星举目'; // 属性·命途
 export const intro =
-    `${B('星期日')}向队友提供${get.poptip('bts_glossary_bless_fatal_faq')}与额外回合。`;
+    `${B('星期日')}　准备时先看牌堆顶七张。发动${get.poptip('bts_sk_enci')}要让出摸牌和出牌阶段，换队友多动一回合。对方没有${get.poptip('bts_glossary_bless_fatal_faq')}时还得弃【杀】。要让他打得更疼，可以先用${get.poptip('bts_sk_zansong')}。` +
+    `<br><b>主公</b>　看清接下来能摸什么，再决定让不让牌。` +
+    `<br><b>忠臣</b>　主公手里有牌可打时再送回合。` +
+    `<br><b>反贼</b>　把机会给能连打主公的人。` +
+    `<br><b>内奸</b>　进单挑前攒好伤害牌，两个人时别给对方送回合。` +
+    `<br><b>克制</b>　先拆掉他要扶的那个人的手牌。`;
 
 export const character = {
     bts_ch_xingqiri: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·赞颂（源 st_zansong = SkillCard + ZeroCardViewAsSkill，L5354-5382）──
     // 出牌阶段，失5怒气，令一名其他角色附加3层致命祝福；若你为星启，其额外附加3层暴击祝福。
     bts_sk_zansong: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给其他角色怒气与致命，星启追加暴击', tags: ['赠怒气', '赠致命', '赠祝福', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -98,11 +110,26 @@ export const skill = {
         },
     },
 
-    // ── 触发技·恩赐（源 st_enci = TriggerSkill EventPhaseChanging + ViewAsSkill，L5384-5423）──
+    // ── 触发技·恩赐（D-069，源 st_enci = TriggerSkill EventPhaseChanging + ViewAsSkill，L5384-5423）──
     // 摸牌阶段开始时，可跳过摸牌与出牌阶段并选择一名其他角色（若其没有致命祝福，你弃置一张
     // 【杀】），此回合结束时其附加1层暴击祝福，其执行一个额外的回合，若其拥有其武将牌上没有的
     // 技能，其再执行一个额外的出牌阶段。
     bts_sk_enci: {
+        freeTarget(target) {
+            return !!lib.bts.api.getBless(target, 'fatal');
+        },
+        bts_profile: [
+            {
+                timing: '进入摸牌阶段前', condition: '目标没有致命祝福，弃一张杀并跳过摸牌与出牌', cost: '弃杀并跳过摸牌和出牌',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '回合结束时给目标祝福和额外回合', tags: ['赠回合', '弃杀'],
+            },
+            {
+                timing: '进入摸牌阶段前', condition: '目标已有致命祝福，免弃杀，仍跳过摸牌与出牌', cost: '跳过摸牌和出牌',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '回合结束时给目标祝福和额外回合', tags: ['赠回合', '致命免付'],
+            },
+        ],
         // 源：EventPhaseChanging（即将进入摸牌阶段前，to==Draw）询问，发动后
         // skip(Draw)+skip(Play)；无名杀对应 phaseChange（阶段切换前触发，content.js
         // phase 主循环），此时标记 skip 才会在阶段事件启动时被 checkSkipped 消费。
@@ -114,74 +141,64 @@ export const skill = {
                 event.phaseList?.[event.num]?.startsWith('phaseDraw') &&
                 !player.skipList.includes('phaseDraw') &&
                 !player.skipList.includes('phaseUse') &&
-                game.hasPlayer((target) => target !== player)
+                (game.hasPlayer(target => target !== player && lib.skill.bts_sk_enci.freeTarget(target)) ||
+                    (game.hasPlayer(target => target !== player) &&
+                        player.getCards('h').some(card => lib.bts.api.canDiscardSha(card, player))))
             );
         },
         async cost(event, trigger, player) {
-            // 源 L5418：askForUseCard("@@st_enci")；源 Card filter（L5399）：
-            // 目标已有致命祝福可免弃【杀】→ 先选目标，目标无致命祝福才补弃【杀】。
-            const hasDiscardableSha = player
-                .getCards('h')
-                .some(
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
-                );
-            const targetResult = await player
-                .chooseTarget(
-                    '恩赐：选择一名其他角色（跳过摸牌和出牌阶段，令其额外回合）',
-                    [1, 1],
-                    (card, source, target) => target !== source,
-                )
-                // AI 口径（源 AI StarRail-ai st_enci）：只赠友方；已有致命祝福的目标免弃【杀】优先
-                //（源 AI 同样优先此类），空手牌目标额外回合收益下降。
-                .set('ai', (target) => {
-                    const att = get.attitude(player, target);
-                    if (att <= 0) return -1; // 非友方负分：全体非友方时引擎按最高分≤0 取消
-                    const free = lib.bts.api.getBless(target, 'fatal');
-                    if (!free && !hasDiscardableSha) return -1; // 无【杀】可弃：非免弃目标不可行
-                    let score = att * 2; // 额外回合（回合末其+1暴击祝福）为主要收益
-                    if (free) score += 0.5; // 免弃一张【杀】
-                    else score -= 0.5; // 需另付一张【杀】
-                    if (!target.countCards('h')) score -= 0.5;
-                    return score;
-                })
-                .forResult();
-            if (!targetResult.bool) {
+            const freeEnci = lib.skill.bts_sk_enci.freeTarget;
+            const enciScore = (source, target) => {
+                const attitude = get.attitude(source, target);
+                if (target === source || attitude <= 0) return -1;
+                return attitude * 2 + (freeEnci(target) ? 0.5 : -0.5) - (target.countCards('h') ? 0 : 0.5);
+            };
+            const pool = player.getCards('h').filter(card => lib.bts.api.canDiscardSha(card, player));
+            const candidates = game.filterPlayer(target => target !== player);
+            if (!candidates.some(target => freeEnci(target) || pool.length)) {
                 event.result = { bool: false };
                 return;
             }
-            const target = targetResult.targets[0];
-            let cards = [];
-            if (!lib.bts.api.getBless(target, 'fatal')) {
-                // 唯一可弃【杀】直接作为代价，不再弹「选一张【杀】」的窗口
-                const pool = player.getCards(
-                    'h',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
-                );
-                if (pool.length === 1) {
-                    cards = pool;
-                } else {
-                    const cardResult = await player
-                        .chooseCard(
-                            'h',
-                            (card) =>
-                                get.name(card) === 'sha' &&
-                                lib.filter.cardDiscardable(card, player),
-                            '目标没有致命祝福，须弃置一张【杀】',
-                        )
-                        .set('ai', (card) => 6 - get.value(card)) // 弃价值最低的【杀】；全为负分则取消不发动
-                        .forResult();
-                    if (!cardResult.bool) {
-                        event.result = { bool: false };
-                        return;
-                    }
-                    cards = cardResult.cards;
-                }
-            }
-            event.result = { bool: true, targets: [target], cards };
+            // 引擎先询问 ai1。先比较两类目标，避免有【杀】时错过更合适的免弃目标。
+            const best = free => Math.max(0, ...candidates.filter(t => freeEnci(t) === free)
+                .map(t => enciScore(player, t)));
+            const pay = best(false) > best(true);
+            const prompt = '恩赐：跳过摸牌和出牌阶段，选择一名其他角色获得额外回合（无致命祝福须弃一张【杀】）';
+            const ask = player.chooseCardTarget({
+                prompt,
+                position: 'h',
+                selectCard: [0, 1],
+                selectTarget: 1,
+                // 选牌缓存不含目标。禁用该缓存，保留单独取消任意一侧的能力。
+                complexCard: true,
+                filterCard(card, source) {
+                    return !ui.selected.targets.some(freeEnci) && lib.bts.api.canDiscardSha(card, source);
+                },
+                filterTarget(card, source, target) {
+                    if (target === source) return false;
+                    return freeEnci(target) ? !ui.selected.cards.length : pool.length > 0;
+                },
+                filterOk() {
+                    const [target] = ui.selected.targets;
+                    return !!target && ui.selected.cards.length === (freeEnci(target) ? 0 : 1);
+                },
+                ai1: card => pay && typeof card === 'object' && card ? 6 - get.value(card) : -1,
+                ai2: target => freeEnci(target) === !ui.selected.cards.length ? enciScore(player, target) : -1,
+            });
+            ask.custom.add.target = () => {
+                const [target] = ui.selected.targets;
+                const paid = ui.selected.cards.length > 0;
+                const caption = target
+                    ? freeEnci(target) ? '目标已有致命祝福，无须弃【杀】' : paid ? '弃置所选【杀】，令目标获得额外回合' : '请选择一张可弃置的【杀】'
+                    : paid ? '请选择一名没有致命祝福的其他角色' : prompt;
+                ask.dialog?.setCaption?.(caption);
+            };
+            const result = await ask.forResult();
+            const target = result.targets?.[0];
+            const cards = result.cards || [];
+            const valid = result.bool && target && target !== player &&
+                (freeEnci(target) ? !cards.length : cards.length === 1 && pool.includes(cards[0]));
+            event.result = valid ? { bool: true, targets: [target], cards } : { bool: false };
         },
         async content(event, trigger, player) {
             // cost 所选【杀】在技能事件 event.cards，结算弃置（目标无致命祝福时才有）
@@ -190,58 +207,38 @@ export const skill = {
             player.skip('phaseDraw');
             player.skip('phaseUse');
             const target = event.targets[0];
-            // 源 L1632-1640：目标拥有武将牌上没有的技能 → 再执行一个额外出牌阶段。
-            // 先判 off-card，避免随后挂上的临时技 bts_sk_enci_bless 被自误判为武将牌外技能；
-            // get.character(id).skills 兼容数组/对象两种 lib.character 形态。
-            const chars = [target.name1];
-            if (target.name2 && target.name2 !== target.name1)
-                chars.push(target.name2);
-            const base = new Set();
-            for (const c of chars)
-                for (const s of get.character(c)?.skills || []) base.add(s);
-            const offCard = target
-                .getSkills(null, false, false)
-                .filter((s) => !lib.skill[s]?.hiddenSkill)
-                .some((s) => !base.has(s));
-            // 源 L1621（gamerule 消费 extra_turn 标记）：此回合结束时令目标+1暴击祝福。
-            // 无名杀额外回合在星期日回合结束后立即开始，故挂临时技于目标额外回合的
-            // 准备阶段开始时授予（源 NotActive 在目标额外出牌前授予，对额外回合内表现等价）。
-            target.storage.bts_sk_enci_bless_source = player.playerid;
-            // 内部子技能，不触发 changeSkills 事件
-            await target.addSkill('bts_sk_enci_bless');
-            // 源 L5390：addPlayerMark(target, "extra_turn") —— 目标额外回合
-            lib.bts.api.extraTurn(target, 'bts_extra_turn');
-            // 源 L1638-1640：额外回合之后再执行一个额外出牌阶段（若拥有武将牌外技能）
-            if (offCard) lib.bts.api.extraPhase(target, 'phaseUse', null, 'bts_sk_enci');
-        },
-        subSkill: {
-            // ── 临时技·恩赐祝福（挂在目标身上，源 gamerule L1621：消费 extra_turn 标记时
-            //   令目标+1暴击祝福；无名杀以目标额外回合准备阶段开始时授予、随后自卸）──
-            bless: {
-                audio: 'bts_sk_enci',
-                sub: true,
-                sourceSkill: 'bts_sk_enci',
-                charlotte: true,
-                hiddenSkill: true,
-                trigger: { player: 'phaseZhunbeiBegin' },
-                forced: true,
-                filter(event, player) {
-                    // 仅目标被授予的额外回合生效（extraTurn → insertPhase，phase 事件带 .skill 即额外回合；
-                    // 恩赐挂目标身上，其准备阶段开始时 player 即该额外回合归属者）
-                    return lib.bts.api.inExtraTurn(player);
-                },
-                async content(event, trigger, player) {
-                    const source = game.findPlayer(
-                        (p) => p.playerid === player.storage.bts_sk_enci_bless_source,
+            if (!target.isIn()) return;
+            // 祝福归属本次恩赐，先于额外回合结算。跳过或取消回合都不应把它留给下一次。
+            lib.bts.api.queuePhaseEvent(
+                target,
+                'bts_sk_enci_resolve',
+                async (next, trigger, receiver) => {
+                    if (!receiver.isIn()) return;
+                    await lib.bts.api.addBless(receiver, 'critical', 1, next.source);
+                    if (!receiver.isIn()) return;
+                    // 结算时再查武将牌外的可见技能。标记和内部子技不计，授予的军功仍计入。
+                    const base = new Set(
+                        [receiver.name1, receiver.name2]
+                            .filter(Boolean)
+                            .flatMap((name) => get.character(name)?.skills || []),
                     );
-                    delete player.storage.bts_sk_enci_bless_source;
-                    if (source) await lib.bts.api.addBless(player, 'critical', 1, source);
-                    // 内部子技能，不触发 changeSkills 事件
-                    await player.removeSkill('bts_sk_enci_bless');
+                    const offCard = receiver.getSkills(null, false, false).some((name) => {
+                        const info = lib.skill[name];
+                        return info && !base.has(name) && !info.sub && !info.hiddenSkill && !info.markKind;
+                    });
+                    // 在本次排队事件内顺序执行，避免把恩赐重新排到后来插入的回合之后。
+                    await receiver.phase('bts_extra_turn');
+                    if (offCard && receiver.isIn()) {
+                        const extra = receiver.phase('bts_sk_enci');
+                        extra._noTurnOver = true;
+                        extra.phaseList = ['phaseUse'];
+                        await extra;
+                    }
                 },
-            },
+                { source: player },
+            );
         },
-        // AI 口径：发动决策在 cost 的 chooseTarget/chooseCard 内联 ai（cost 型触发技，引擎不询顶层
+        // AI 口径：发动决策在 cost 的 chooseCardTarget 内联 ai（cost 型触发技，引擎不询顶层
         // check）；此 result 供跨技能估值查询——自身跳摸牌/出牌且可能弃【杀】（-1），目标得额外回合（+1）。
         ai: { result: { player: -1, target: 1 } },
     },
@@ -250,6 +247,13 @@ export const skill = {
     // 准备阶段开始时，你观看牌堆顶七张牌（仅你能看，保持原序放回牌堆顶）。
     //（定夺按源描述「准备阶段」回改；源代码为判定阶段口径。）
     bts_sk_qingsu: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '观看牌堆顶七张，不改变次序', tags: ['观牌', '准备观牌'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         forced: true,
         async content(event, trigger, player) {
@@ -293,11 +297,10 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zansong_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+1${get.poptip('bts_glossary_nuqi_faq')}并+3${get.poptip('bts_glossary_bless_fatal_faq')}（${get.poptip('bts_glossary_xingqi_faq')}额外+3${get.poptip('bts_glossary_bless_critical_faq')}，`
-        + `${get.poptip('bts_glossary_bless_critical_faq')}>${get.poptip('bts_glossary_bless_fatal_faq')}时差值一半折转${get.poptip('bts_glossary_bless_fatal_faq')}）`,
+    bts_sk_zansong_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}，令1名其他角色+1${get.poptip('bts_glossary_nuqi_faq')}并+3层${get.poptip('bts_glossary_bless_fatal_faq')}（若你处于${get.poptip('bts_glossary_xingqi_faq')}，其再+3层${get.poptip('bts_glossary_bless_critical_faq')}，且当其暴击祝福层数大于致命祝福层数时，将差值向下取整的一半转为致命祝福）`,
     bts_sk_enci_info: `摸牌阶段开始时，可跳过摸牌阶段和出牌阶段并选择1名其他角色（若其没有${get.poptip('bts_glossary_bless_fatal_faq')}，你-1杀）；此回合结束时，其+1层${get.poptip('bts_glossary_bless_critical_faq')}并执行一个额外回合，`
         + `若其拥有武将牌上没有的技能，再执行一个额外出牌阶段`,
-    bts_sk_qingsu_info: '锁；准备阶段看牌堆顶7张并保序放回',
+    bts_sk_qingsu_info: '锁；准备阶段开始时，你观看牌堆顶7张牌并保持原序放回牌堆顶',
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

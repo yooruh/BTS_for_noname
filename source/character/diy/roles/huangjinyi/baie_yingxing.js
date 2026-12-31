@@ -5,9 +5,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'huangjinyi';
 export const title = '物理·毁灭·救世主'; // 属性·命途·昵称
 export const intro =
-    `${B('应星DIY白厄')}以${get.poptip('bts_diy_sk_zhuhuo')}攒${get.poptip('bts_diy_glossary_huozhong_faq')}，` +
-    `满12枚即令至多三名其他角色${get.poptip('bts_diy_glossary_lichang_faq')}；` +
-    `失去【逐火】期间靠${get.poptip('bts_diy_sk_fushi')}的${get.poptip('bts_diy_glossary_xuli_faq')}与${get.poptip('bts_diy_sk_zhizhu')}反打，蓄力耗尽时全场爆发并收回【逐火】。`;
+    `${B('应星DIY白厄')}　成为目标攒一枚${get.poptip('bts_diy_glossary_huozhong_faq')}，出【杀】攒两枚。回合结束凑够十二枚，${get.poptip('bts_diy_sk_zhuhuo')}换来${get.poptip('bts_glossary_hudun_faq')}和八点${get.poptip('bts_diy_glossary_xuli_faq')}，最多让三人${get.poptip('bts_diy_glossary_lichang_faq')}。这段时间自己回合开头随机打人，别人回合开头还能出雷【杀】。` +
+    `<br><b>主公</b>　先让最能打你的反贼${get.poptip('bts_diy_glossary_lichang_faq')}。` +
+    `<br><b>忠臣</b>　怕误伤主公就让他暂时${get.poptip('bts_diy_glossary_lichang_faq')}。` +
+    `<br><b>反贼</b>　把救主的人隔开，留下主公吃雷【杀】。` +
+    `<br><b>内奸</b>　数着剩余${get.poptip('bts_diy_glossary_xuli_faq')}，耗尽时还有一次群伤。` +
+    `<br><b>克制</b>　他快攒满时少用牌点他，变身后每轮留【闪】。`;
 
 export const character = {
     bts_diy_ch_baie_yingxing: {
@@ -65,6 +68,13 @@ export const skill = {
     // 成为牌的目标 +1 火种、使用【杀】+2 火种（至多15枚）；你的回合结束时若火种≥12，
     // 移去12枚、失去逐火，得3点护盾与8点蓄力点，并令至多三名其他角色离场。
     bts_diy_sk_zhuhuo: {
+        bts_profile: [
+            {
+                timing: '成为牌的目标或用杀时', condition: '锁定', cost: '无',
+                target: '自身及其他角色', choice: '自动', duration: '至蓄力耗尽或死亡',
+                effect: '积累火种，回合末达十二失去逐火，获盾蓄力并使人离场', tags: ['用杀受益', '离场', '自有盾'],
+            },
+        ],
         trigger: {
             player: ['useCard', 'phaseAfter'],
             target: 'useCardToTargeted',
@@ -78,16 +88,10 @@ export const skill = {
                 sourceSkill: 'bts_diy_sk_zhuhuo',
                 group: 'undist',
                 init(player) {
-                    if (player.isIn()) {
-                        game.broadcastAll((p) => p.classList.add('out'), player);
-                        game.log(player, '因【逐火】离场，移出了游戏');
-                    }
+                    game.broadcastAll((p) => p.out('bts_diy_sk_zhuhuo_lichang'), player);
                 },
                 onremove(player) {
-                    if (player.isOut()) {
-                        game.broadcastAll((p) => p.classList.remove('out'), player);
-                        game.log(player, '因【逐火】离场结束，移回了游戏');
-                    }
+                    game.broadcastAll((p) => p.in('bts_diy_sk_zhuhuo_lichang'), player);
                 },
             },
         },
@@ -132,7 +136,9 @@ export const skill = {
                     (target) => lichangWorth(player, target),
                 )
                 .forResult();
-            for (const target of result.targets || []) setLichang(target, true);
+            for (const target of result.targets || []) {
+                if (target.isIn()) setLichang(target, true);
+            }
         },
     },
 
@@ -142,6 +148,13 @@ export const skill = {
     // 阵亡收尾（本体「燔世·还原」dieAfter 范式）：死亡时令全部离场者回归——否则离场者失去
     // 回合与交互途径、永久停摆，无法正常终局。
     bts_diy_sk_fushi: {
+        bts_profile: [
+            {
+                timing: '自己的结束阶段', condition: '有蓄力', cost: '一点蓄力',
+                target: '自身及其他角色', choice: '自动', duration: '按效果结算',
+                effect: '按自己本回合受伤、失牌记录回复或摸牌，蓄力耗尽后伤害未离场角色并清场', tags: ['自身受伤', '过牌', '波及全场', '自疗'],
+            },
+        ],
         // 本体蓄力技机制：chargeSkill = 蓄力值上限（player.addCharge/removeCharge/countCharge，
         // 底层标记 `charge`；展示与加值日志走引擎内置 charge 技能——2026-10-09 按本体规范改）
         chargeSkill: 8,
@@ -179,6 +192,7 @@ export const skill = {
                 await target.damage(player, 1);
             }
             for (const target of lichangPlayers(player)) setLichang(target, false);
+            if (!player.isAlive()) return;
             if (!player.hasSkill('bts_diy_sk_zhuhuo'))
                 await player.addSkills('bts_diy_sk_zhuhuo');
             // 定夺：只移去自身护盾（前后文均为自身状态复原）
@@ -190,6 +204,13 @@ export const skill = {
     // 失去逐火期间：你的回合开始时对所有其他角色各随机造成0~2点伤害；
     // 其他角色回合开始时，你视为使用一张无距离限制的雷【杀】。
     bts_diy_sk_zhizhu: {
+        bts_profile: [
+            {
+                timing: '各回合开始', condition: '失去逐火后', cost: '无',
+                target: '自身及其他角色', choice: '自动', duration: '按效果结算',
+                effect: '自己回合随机伤害其他人，他人回合视为雷杀', tags: ['概率伤害', '视为杀', '波及全场'],
+            },
+        ],
         trigger: { global: 'phaseBefore' },
         forced: true,
         filter(event, player) {
@@ -256,7 +277,7 @@ export const glossary = [
     {
         id: 'bts_diy_glossary_xuli_faq',
         name: '|蓄力点|',
-        info: `应星DIY白厄的资源：${get.poptip('bts_diy_sk_zhuhuo')}结算时获得8点；${get.poptip('bts_diy_sk_fushi')}每个结束阶段消耗1点，归零时对全场非离场角色各造成1点伤害并复原自身状态。`,
+        info: `应星DIY白厄的资源：${get.poptip('bts_diy_sk_zhuhuo')}结算时获得8点；${get.poptip('bts_diy_sk_fushi')}在你的结束阶段开始时消耗1点，归零时对全场非离场角色各造成1点伤害并复原自身状态。`,
     },
     {
         id: 'bts_diy_glossary_lichang_faq',
@@ -275,12 +296,12 @@ export const translate = {
         + `则你移去12枚${get.poptip('bts_diy_glossary_huozhong_faq')}，失去【逐火】，获得3点${get.poptip('bts_glossary_hudun_faq')}和8点${get.poptip('bts_diy_glossary_xuli_faq')}，`
         + `并令至多三名其他角色${get.poptip('bts_diy_glossary_lichang_faq')}（场上无其他角色时，移去一名其他角色的${get.poptip('bts_diy_glossary_lichang_faq')}状态）`,
     bts_diy_sk_fushi: '负世',
-    bts_diy_sk_fushi_info: `蓄力技（0/8）。每个结束阶段，你减少1点${get.poptip('bts_diy_glossary_xuli_faq')}，若如此做，你本回合：1.受到过伤害，则你回复1点体力；2.失去过牌，则你摸两张牌。`
+    bts_diy_sk_fushi_info: `蓄力技（0/8）。你的结束阶段开始时，你减少1点${get.poptip('bts_diy_glossary_xuli_faq')}，若如此做，你本回合：1.受到过伤害，则你回复1点体力；2.失去过牌，则你摸两张牌。`
         + `当【负世】的${get.poptip('bts_diy_glossary_xuli_faq')}为0时，你对所有非${get.poptip('bts_diy_glossary_lichang_faq')}角色各造成1点伤害，`
         + `然后移去所有${get.poptip('bts_diy_glossary_lichang_faq')}状态，获得${get.poptip("bts_diy_sk_zhuhuo")}并移去你的所有${get.poptip('bts_glossary_hudun_faq')}。`
         + `你死亡时，令所有${get.poptip('bts_diy_glossary_lichang_faq')}者回归`,
     bts_diy_sk_zhizhu: '支柱',
-    bts_diy_sk_zhizhu_info: `锁定技，若你失去${get.poptip("bts_diy_sk_zhuhuo")}：1.回合开始时，你对所有其他角色各随机造成0~2点伤害；2.其他角色回合开始时，你视为使用一张无距离限制的雷【杀】`,
+    bts_diy_sk_zhizhu_info: `锁定技，若你失去${get.poptip("bts_diy_sk_zhuhuo")}：1.你的回合开始时，你对所有其他角色各随机造成0~2点伤害；2.其他角色回合开始时，你可以选择一名未离场的其他角色，视为对其使用一张无距离限制的雷【杀】；若你取消选择，则不使用【杀】。`,
     bts_diy_sk_zhuhuo_lichang: '逐火·离场',
 
     bts_diy_mk_huozhong: '火种',
@@ -288,12 +309,11 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_diy_sk_zhuhuo_info: `锁；成为牌目标/使用杀各+1/+2枚${get.poptip('bts_diy_glossary_huozhong_faq')}（上限15）；你的回合结束时≥12枚则-12枚、-${get.poptip('bts_diy_sk_zhuhuo')}，`
-        + `+3点${get.poptip('bts_glossary_hudun_faq')}与8点${get.poptip('bts_diy_glossary_xuli_faq')}并令至多3名其他角色${get.poptip('bts_diy_glossary_lichang_faq')}`,
-    bts_diy_sk_fushi_info: `蓄力技（0/8）；每结束阶段-1蓄力：本回合受过伤则+1体力、失去过牌则+2牌；蓄力归零时对所有非${get.poptip('bts_diy_glossary_lichang_faq')}角色各1点伤害，`
+    bts_diy_sk_zhuhuo_info: `锁；成为牌目标/使用杀各+1/+2枚${get.poptip('bts_diy_glossary_huozhong_faq')}（上限15枚）；你的回合结束时若${get.poptip('bts_diy_glossary_huozhong_faq')}不少于12枚，则-12枚并失去${get.poptip('bts_diy_sk_zhuhuo')}，+3点${get.poptip('bts_glossary_hudun_faq')}与8点${get.poptip('bts_diy_glossary_xuli_faq')}，令至多3名未离场其他角色${get.poptip('bts_diy_glossary_lichang_faq')}（若无其他可离场的角色，改为移去1名其他角色的${get.poptip('bts_diy_glossary_lichang_faq')}状态）`,
+    bts_diy_sk_fushi_info: `蓄力技（0/8）；你的结束阶段开始时-1蓄力：本回合受过伤则+1体力、失去过牌则+2牌；蓄力归零时对所有非${get.poptip('bts_diy_glossary_lichang_faq')}角色各1点伤害，`
         + `清空${get.poptip('bts_diy_glossary_lichang_faq')}状态、收回${get.poptip('bts_diy_sk_zhuhuo')}并移去自身${get.poptip('bts_glossary_hudun_faq')}；`
         + `死亡时令所有${get.poptip('bts_diy_glossary_lichang_faq')}者回归`,
-    bts_diy_sk_zhizhu_info: `锁；失去${get.poptip('bts_diy_sk_zhuhuo')}期间：你的回合开始时对所有其他角色随机造成0~2点伤害；其他角色回合开始时你视为用一张无距离限制的雷杀`,
+    bts_diy_sk_zhizhu_info: `锁；失去${get.poptip('bts_diy_sk_zhuhuo')}期间：你的回合开始时对所有其他角色各随机造成0~2点伤害；其他角色回合开始时，可选择1名未离场的其他角色，视为对其使用一张无距离限制的雷杀（取消则不用杀）`,
 };
 
 // 默认读音把「DIY」逐字符拆开（D I Y）：按叁岛式以整词覆盖（先例：银狼LV999）。

@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '物理·虚无·铁臂'; // 属性·命途
 export const intro =
-    `${B('卢卡')}是格斗输出：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_glossary_bless_zhisheng_faq'))}附加诅咒并积攒${get.poptip('bts_glossary_bless_zhisheng_faq')}，${B(get.poptip('bts_sk_sijian'))}用杀/弃杀积攒${get.poptip('bts_glossary_bless_zhisheng_faq')}，${B(get.poptip('bts_sk_liequan'))}决斗伤害后追击。` +
-    `<li>${get.poptip('bts_glossary_bless_zhisheng_faq')}让你的【杀】视为【决斗】`;
+    `${B('卢卡')}　使用或弃掉【杀】都能攒${get.poptip('bts_glossary_bless_zhisheng_faq')}。三点${get.poptip('bts_glossary_nuqi_faq')}给对方挂${get.poptip('bts_curse')}，随后打【决斗】。只要打出伤害，再弃一张【杀】就能用${get.poptip('bts_sk_liequan')}让他多失去一点体力。` +
+    `<br><b>主公</b>　手里留【杀】应对别人发起的【决斗】。` +
+    `<br><b>忠臣</b>　给主公下一刀的目标上${get.poptip('bts_curse')}。` +
+    `<br><b>反贼</b>　先耗主公手里的【杀】，再打【决斗】。` +
+    `<br><b>内奸</b>　别在决斗里把【杀】用光，留一张给${get.poptip('bts_sk_liequan')}。` +
+    `<br><b>克制</b>　防他时多存【杀】，别轻易和他决斗。`;
 
 export const character = {
     bts_ch_luka: {
@@ -18,6 +22,13 @@ export const skill = {
     // ── 终结技·制胜（源 st_zhisheng = SkillCard + ZeroCardViewAsSkill，L3755-3775）──
     // 出牌阶段，失3怒气并选择一名其他角色，令其附加1层诅咒，你附加3层制胜祝福。
     bts_sk_zhisheng: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给另一人诅咒，自己获得制胜', tags: ['施加诅咒', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -75,6 +86,13 @@ export const skill = {
     // ── 锁定技·四溅（源 st_sijian = TriggerSkill Compulsory CardUsed/CardsMoveOneTime，L3777-3798）──
     // 当你使用【杀】或弃置【杀】后，你附加2层制胜祝福。
     bts_sk_sijian: {
+        bts_profile: [
+            {
+                timing: '用杀或弃杀后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获两层制胜', tags: ['用杀受益'],
+            },
+        ],
         trigger: { player: ['useCard', 'discardAfter'] },
         forced: true,
         filter(event, player, triggername) {
@@ -93,6 +111,13 @@ export const skill = {
     // ── 触发技·裂拳（源 st_liequan = TriggerSkill Damage，L3800-3813）──
     // 当你使用【决斗】造成伤害后，你可以弃置一张【杀】，令受到伤害的角色失去1点体力。
     bts_sk_liequan: {
+        bts_profile: [
+            {
+                timing: '决斗造成伤害后', condition: '弃杀', cost: '弃杀',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '令受伤者失去体力', tags: ['弃杀', '令他人失血'],
+            },
+        ],
         trigger: { source: 'damageEnd' },
         logTarget: 'player',
         filter(event, player) {
@@ -101,7 +126,7 @@ export const skill = {
                 event.card?.name === 'juedou' &&
                 !event.chain &&
                 event.player.isAlive() &&
-                player.getCards('h').some((card) => get.name(card) === 'sha')
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player))
             );
         },
         async cost(event, trigger, player) {
@@ -126,7 +151,7 @@ export const skill = {
             const cards = await player
                 .chooseCard(
                     'h',
-                    (card) => get.name(card) === 'sha',
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '弃置一张【杀】',
                 )
                 // AI 口径：候选已过滤为【杀】，弃价值最低者
@@ -182,7 +207,7 @@ export const translate = {
 export const simpleTranslate = {
     bts_sk_zhisheng_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+1诅咒，你+3${get.poptip('bts_glossary_bless_zhisheng_faq')}`,
     bts_sk_sijian_info: `锁；你使用或弃置杀后+2${get.poptip('bts_glossary_bless_zhisheng_faq')}`,
-    bts_sk_liequan_info: '决斗造成伤害后，-1杀令目标-1体力',
+    bts_sk_liequan_info: '你使用决斗造成伤害后，-1杀令受伤者-1体力',
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音
@@ -226,18 +251,7 @@ export const buffSkills = {
                 }
                 return;
             }
-            const card = trigger.card;
-            const duel = get.autoViewAs(
-                {
-                    name: 'juedou',
-                    suit: card.suit,
-                    number: card.number,
-                },
-                trigger.cards,
-            );
-            duel.storage = { ...(card.storage || {}) };
-            trigger.card = duel;
-            game.log(player, '触发了制胜祝福，此【杀】视为【决斗】');
+            lib.bts.api.convertToDuel(trigger, player, '制胜祝福');
             await lib.bts.api.removeBless(player, 'zhisheng', 3);
             const stash = [];
             for (const target of trigger.targets) {

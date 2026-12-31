@@ -5,8 +5,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'erxiangleyuan';
 export const title = '虚数·欢愉·韶艾裁英'; // 属性·命途·称号
 export const intro =
-    `${B('绯英')}拿${get.poptip('bts_glossary_nuqi_faq')}赌${get.poptip('bts_sk_wushe')}，${get.poptip('bts_sk_shaohua')}把${get.poptip('bts_glossary_nuqi_faq')}与${get.poptip('bts_glossary_bless_funny_faq')}来回倒，${get.poptip('bts_sk_liaopan_funny')}在每次${get.poptip('bts_glossary_funny_act_faq')}后兑现。` +
-    `<li>${B('绯英')}是欢愉角色：其造成的伤害会被欢愉规则取消，唯有处于${get.poptip('bts_glossary_huanju_shengge_faq')}时例外（阿哈·【欢愉万相】赋予，至其回合结束）。`;
+    `${B('绯英')}　靠${get.poptip('bts_sk_wushe')}让对手失去体力。每次花一点${get.poptip('bts_glossary_nuqi_faq')}，没成功就轮到自己掉血。${get.poptip('bts_glossary_bless_funny_faq')}层数越高越有把握，${get.poptip('bts_glossary_funny_act_faq')}后还能弃【杀】摸三张。` +
+    `<br><b>主公</b>　血线低时先靠${get.poptip('bts_sk_liaopan_funny')}找【桃】。` +
+    `<br><b>忠臣</b>　盯住残血反贼，别赌到自己也要主公救。` +
+    `<br><b>反贼</b>　主公有${get.poptip('bts_glossary_hudun_faq')}时照样能让他失去体力。` +
+    `<br><b>内奸</b>　攒好${get.poptip('bts_glossary_bless_funny_faq')}再动手，给失手留一点余地。` +
+    `<br><b>克制</b>　分次压血。一次令她失去多点体力，反会触发${get.poptip('bts_sk_shaohua')}。`;
 
 export const character = {
     bts_ch_feiying: {
@@ -22,6 +26,13 @@ export const skill = {
     // 出牌阶段，失去1点怒气，选一名其他角色：14.6%（+欢愉祝福每层10%）其失去1点体力，否则你失去1点体力；
     // 若你为星启，获得1枚无赦标记——1枚时回复2点怒气，达到4枚时弃置全部标记。
     bts_sk_wushe: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '1怒，受欢愉层数影响', cost: '1怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '成功令目标失去体力，失败自己失去体力', tags: ['令他人失血', '自损风险', '终结技', '怒气终结技'],
+            },
+        ],
         bts_ultimate: true, // 终结技（怒气发动 → 不设 bts_ultimate_angry: false，拥有者可获怒气）
         enable: 'phaseUse',
         usable: 1, // 源 frequency = Skill_Limited 与本技能「4枚标记循环」自相矛盾，按描述取每回合一次
@@ -70,6 +81,18 @@ export const skill = {
     // ③ 你将要失去的体力值大于1时，防止之并改为执行一次欢愉行动。
     // 另有规则层改写（源 GetBless L848）：你的欢愉祝福层数 = 欢愉祝福 + 致命祝福，且至少5层。
     bts_sk_shaohua: {
+        bts_profile: [
+            {
+                timing: '失去怒气或欢愉祝福时', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '互换怒气和欢愉祝福，致命计入欢愉', tags: ['需要致命'],
+            },
+            {
+                timing: '将失去体力时', condition: '大于一点，锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '防止并改为欢愉行动', tags: ['防失血'],
+            },
+        ],
         bts_bless_view: { funny: { add: 'fatal', min: 5 } },
         trigger: { player: ['removeMark', 'loseHpBegin'] },
         forced: true,
@@ -113,19 +136,25 @@ export const skill = {
     // ── 触发技·缭判（源 st_liaopan_funny = TriggerSkill（空触发器，效果写在 AfterFunnyAct L1354-1360））──
     // 当你执行欢愉行动后，你可以弃置一张【杀】，获得10枚笑点、摸三张牌并附加1层欢愉祝福。
     bts_sk_liaopan_funny: {
+        bts_profile: [
+            {
+                timing: '欢愉行动后', condition: '弃一张杀', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '得笑点、摸三张并获欢愉祝福', tags: ['弃杀', '获得笑点', '欢愉行动', '过牌'],
+            },
+        ],
         // 欢愉技标签：绯英以此成为「欢愉角色」（funnyPlayer），从而能执行欢愉行动/触发本技能
         bts_funny_skill: true,
         trigger: { player: 'bts_funny_act_after' },
         filter(event, player) {
-            return player.getCards('h').some((card) => get.name(card) === 'sha');
+            return player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             event.result = await player
                 .chooseCard(
                     'h',
                     (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     '缭判：是否弃置一张【杀】，获得10枚笑点并摸三张牌？',
                 )
                 .set('ai', (card) => 6 - get.value(card))
@@ -154,7 +183,7 @@ export const translate = {
     bts_ch_feiying: '绯英',
     bts_sk_wushe: '剑歌•神鬼无赦',
     bts_sk_wushe_ab: '无赦',
-    bts_sk_wushe_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去1点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
+    bts_sk_wushe_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段限一次，你可以失去1点${get.poptip('bts_glossary_nuqi_faq')}并选择一名其他角色，`
         + `其以 14.6%（+${get.poptip('bts_glossary_bless_funny_faq')}每层+10%）失去1点体力，若未成功则你失去1点体力；若你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `你获得1枚${get.poptip('bts_mk_wushe')}，${get.poptip('bts_mk_wushe')}为1枚时你回复2点${get.poptip('bts_glossary_nuqi_faq')}，`
         + `不小于4枚时弃置全部${get.poptip('bts_mk_wushe')}。`,
@@ -181,12 +210,11 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_wushe_info: `${get.poptip('bts_glossary_ultimate_faq')}；-1${get.poptip('bts_glossary_nuqi_faq')}，目标以14.6%+${get.poptip('bts_glossary_bless_funny_faq')}每层10%的概率-1体力，`
-        + `未成功则你-1体力；若你为${get.poptip('bts_glossary_xingqi_faq')}，+1${get.poptip('bts_mk_wushe')}（1枚时+2${get.poptip('bts_glossary_nuqi_faq')}，`
-        + `≥4枚时-全部）`,
+    bts_sk_wushe_info: `出牌阶段限一次，${get.poptip('bts_glossary_ultimate_faq')}；可-1${get.poptip('bts_glossary_nuqi_faq')}并选1名其他角色，其以14.6%+${get.poptip('bts_glossary_bless_funny_faq')}每层10%的概率-1体力，未成功则你-1体力；`
+        + `若你为${get.poptip('bts_glossary_xingqi_faq')}，+1${get.poptip('bts_mk_wushe')}（为1枚时你+2${get.poptip('bts_glossary_nuqi_faq')}，不少于4枚时弃置全部${get.poptip('bts_mk_wushe')}）`,
     bts_sk_shaohua_info: `锁；-${get.poptip('bts_glossary_nuqi_faq')}换等量${get.poptip('bts_glossary_bless_funny_faq')}、反之换回；${get.poptip('bts_glossary_bless_funny_faq')}层数计${get.poptip('bts_glossary_bless_fatal_faq')}且≥5；`
         + `若失去的体力值大于1，防止之并改为执行${get.poptip('bts_glossary_funny_act_faq')}`,
-    bts_sk_liaopan_funny_info: `执行${get.poptip('bts_glossary_funny_act_faq')}后可-1杀：+10${get.poptip('bts_glossary_funnypoint_faq')}、+3牌、+1层${get.poptip('bts_glossary_bless_funny_faq')}`,
+    bts_sk_liaopan_funny_info: `${get.poptip('bts_glossary_funny_skill_faq')}；执行${get.poptip('bts_glossary_funny_act_faq')}后，可-1杀：+10${get.poptip('bts_glossary_funnypoint_faq')}、+3牌、+1层${get.poptip('bts_glossary_bless_funny_faq')}`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

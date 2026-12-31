@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '冰·虚无·完全剖析'; // 属性·命途
 export const intro =
-    `${B('佩拉')}是干扰控制：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_yazhi'))}附加诅咒，${B(get.poptip('bts_sk_caiji'))}对异常/诅咒目标回怒，${B(get.poptip('bts_sk_mice'))}弃【杀】移除目标的${get.poptip('bts_glossary_bless_faq')}${get.poptip('bts_glossary_hudun_faq')}。` +
-    `<li>对异常或诅咒目标用杀能回复${get.poptip('bts_glossary_nuqi_faq')}`;
+    `${B('佩拉')}　对手回合结束时可弃【杀】用${get.poptip('bts_sk_mice')}拆${get.poptip('bts_glossary_bless_faq')}或${get.poptip('bts_glossary_hudun_faq')}。三点${get.poptip('bts_glossary_nuqi_faq')}用${get.poptip('bts_sk_yazhi')}挂${get.poptip('bts_curse')}，接着出【杀】，点中有异常或${get.poptip('bts_curse')}的人就能回怒，打中还能多扣血。` +
+    `<br><b>主公</b>　优先拆掉反贼用来加伤的${get.poptip('bts_glossary_bless_faq')}。` +
+    `<br><b>忠臣</b>　主公要动手前，先替他破盾。` +
+    `<br><b>反贼</b>　把${get.poptip('bts_curse')}挂给主公，趁他还没补盾就打。` +
+    `<br><b>内奸</b>　只剩一张【杀】时，算算拆盾和回怒哪个更急。` +
+    `<br><b>克制</b>　在她没来得及拆${get.poptip('bts_glossary_bless_faq')}前就把效果用掉。`;
 
 export const character = {
     bts_ch_peila: {
@@ -18,6 +22,13 @@ export const skill = {
     // ── 终结技·压制（源 st_yazhi = SkillCard + ZeroCardViewAsSkill，L3502-3523）──
     // 出牌阶段，失3怒气并选择至少一名其他角色，这些角色各附加1层诅咒。
     bts_sk_yazhi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3 怒', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给至少一名其他角色附加诅咒', tags: ['施加诅咒', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -69,6 +80,13 @@ export const skill = {
     // ── 锁定技·采集（源 st_caiji = TriggerSkill Compulsory TargetSpecified，L3680-3695）──
     // 当你使用【杀】指定处于异常或拥有诅咒的目标后，你回复1点怒气。
     bts_sk_caiji: {
+        bts_profile: [
+            {
+                timing: '杀指定目标后', condition: '对方有异常或诅咒', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '回复一点怒气', tags: ['需要异常', '需要诅咒', '用杀受益'],
+            },
+        ],
         trigger: { player: 'useCard' },
         forced: true,
         filter(event, player) {
@@ -94,13 +112,20 @@ export const skill = {
     // ── 触发技·秘策（源 st_mice = TriggerSkill EventPhaseStart NotActive，L3697-3720）──
     // 当一名其他角色的回合结束后，若其拥有祝福或护盾，你可以弃置一张【杀】，移除其1层祝福或护盾。
     bts_sk_mice: {
+        bts_profile: [
+            {
+                timing: '他人回合结束后', condition: '其有祝福或护盾，弃杀', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '移除一层祝福或护盾', tags: ['弃杀', '移除护盾'],
+            },
+        ],
         trigger: { global: 'phaseAfter' },
         logTarget: 'player',
         filter(event, player) {
             // 源 L3704-3709：其他角色回合结束且拥有祝福/护盾，且手牌有【杀】可弃
             return (
                 event.player !== player &&
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 Object.keys(event.player.storage || {}).some(
                     (key) =>
                         (key.startsWith('bts_bless_') || key === 'bts_shield') &&
@@ -130,7 +155,7 @@ export const skill = {
             const cards = await player
                 .chooseCard(
                     'h',
-                    (card) => get.name(card) === 'sha',
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '弃置一张【杀】',
                 )
                 // AI 口径：候选已过滤为【杀】，弃价值最低者
@@ -209,7 +234,7 @@ export const translate = {
     bts_sk_yazhi_ab: '压制',
     bts_sk_yazhi_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，这些角色各附加1层诅咒。`,
     bts_sk_caiji: '采集',
-    bts_sk_caiji_info: `锁定技，当你使用【杀】指定处于异常或拥有诅咒的目标后，你回复1点${get.poptip('bts_glossary_nuqi_faq')}。`,
+    bts_sk_caiji_info: `锁定技，当你使用【杀】指定处于异常或拥有诅咒的目标后，每有一名符合条件的目标，你回复1点${get.poptip('bts_glossary_nuqi_faq')}（多目标可叠加，同一目标同时符合只计1次）。`,
     bts_sk_mice: '秘策',
     bts_sk_mice_info: `当一名其他角色的回合结束后，若其拥有${get.poptip('bts_glossary_bless_faq')}或${get.poptip('bts_glossary_hudun_faq')}，你可以弃置一张【杀】，`
         + `移除其1层${get.poptip('bts_glossary_bless_faq')}或${get.poptip('bts_glossary_hudun_faq')}。`,
@@ -225,7 +250,7 @@ export const translate = {
 
 export const simpleTranslate = {
     bts_sk_yazhi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1诅咒`,
-    bts_sk_caiji_info: `锁；用杀指定异常/诅咒目标后，+1${get.poptip('bts_glossary_nuqi_faq')}`,
+    bts_sk_caiji_info: `锁；用杀指定异常/诅咒目标后，每有一名符合条件的目标+1${get.poptip('bts_glossary_nuqi_faq')}（多目标可叠加，同一目标只计1次）`,
     bts_sk_mice_info: `其他角色回合结束后若其有${get.poptip('bts_glossary_bless_faq')}/${get.poptip('bts_glossary_hudun_faq')}，可-1杀移除1层`,
 };
 

@@ -5,7 +5,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'yijie';
 export const title = '量子·巡猎·无铭的英灵'; // 属性·命途
 export const intro =
-    `${B('Archer')}用${get.poptip('bts_glossary_nature_dark_faq')}${get.poptip('bts_sk_jianzhi')}攒${get.poptip('bts_sk_xinyan')}，拿双杀放${get.poptip('bts_sk_luoxuan')}。`;
+    `${B('Archer')}　五点${get.poptip('bts_glossary_nuqi_faq')}发动${get.poptip('bts_sk_jianzhi')}，打出量子伤害并拿两枚${get.poptip('bts_sk_xinyan')}。别人打伤目标，你就能花一枚追杀再摸牌。${get.poptip('bts_sk_luoxuan')}要弃两张【杀】打一点${get.poptip('bts_glossary_bless_critical_faq')}，手牌剩不到两张就结束出牌。` +
+    `<br><b>主公</b>　有${get.poptip('bts_glossary_xingqi_faq')}时用${get.poptip('bts_sk_jianzhi')}打带盾的人。` +
+    `<br><b>忠臣</b>　等主公出手，${get.poptip('bts_sk_xinyan')}跟上。` +
+    `<br><b>反贼</b>　把追杀留给主公，别急着花在忠臣身上。` +
+    `<br><b>内奸</b>　单挑时少指望追杀，多攒【杀】给${get.poptip('bts_sk_luoxuan')}。` +
+    `<br><b>克制</b>　拆他手牌，迫使他提前结束出牌。`;
 
 export const character = {
     bts_ch_archer: {
@@ -24,6 +29,13 @@ export const skill = {
     // ── 终结技·剑制（源 st_jianzhi = SkillCard + ZeroCardViewAsSkill，L9381-9410）──
     // 出牌阶段，失5怒气，对一名其他角色造成1点量子伤害（星启为2点贯通量子伤害），获得2枚心眼。
     bts_sk_jianzhi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '对一人造成伤害并获得心眼', tags: ['直接伤害', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -93,6 +105,13 @@ export const skill = {
     // 其他角色之间造成伤害后，可弃1枚心眼并摸一张牌（源版所得牌标记为【杀】；无名杀简化为
     // 直接摸一张——见迁移记录「简化」）。
     bts_sk_xinyan: {
+        bts_profile: [
+            {
+                timing: '他人受到非自己造成的伤害后', condition: '支付一枚心眼', cost: '心眼',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '视为对其用杀并摸牌展示', tags: ['观察伤害', '视为杀', '过牌'],
+            },
+        ],
         trigger: { global: 'damageEnd' },
         // frequent:'check'：他人互伤频发，受伤者为敌方且【杀】命中估值为正时
         // 引擎自动确认，免去每次手点；不成立时照常弹询问。check 与 cost 内联 ai 共用同一判断。
@@ -156,6 +175,13 @@ export const skill = {
     // 出牌阶段弃两张【杀】对一名其他角色造成1点暴击伤害；手牌<2或螺旋≥5时结束出牌阶段
     //（源仅要求手牌≥2、无次数限制；L9818 usedTimes 仅播报动画）。
     bts_sk_luoxuan: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃两张杀', cost: '弃两张杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '对他人造成伤害，手牌不足两张或螺旋达五层则结束', tags: ['弃杀', '双杀', '出牌弃杀', '直接伤害'],
+            },
+        ],
         enable: 'phaseUse',
         filterCard: (card) => get.name(card) === 'sha', // 源 view_filter（L9472）：【杀】
         position: 'h',
@@ -168,7 +194,7 @@ export const skill = {
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_luoxuan');
             const target = event.targets[0];
-            await player.discard(event.cards); // 源 L9477-9480：addSubcard 弃两张【杀】
+            // 两张杀已由 useSkill 的默认弃牌流程支付。
             // 源 L9460：reason 含 "_critical" 的暴击伤害
             const damage = target.damage(player, 1, 'nocard');
             damage.reason = 'bts_sk_luoxuan_bts_reason_critical';
@@ -243,9 +269,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_jianzhi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}对1名其他角色造成量子属性伤害，得2${get.poptip('bts_sk_xinyan')}`,
-    bts_sk_xinyan_info: `其他角色受到非你伤害后，可-1${get.poptip('bts_sk_xinyan')}，视为对其用杀并+1牌展示`,
-    bts_sk_luoxuan_info: `出牌阶段-2杀对1名其他角色造成${get.poptip('bts_glossary_bless_critical_faq')}伤害并+1${get.poptip('bts_glossary_abnormal_luoxuan_faq')}`,
+    bts_sk_jianzhi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}对1名其他角色造成1点${get.poptip('bts_glossary_nature_dark_dmg_faq')}伤害（${get.poptip('bts_glossary_xingqi_faq')}时为2点${get.poptip('bts_glossary_guantong_faq')}伤害并附加${get.poptip('bts_glossary_nature_dark_faq')}），+2${get.poptip('bts_sk_xinyan')}`,
+    bts_sk_xinyan_info: `其他角色受到你以外角色造成的伤害后，可-1枚${get.poptip('bts_sk_xinyan')}标记，视为对其用杀，然后+1牌并展示此牌`,
+    bts_sk_luoxuan_info: `出牌阶段，-2杀对1名其他角色造成1点${get.poptip('bts_glossary_bless_critical_faq')}伤害并+1层${get.poptip('bts_glossary_abnormal_luoxuan_faq')}；若你的手牌少于2张或${get.poptip('bts_glossary_abnormal_luoxuan_faq')}达到5层，此出牌阶段结束`,
 };
 
 // 默认读音把拉丁名逐字符拆开（A r c h e r）：按叁岛式以整词覆盖。

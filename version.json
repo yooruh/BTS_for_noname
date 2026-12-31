@@ -2,28 +2,29 @@
   "defaultBranch": "main",
   "versions": [
     {
-      "extensionVersion": "26.12.20.0",
+      "extensionVersion": "27.1.1.3",
       "gameVersion": ">=1.11.2",
-      "branch": "main",
+      "branch": "v27.1.1.3",
       "description": "崩铁杀开发版本",
       "highlights": [
-        "优化了打包逻辑，将较小存储占用的版本作为崩铁杀默认版本",
-        "优化了技能AI及技能描述和结算提示，简化了部分技能的操作",
-        "调整了针对太阳神底层差异导致的机制适配，现在的底层函数更偏向于无名杀原生功能",
-        "调整了部分角色的强度"
+        "修复了部分机型安装组件失败的问题",
+        "优化了部分角色的技能结算，为无名杀特有的代码重写了部分描述",
+        "优化身份局的选将与技能配合，AI 引爆异常前会考虑队友的行动顺序、护盾和减伤",
+        "修复联机演出等待和可选内容断点续传问题，导入旧版资源时默认保留新版文件"
       ],
       "zip": {
-        "filename": "26.12.20.0-code.zip",
-        "size": 830289,
-        "md5": "65774c355d49156c302891663a6e9f47",
-        "tag": "v26.12.20.0-code-zip",
+        "filename": "27.1.1.3-code.zip",
+        "size": 923905,
+        "md5": "f26080223889b928702d7cb630ddcb64",
+        "tag": "v27.1.1.3-code-zip",
         "branch": "zips"
       },
       "package": {
-        "filename": "26.12.20.0崩铁杀.zip",
-        "size": 264782968,
-        "md5": "7d373ceddce37adb1dad4ae018d6452a",
-        "tag": "v26.12.20.0-code-zip"
+        "filename": "27.1.1.3崩铁杀.zip",
+        "size": 264876584,
+        "md5": "7619c4c6f568fea8d8b9665224be72a8",
+        "tag": "v27.1.1.3-code-zip",
+        "assetName": "27.1.1.3.zip"
       }
     }
   ]

@@ -4,8 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'gongsi';
 export const title = '量子·欢愉·激浪跃金'; // 属性·命途
 export const intro =
-    `${B('砂金·戏浪')}给目标贴上量子${get.poptip('bts_glossary_yuansu_faq')}，${get.poptip('bts_glossary_bless_reyi_faq')}攒满后把手牌补回五张。` +
-    `<li>${B('砂金·戏浪')}是欢愉角色：其造成的伤害会被欢愉规则取消，唯有处于${get.poptip('bts_glossary_huanju_shengge_faq')}时例外（阿哈·【欢愉万相】赋予，至其回合结束）——因此其杀伤依赖「失去体力」类效果（如${B(get.poptip('bts_sk_shengju'))}）。`;
+    `${B('砂金·戏浪')}　挨打时可弃【杀】发动${get.poptip('bts_sk_resha')}。${get.poptip('bts_glossary_bless_reyi_faq')}攒到十层，${get.poptip('bts_sk_paozhu_funny')}能把手牌补到五张。${get.poptip('bts_sk_shengju')}让目标有机会失去体力，选中的人全命中才会再来一次。` +
+    `<br><b>主公</b>　留【杀】应付第一轮围攻。` +
+    `<br><b>忠臣</b>　给攻击主公的人附上${get.poptip('bts_glossary_nature_dark_faq')}，方便队友接着打。` +
+    `<br><b>反贼</b>　只选主公，更容易满足全员命中的条件。` +
+    `<br><b>内奸</b>　靠${get.poptip('bts_sk_resha')}攒${get.poptip('bts_glossary_bless_reyi_faq')}，等${get.poptip('bts_sk_paozhu_funny')}补满手牌再和主公拼血。` +
+    `<br><b>克制</b>　先破坏他的手牌，${get.poptip('bts_glossary_bless_reyi_faq')}快满时别用小伤害帮他补牌。`;
 
 export const character = {
     bts_ch_shajin_xilang: {
@@ -20,6 +24,13 @@ export const skill = {
     // ── 终结技·胜局（源 st_shengju = SkillCard + ZeroCardViewAsSkill，L10234-10258）──
     // 出牌阶段，失5怒气，令任意名其他角色附加量子属性，你附加8层热意和4层契约祝福。
     bts_sk_shengju: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒，至少一个其他目标', cost: '5怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给自己英姿和热意，给目标属性并按概率令其失去体力', tags: ['令他人失血', '自有英姿', '附元素', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -95,13 +106,20 @@ export const skill = {
     // ── 触发技·热砂（源 st_resha = TriggerSkill DamageInflicted，L10260-10287）──
     // 你受到伤害时，可弃置一张【杀】，令所有量子/睡眠角色（含伤害来源）附加量子属性，你附加4层热意。
     bts_sk_resha: {
+        bts_profile: [
+            {
+                timing: '自己受到伤害时', condition: '弃杀', cost: '弃杀',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给来源及相应状态角色附加属性，自己获得热意', tags: ['弃杀', '自身受伤', '附元素'],
+            },
+        ],
         trigger: { player: 'damageBegin2' },
         filter(event, player) {
             // 源 L10263-10265 + L10274：受伤且可弃【杀】（弃牌放 cost）；目标集 = 量子/睡眠角色 ∪
             // 伤害来源，集为空不触发（免白弃）。
             return (
                 event.num > 0 &&
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 (game.hasPlayer(
                     (target) =>
                         lib.bts.api.getNature(null, target) === 'dark' ||
@@ -117,8 +135,7 @@ export const skill = {
                     '热砂：是否弃置一张【杀】？',
                     'h',
                     (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                 )
                 // AI 口径：弃1【杀】换4层热意（热意≥6时补至10触发抛注补牌）+量子/睡眠角色与来源各附暗；
                 // 分数≤0 引擎取消=不发动（源 AI st_resha 有【杀】即愿挨打换收益，StarRail-ai.lua L3829）
@@ -168,6 +185,13 @@ export const skill = {
     // ── 锁定技·抛注（源 st_paozhu_funny = TriggerSkill Compulsory MarkChanged，L10289-10304）──
     // 热意达到10层时（每局限一次），将手牌补至五张。
     bts_sk_paozhu_funny: {
+        bts_profile: [
+            {
+                timing: '热意达到十层', condition: '限定，下一次欢愉时刻重置', cost: '无',
+                target: '自身', choice: '自动', duration: '至下次欢愉时刻',
+                effect: '欢愉行动补至五张', tags: ['限定补牌', '欢愉行动'],
+            },
+        ],
         // 欢愉技标签：funnyPlayer 以此判定「拥有欢愉行动」（utils.funnyPlayer）
         bts_funny_skill: true,
         trigger: { player: 'addMark' },
@@ -241,11 +265,11 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_shengju_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各附加量子，你+8层${get.poptip('bts_glossary_bless_reyi_faq')}和4层${get.poptip('bts_glossary_bless_yingzi_faq')}；`
-        + `目标各以15.6%+${get.poptip('bts_glossary_bless_funny_faq')}每层10%的概率-1体力，全部成功则移除一半${get.poptip('bts_glossary_bless_funny_faq')}并重复`,
-    bts_sk_resha_info: `受到伤害时，可-1杀，令伤害来源和所有量子属性或${get.poptip('bts_glossary_abnormal_sleep_faq')}角色各附加量子，你+4层${get.poptip('bts_glossary_bless_reyi_faq')}`,
-    bts_sk_paozhu_funny_info: `锁；${get.poptip('bts_glossary_funny_skill_faq')}；${get.poptip('bts_glossary_bless_reyi_faq')}≥10执行${get.poptip('bts_glossary_funny_act_faq')}：手牌补至5张；`
-        + `此后下次${get.poptip('bts_glossary_funny_time_faq')}，${get.poptip('bts_glossary_bless_reyi_faq')}全部换为${get.poptip('bts_glossary_bless_funny_faq')}（技能视为未发动）`,
+    bts_sk_shengju_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}并选至少1名其他角色，目标各附加量子，你+8层${get.poptip('bts_glossary_bless_reyi_faq')}和4层${get.poptip('bts_glossary_bless_yingzi_faq')}；`
+        + `随后目标各以15.6%+${get.poptip('bts_glossary_bless_funny_faq')}每层10%的概率-1体力，全部成功则你移除一半${get.poptip('bts_glossary_bless_funny_faq')}并重复此流程（欢愉祝福不足2层时不再重复）`,
+    bts_sk_resha_info: `受到伤害时，可-1杀（需有伤害来源或场上存在量子/睡眠角色），令伤害来源和所有附有量子或处于${get.poptip('bts_glossary_abnormal_sleep_faq')}的角色各附加量子，你+4层${get.poptip('bts_glossary_bless_reyi_faq')}`,
+    bts_sk_paozhu_funny_info: `锁；${get.poptip('bts_glossary_funny_skill_faq')}；拥有不少于10层${get.poptip('bts_glossary_bless_reyi_faq')}后执行${get.poptip('bts_glossary_funny_act_faq')}：手牌补至5张；`
+        + `此后你下次${get.poptip('bts_glossary_funny_time_faq')}开始时，将你的${get.poptip('bts_glossary_bless_reyi_faq')}全部换为${get.poptip('bts_glossary_bless_funny_faq')}，且此技能视为未发动过`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

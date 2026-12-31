@@ -18,7 +18,6 @@ bts_sk_shihun_tail          # 白厄·弑魂——收尾追击
 bts_sk_canmeng_blocker      # 黄泉·残梦——封锁技（skillBlocker 机制）
 bts_sk_guiji                # 花火·诡计
 bts_sk_pingfu               # 藿藿·凭附
-bts_sk_yeying               # 长夜月·夜影
 bts_sk_aishi                # 昔涟·爱诗
 bts_sk_jungong              # 刻律德菈·军功
 bts_sk_funny_lock           # 欢愉取消伤害，规则技

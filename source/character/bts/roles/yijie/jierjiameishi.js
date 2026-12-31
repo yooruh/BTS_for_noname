@@ -1,12 +1,17 @@
 // 吉尔伽美什（源 animal.lua L9909-10032）—— 兴致阈值与王之三技。
-// 技能：乖离（终结技·群体虚数通常伤害）、财宝（跳过摸牌+兴致积累，觉醒技）、悦王（他人必杀后增幅）、
+// 技能：乖离（终结技·群体电通常伤害）、财宝（跳过摸牌+兴致积累，觉醒技）、悦王（他人必杀后增幅）、
 //       承认（摸牌阶段把兴致转为摸牌）、允许（他人回合结束获兴致）、背负（手牌【杀】当【过河拆桥】）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 import { extensionPath } from '../../../../tool/utils/paths.js';
 export const sort = 'yijie';
 export const title = '雷·毁灭·古老的英雄王'; // 属性·命途
 export const intro =
-    `${B('吉尔伽美什')}用${get.poptip('bts_sk_caibao')}跳过摸牌阶段积蓄${get.poptip('bts_glossary_xingzhi_faq')}，达到10枚后觉醒取得${get.poptip('bts_sk_wanglai_chengren')}，摸牌阶段按${get.poptip('bts_glossary_xingzhi_faq')}数多摸牌。`;
+    `${B('吉尔伽美什')}　开局跳过摸牌，得靠别人回合结束时送${get.poptip('bts_glossary_xingzhi_faq')}。攒满十枚觉醒后就能多摸牌，但【杀】也变成了【过河拆桥】。别人开${get.poptip('bts_glossary_ultimate_faq')}会送你增幅，趁机用${get.poptip('bts_sk_guaili')}打多人。` +
+    `<br><b>主公</b>　手牌紧，先留防牌等忠臣送${get.poptip('bts_glossary_xingzhi_faq')}。` +
+    `<br><b>忠臣</b>　觉醒后拆掉能威胁主公的武器。` +
+    `<br><b>反贼</b>　把主公的防具拆掉，再开${get.poptip('bts_sk_guaili')}。` +
+    `<br><b>内奸</b>　趁人多攒够${get.poptip('bts_glossary_xingzhi_faq')}，单挑前存些伤害锦囊。` +
+    `<br><b>克制</b>　别送${get.poptip('bts_glossary_xingzhi_faq')}，趁他还摸不到牌时逼他交【闪】。`;
 
 export const character = {
     bts_ch_jierjiameishi: {
@@ -19,8 +24,15 @@ export const character = {
 
 export const skill = {
     // ── 终结技·乖离（源 max_guaili = SkillCard + ZeroCardViewAsSkill，L9922-9945）──
-    // 出牌阶段，失5怒气，对任意名其他角色各造成1点虚数通常伤害。
+    // 出牌阶段，失5怒气，对任意名其他角色各造成1点电通常伤害。
     bts_sk_guaili: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给目标电伤害', tags: ['直接伤害', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -39,15 +51,15 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_guaili');
             lib.bts.api.loseAngry(player, 5); // 源 L9916：LoseAngry(player, 5)
             for (const target of event.targets) {
-                // 源 L9918：reason 含 "_light_common"（虚数属性 + 通常伤害，_common 使 reason 不触发特殊伤害）
+                // 源 V2.7 L11068：电属性通常伤害。
                 const damage = target.damage(player, 1, 'nocard');
-                damage.reason = 'bts_sk_guaili_bts_reason_common_light';
-                lib.bts.api.setDamageNature(damage, 'light');
+                damage.reason = 'bts_sk_guaili_bts_reason_common_elec';
+                lib.bts.api.setDamageNature(damage, 'elec');
                 await damage;
             }
         },
         ai: {
-            // AI 口径：5怒气换「敌各1点虚数通常伤害」；无敌人不发动，敌数≥2 时群体收益最高
+            // AI 口径：5怒气换「敌各1点电通常伤害」；无敌人不发动，敌数≥2 时群体收益最高
             //（源 max_guaili，animal.lua L9922-9945）
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_guaili')) return -1;
@@ -66,17 +78,24 @@ export const skill = {
     // 锁定技，你跳过摸牌阶段；其他角色回合结束时，其可以令你获得1枚兴致。
     // 觉醒技，你的兴致达到10枚后觉醒：获得承认、允许、背负，然后本技能失效（不再跳过摸牌阶段）。
     bts_sk_caibao: {
-        // 源 L9952-9955：EventPhaseChanging to Draw 跳过摸牌；无名杀以准备阶段 player.skip('phaseDraw')
-        // 预标（skipList 于摸牌阶段起始检查，等效整段跳）。
-        trigger: { global: 'phaseAfter', player: 'phaseZhunbeiBegin' },
+        bts_profile: [
+            {
+                timing: '觉醒前', condition: '跳过摸牌阶段，其他角色回合末可给标记', cost: '无',
+                target: '其他角色', choice: '自动含可选分支', duration: '按效果结算',
+                effect: '累积十枚觉醒并换技', tags: ['跳摸', '观察他人回合'],
+            },
+        ],
+        // 每个摸牌阶段单独判定，避免仅有准备阶段时把跳过标记留给下一个回合。
+        trigger: { global: 'phaseAfter', player: 'phaseChange' },
         forced: true,
         filter(event, player, triggername) {
-            // 源 L9938：他人回合结束才触发（triggername 判变体，event.name 是基名）
-            return triggername === 'phaseAfter' ? event.player !== player : true;
+            if (triggername === 'phaseAfter') return event.player !== player && event.player.isIn();
+            const next = event.phaseList?.[event.num]?.split(/[|-]/)[0];
+            return next === 'phaseDraw' && !player.skipList.includes('phaseDraw');
         },
         async content(event, trigger, player) {
-            if (event.triggername === 'phaseZhunbeiBegin') {
-                player.skip('phaseDraw'); // 源 L9955：skip(Player_Draw)
+            if (event.triggername === 'phaseChange') {
+                player.skip('phaseDraw');
                 return;
             }
             // 源 L9941-9944：其他角色回合结束，其可令你获得1枚兴致
@@ -101,10 +120,11 @@ export const skill = {
             if (player.countMark('bts_mk_xingzhi') < 10) return; // 源 L9945：未达10枚
             // 源 L9946-9948：达到10枚 → 取得承认/允许/背负。觉醒技用 awakenSkill 失效：财宝留在技能栏
             // （显示为已觉醒），跳过摸牌阶段与赠兴致一并停止，摸牌阶段此后由承认结算。
-            // 内部子技能，不触发 changeSkills 事件
-            await player.addSkill('bts_sk_wanglai_chengren');
-            await player.addSkill('bts_sk_wanglai_yunxu');
-            await player.addSkill('bts_sk_wanglai_beifu');
+            await player.addSkills([
+                'bts_sk_wanglai_chengren',
+                'bts_sk_wanglai_yunxu',
+                'bts_sk_wanglai_beifu',
+            ]);
             player.awakenSkill('bts_sk_caibao');
         },
     },
@@ -113,6 +133,14 @@ export const skill = {
     // 锁定技，摸牌阶段额定摸牌数+兴致数，然后弃置全部兴致。
     // 觉醒时由财宝赋予；财宝因觉醒失效后摸牌阶段恢复，此技能才真正生效。
     bts_sk_wanglai_chengren: {
+        bts_acquire: '财宝觉醒后',
+        bts_profile: [
+            {
+                timing: '觉醒后摸牌阶段', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '消耗标记多摸等量牌', tags: ['过牌'],
+            },
+        ],
         charlotte: true,
         // 计数子技随本技能一同展开（角标仍由标记生命周期在 addMark 时挂载）
         group: ['bts_sk_wanglai_chengren_count'],
@@ -151,6 +179,14 @@ export const skill = {
     // ── 关联技·允许（源 wanglai_yunxu = TriggerSkill Compulsory EventPhaseStart，L9961-9978）──
     // 锁定技，令你获得过兴致的角色回合结束时，你获得2枚兴致（源1枚，当前设计+1）。
     bts_sk_wanglai_yunxu: {
+        bts_acquire: '财宝觉醒后',
+        bts_profile: [
+            {
+                timing: '觉醒后其他人回合末', condition: '对方曾给过标记', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获两枚标记', tags: ['观察他人回合'],
+            },
+        ],
         charlotte: true,
         trigger: { global: 'phaseAfter' },
         forced: true,
@@ -171,6 +207,14 @@ export const skill = {
     // 锁定技，你的手牌【杀】视为【过河拆桥】：【杀】不能直接使用/响应，只能经本技能当【过河拆桥】用。
     // 源为 FilterSkill 强制全局替换；无名杀以 mod 屏蔽原牌 + viewAs 转化近似（参照 new_jiangchi3 范式）。
     bts_sk_wanglai_beifu: {
+        bts_acquire: '财宝觉醒后',
+        bts_profile: [
+            {
+                timing: '觉醒后用牌', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '杀视为过河拆桥', tags: ['破坏装备', '拆牌'],
+            },
+        ],
         charlotte: true,
         enable: 'chooseToUse',
         filterCard(card) {
@@ -210,6 +254,13 @@ export const skill = {
     // ── 触发技·悦王（源 st_yuewang = TriggerSkill Compulsory CardFinished，L10012-10031）──
     // 锁定技，其他角色发动终结技后，你附加1层增幅祝福。
     bts_sk_yuewang: {
+        bts_profile: [
+            {
+                timing: '他人发动终结技后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获增幅', tags: ['观察终结技'],
+            },
+        ],
         // 源 st_yuewang 是 Compulsory 锁定技（L10027），非终结技——不标 bts_ultimate
         trigger: { global: 'useSkillAfter' },
         forced: true,
@@ -242,7 +293,7 @@ export const translate = {
     bts_ch_jierjiameishi: '吉尔伽美什',
     bts_sk_guaili: '天地乖离•开辟之星',
     bts_sk_guaili_ab: '乖离',
-    bts_sk_guaili_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，对这些角色各造成1点${get.poptip('bts_glossary_nature_light_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}。`,
+    bts_sk_guaili_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，对这些角色各造成1点${get.poptip('bts_glossary_nature_elec_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}。`,
     bts_sk_caibao: '财宝',
     bts_sk_caibao_info: `锁定技，你跳过摸牌阶段；其他角色回合结束时，其可以令你获得1枚${get.poptip('bts_glossary_xingzhi_faq')}。觉醒技，当${get.poptip('bts_glossary_xingzhi_faq')}达到10枚后觉醒：你获得${get.poptip('bts_sk_wanglai_chengren')}、${get.poptip('bts_sk_wanglai_yunxu')}和${get.poptip('bts_sk_wanglai_beifu')}，`
         + `然后本技能失效。`,
@@ -274,9 +325,8 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_guaili_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色各造成1点虚数属性${get.poptip('bts_glossary_dmg_normal_faq')}`,
-    bts_sk_caibao_info: `锁；你跳过摸牌阶段；其他角色的回合结束时，其可令你+1${get.poptip('bts_glossary_xingzhi_faq')}；觉；达到10枚后获得${get.poptip('bts_sk_wanglai_chengren')}${get.poptip('bts_sk_wanglai_yunxu')}${get.poptip('bts_sk_wanglai_beifu')}，`
-        + `本技能失效`,
+    bts_sk_guaili_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色各造成1点${get.poptip('bts_glossary_nature_elec_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}`,
+    bts_sk_caibao_info: `锁；你跳过摸牌阶段；其他角色的回合结束时，其可令你+1${get.poptip('bts_glossary_xingzhi_faq')}；觉；${get.poptip('bts_glossary_xingzhi_faq')}达到10枚时获得${get.poptip('bts_sk_wanglai_chengren')}、${get.poptip('bts_sk_wanglai_yunxu')}、${get.poptip('bts_sk_wanglai_beifu')}，本技能失效`,
     bts_sk_yuewang_info: `锁；其他角色发动${get.poptip('bts_glossary_ultimate_faq')}后，你+1层${get.poptip('bts_glossary_bless_zengfu_faq')}`,
 };
 

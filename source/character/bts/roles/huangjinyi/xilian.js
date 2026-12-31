@@ -7,7 +7,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'huangjinyi';
 export const title = '冰·记忆·往昔的涟漪'; // 属性·命途
 export const intro =
-    `${B('昔涟')}攒${get.poptip('bts_glossary_jiyi_faq')}给拥有可受${get.poptip('bts_sk_aishi')}影响技能的同伴铺路：把${get.poptip('bts_sk_aishi')}交给他们，攒够${get.poptip('bts_glossary_jiyi_faq')}就开${get.poptip('bts_sk_letu')}、抛${get.poptip('bts_glossary_ultimate_faq')}，自己手里的${get.poptip('bts_glossary_ultimate_faq')}也能少花力气。`;
+    `${B('昔涟')}　用【杀】或【决斗】攒${get.poptip('bts_glossary_jiyi_faq')}，后者一次攒三枚。${get.poptip('bts_sk_shiyue')}给能受强化的角色${get.poptip('bts_sk_aishi')}，其他人改摸三张。拿到${get.poptip('bts_sk_letu')}后可把【杀】当【决斗】，持有${get.poptip('bts_sk_aishi')}的人打出伤害还能替你攒牌。` +
+    `<br><b>主公</b>　${get.poptip('bts_glossary_xingqi_faq')}首次只需十二枚${get.poptip('bts_glossary_jiyi_faq')}，把额外回合给能出手的忠臣。` +
+    `<br><b>忠臣</b>　主公缺手牌时，先看他拿到的是${get.poptip('bts_sk_aishi')}还是三张牌。` +
+    `<br><b>反贼</b>　把${get.poptip('bts_glossary_extra_st_faq')}给能直接打主公的同伴。` +
+    `<br><b>内奸</b>　可把${get.poptip('bts_sk_aishi')}给自己，用【决斗】逼主公交【杀】。` +
+    `<br><b>克制</b>　别在回合结束时送她${get.poptip('bts_glossary_jiyi_faq')}，留【杀】接决斗。`;
 
 export const character = {
     bts_ch_xilian: {
@@ -50,13 +55,30 @@ export function hasAishiAffectedSkill(player) {
 export const skill = {
     // ── 终结技·誓约（源 st_shiyue = SkillCard + ZeroCardViewAsSkill，L9116-9161）──
     // 出牌阶段，弃24枚记忆（星启或已发动过则为12枚）并选择一名角色：若其拥有可受爱诗影响的技能，其获得爱诗；
-    // 否则其摸三张牌。首次发动后你获得乐土，并选择任意名角色获得怒气豁免；
-    // 若你为星启，这些角色各执行一个额外回合。
+    // 否则其摸三张牌。首次发动后你获得乐土，你与任意名其他角色各获得一次怒气豁免；
+    // 若你为星启，你与这些角色各执行一个额外回合。
     bts_sk_shiyue: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '支付记忆，目标有爱诗强化技能', cost: '记忆',
+                target: '可选自身', choice: '可选', duration: '按效果结算',
+                effect: '授予爱诗，首次自己获得乐土并与任意名其他角色各获得一次免怒', tags: ['授爱诗', '爱诗受益', '终结技'],
+            },
+            {
+                timing: '出牌阶段', condition: '支付记忆，目标无爱诗强化技能', cost: '记忆',
+                target: '可选自身', choice: '可选', duration: '按效果结算',
+                effect: '目标摸三张，首次由昔涟获得乐土并与任意名其他角色各获得一次免怒', tags: ['补给他人', '有来源获牌', '非爱诗目标', '爱诗受益', '终结技'],
+            },
+            {
+                timing: '出牌阶段', condition: '星启且首次完成誓约', cost: '无',
+                target: '自身及其他角色', choice: '自动', duration: '按效果结算',
+                effect: '你与所选的其他角色各执行一个额外回合', tags: ['赠回合', '爱诗受益', '终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         bts_ultimate_angry: false, // 资源型必杀（记忆发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryUltimate 门控）
-        // audit-choosetarget: skip  —— 首次发动分支的金黄裔挠怒豁免是次级分发（0..many，依赖本分支是否首次），无法上提；0下限为合法「不豁免」
+        // audit-choosetarget: skip  —— 首次发动才分配免怒。本人固定一次，其他角色可不选。
         enable: 'phaseUse',
         filter(event, player) {
             // 源 enabled_at_play（L9157-9160）：记忆 ≥ n（星启/已发动过为12，否则24）
@@ -92,16 +114,17 @@ export const skill = {
                 // 子技能（牌堆引擎/使出）随父显式挂载，保证 mark 展示与 enable 按钮（group 只挂 trigger）
                 // 内部子技能，不触发 changeSkills 事件
                 await player.addSkill(['bts_sk_letu', 'bts_sk_letu_pile', 'bts_sk_letu_use']);
-                lib.bts.api.addMark(player, 'bts_mk_letu_active', 1);
+                if (!player.countMark('bts_mk_letu_active'))
+                    lib.bts.api.addMark(player, 'bts_mk_letu_active', 1);
                 // 源 L9140：setPlayerMark(player, "st_zhongyuan", 0) —— 誓约获得的乐土为永久
                 // （清除"众愿"临时乐土标记，避免被下个自己回合结束回收）
                 player.setStorage('bts_mk_zhongyuan_used', false, true);
-                // 源 L9144：askForUseCard("@@st_shiyue_st_letu!") —— 选择任意名角色
+                // 本人单独结算。此处只选其他角色，避免重复发放。
                 const result = await player
                     .chooseTarget(
-                        '誓约：选择任意名角色获得怒气豁免',
+                        '誓约：你获得一次怒气豁免，可另选任意名其他角色一同获得',
                         [0, Infinity],
-                        () => true,
+                        (card, owner, target) => target !== owner,
                         (target) => get.attitude(player, target),
                     )
                     .forResult();
@@ -164,6 +187,13 @@ export const skill = {
     // ── 锁定技·追忆（源 st_zhuiyi = TriggerSkill Compulsory CardUsed，L9163-9178）──
     // 当你使用【杀】或【决斗】后，获得1枚记忆；【决斗】改为3枚。
     bts_sk_zhuiyi: {
+        bts_profile: [
+            {
+                timing: '用杀或决斗后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获记忆，决斗更多', tags: ['用杀受益'],
+            },
+        ],
         trigger: { player: 'useCard' },
         forced: true,
         filter(event) {
@@ -176,29 +206,28 @@ export const skill = {
         },
     },
 
-    // ── 触发技·众愿（源 st_zhongyuan = TriggerSkill EventPhaseStart NotActive，L9180-9205）──
-    // 一名角色的回合结束时：若其不为你，其可以令你获得1枚记忆标记；否则，若你没有"乐土"，
-    // 你可以弃置一张【杀】获得3枚记忆标记，于下个回合的回合结束前拥有乐土（临时乐土）。
-    // （无名杀 phaseAfter 即回合结束事件，与源 EventPhaseStart+NotActive 同义；
-    //   临时乐土于下个自己的回合结束时回收，源 L9187-9189 同款。）
-    // 结构：「他人回合结束 +1 记忆」（源 L9191-9193，每名他人的回合都来一次、纯收益）拆为子技能
-    //   other 并标 frequent——引擎 checkFrequent 命中即给 chooseBool 打 frequentSkill，chooseBool 见之
-    //   直接 ui.click.ok()（content.js:3607-3621 / 7676），免去每回合手动点确定；可选性质不变
-    //   （仍走 chooseBool，只是自动确认）。自己回合结束的复杂交互（弃【杀】重获乐土）留在本技能
-    //   cost/content，不受影响——子技能 filter 已排除自己回合。
+    // 众愿（源 st_zhongyuan，L9543-9566，D-058）。他人回合由回合结束者决定，自己的回合处理临时乐土。
     bts_sk_zhongyuan: {
+        bts_profile: [
+            {
+                timing: '他人回合结束时', condition: '由其决定', cost: '无',
+                target: '自身', choice: '他人决定', duration: '按效果结算',
+                effect: '可获得一枚记忆', tags: ['观察他人回合'],
+            },
+            {
+                timing: '自己回合结束时', condition: '无乐土，弃杀', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '至自己下个回合结束时',
+                effect: '获三枚记忆并临时获得乐土', tags: ['弃杀'],
+            },
+        ],
         trigger: { player: 'phaseAfter' },
         // 子技能随父挂载（expandSkills 按 group 展开；本库范式：bts_sk_shijie_damage / bts_sk_liubu_take）
         group: ['bts_sk_zhongyuan_other'],
-        // 本体范式（界限突破·奋励 refenli、一将成名·奋励 fenli：group + subfrequent + subSkill 子技自带 frequent）：
-        // subfrequent 把「自动发动」开关挂到本技能条目上，控制 <父>_<子>（get/index.js 读它渲染开关；
-        // ui/click autoskill2 写 autoskilllist；chooseBool 再读 autoskilllist 决定是否自动确认）。
-        subfrequent: ['other'],
         filter(event, player) {
             // 源 L9187-9196：自己回合结束 → 有临时乐土需回收 / 无乐土且手牌有【杀】可弃
             if (player.hasSkill('bts_sk_letu'))
                 return player.getStorage('bts_mk_zhongyuan_used', false);
-            return player.getCards('h').some((card) => get.name(card) === 'sha');
+            return player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             // trigger=phaseAfter 事件（仅自己回合——他人回合的「+1 记忆」已移入子技能 other）
@@ -214,9 +243,7 @@ export const skill = {
             event.result = await player
                 .chooseCard(
                     'h',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '众愿：是否弃置一张【杀】获得3枚记忆并重获乐土？',
                 )
                 // cost 型内层：最高分≤0 即取消（引擎 ai/basic.js）。3枚记忆可推进誓约进度，
@@ -241,6 +268,7 @@ export const skill = {
                 player.setStorage('bts_mk_zhongyuan_used', false, true);
                 // 内部子技能，不触发 changeSkills 事件
                 await player.removeSkill(['bts_sk_letu', 'bts_sk_letu_pile', 'bts_sk_letu_use']);
+                lib.bts.api.removeMark(player, 'bts_mk_letu_active', 1);
                 return;
             }
             // 源 L9196-9198：弃【杀】后得3记忆并重获乐土（临时，下个自己回合结束回收）
@@ -254,23 +282,20 @@ export const skill = {
         },
         ai: { result: { player: 1 } },
         subSkill: {
-            // ── 众愿·他人回合（源 L9191-9193）──
-            // 他人回合结束时你可以获得1枚记忆。纯收益无代价（本移植由昔涟自决、恒取）→ frequent 让
-            // 引擎自动确认，不再每回合手点确定（源由回合结束者征询、按「其视昔涟为友」门控——决策归属差异）。
-            // 译名由引擎 subSkill 注册自动继承父技能（lib.translate[子] = lib.translate[父] = '众愿'，
-            // game/index.js:8259-8263），故 logSkill/popup 与拆分前一致；audio 直接写父技键＝复用父技能
-            // 语音（本体范式：奋励子技 audio:"refenli"；引擎按技能名取该技 audio，get/audio.js:194）。
             other: {
                 audio: 'bts_sk_zhongyuan',
                 trigger: { global: 'phaseAfter' },
-                frequent: true,
-                prompt: '众愿：是否获得1枚记忆标记？',
                 filter(event, player) {
-                    // 他人回合结束（自己回合走父技能 cost/content）
-                    return event.player !== player;
+                    return event.player !== player && event.player.isIn();
+                },
+                async cost(event, trigger, player) {
+                    // 源 L9554：由回合结束者选择，AI 只为友方积累记忆。
+                    event.result = await trigger.player
+                        .chooseBool(`众愿：是否令${get.translation(player)}获得1枚记忆？`)
+                        .set('ai', () => get.attitude(trigger.player, player) > 0)
+                        .forResult();
                 },
                 async content(event, trigger, player) {
-                    // 源 L9193：p:gainMark("@jiyi") —— 他人回合结束得1记忆
                     lib.bts.api.addMark(player, 'bts_mk_jiyi', 1);
                 },
             },
@@ -280,11 +305,24 @@ export const skill = {
     // ── 关联技·乐土（源 st_letu = FilterSkill，L9222-9233）──
     // 你可以将手牌【杀】当【决斗】使用；同时承载"乐土"独立牌堆（源 #st_letu，L9207-9221，
     // 参照无名杀邓艾田/陈寿扑克牌堆范式：addToExpansion + 标记展示 + 副牌堆出牌）。
-    // 乐土引擎：任意角色造成伤害后，若你拥有爱诗，将牌堆顶1张置入"乐土"牌堆并获得1枚记忆
+    // 乐土引擎：伤害结算后，若来源存活且拥有爱诗，将牌堆顶1张置入"乐土"牌堆并获得1枚记忆
     // （源 L9215：GetXiLian(p) 时 gainMark("@jiyi")）；乐土牌能当手牌使用或打出，
     // 于你的下个出牌阶段开始前回收（源描述）。
     // 结构（对齐克拉拉范式）：父技能=杀当决斗（enable），牌堆引擎/标记/出牌为子技能。
     bts_sk_letu: {
+        bts_acquire: '誓约或众愿获得乐土后',
+        bts_profile: [
+            {
+                timing: '乐土期间', condition: '手中有杀', cost: '手牌杀转决斗',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '可转为决斗', tags: ['视为伤害锦囊', '需要手牌杀'],
+            },
+            {
+                timing: '伤害结算后', condition: '伤害来源存活且持有爱诗', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '积累一张乐土牌并获得记忆', tags: ['观察爱诗伤害'],
+            },
+        ],
         charlotte: true,
         enable: 'phaseUse',
         // 子技能随父挂载：无名杀 addSkillTrigger 经 expandSkills 把 group 技能一并挂载
@@ -416,6 +454,14 @@ export const skill = {
     // 资格判定按固定受影响技能清单（util.affectedSkills），不看势力（裁定 D-026）；
     // intro 列出全部『××』之诗（对应 animal.lua L13739 现役版，按无名杀实际实现标注）。
     bts_sk_aishi: {
+        bts_acquire: '誓约授予后',
+        bts_profile: [
+            {
+                timing: '誓约授予后', condition: '持有对应的可强化技能', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '开启专属强化', tags: ['授予标记'],
+            },
+        ],
         charlotte: true,
         nopop: true,
         mark: true,
@@ -475,15 +521,15 @@ export const translate = {
     bts_sk_shiyue: '诗的「◦」誓约的「∞」',
     bts_sk_shiyue_ab: '誓约',
     bts_sk_shiyue_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以弃24枚${get.poptip('bts_glossary_jiyi_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}或已发动过此技能则改为12枚）并选择一名角色：若其拥有可受${get.poptip('bts_sk_aishi')}影响的技能，`
-        + `其获得${get.poptip('bts_sk_aishi')}；否则其摸三张牌。首次发动后你获得${get.poptip('bts_sk_letu')}，选择任意名角色使其下次发动${get.poptip('bts_glossary_ultimate_faq')}无视${get.poptip('bts_glossary_nuqi_faq')}代价；`
-        + `若你为${get.poptip('bts_glossary_xingqi_faq')}，这些角色各执行一个额外回合。`,
+        + `其获得${get.poptip('bts_sk_aishi')}；否则其摸三张牌。首次发动后你获得${get.poptip('bts_sk_letu')}，并令你与任意名其他角色下次发动${get.poptip('bts_glossary_ultimate_faq')}无视${get.poptip('bts_glossary_nuqi_faq')}代价；`
+        + `若你为${get.poptip('bts_glossary_xingqi_faq')}，你与这些角色各执行一个额外回合。`,
     bts_sk_zhuiyi: '追忆',
     bts_sk_zhuiyi_info: `锁定技，当你使用【杀】或【决斗】后，获得1枚${get.poptip('bts_glossary_jiyi_faq')}；【决斗】改为3枚。`,
     bts_sk_zhongyuan: '众愿',
     bts_sk_zhongyuan_info: `一名角色的回合结束时，若其不为你，其可以令你获得1枚${get.poptip('bts_glossary_jiyi_faq')}；否则，若你没有${get.poptip('bts_sk_letu')}，`
-        + `你可以弃置一张【杀】获得3枚${get.poptip('bts_glossary_jiyi_faq')}，于下个回合的回合结束前拥有${get.poptip('bts_sk_letu')}。`,
+        + `你可以弃置一张【杀】获得3枚${get.poptip('bts_glossary_jiyi_faq')}，并获得${get.poptip('bts_sk_letu')}，直到你的下个回合结束。`,
     bts_sk_letu: '乐土',
-    bts_sk_letu_info: `你可以将手牌【杀】当【决斗】使用；任意角色造成伤害后，若你拥有${get.poptip('bts_sk_aishi')}，你将牌堆顶一张牌称为"${get.poptip('bts_sk_letu')}"（能当手牌使用或打出）置于武将牌上并获得1枚${get.poptip('bts_glossary_jiyi_faq')}，`
+    bts_sk_letu_info: `你可以将手牌【杀】当【决斗】使用。伤害结算后，若伤害来源存活且拥有${get.poptip('bts_sk_aishi')}，你将牌堆顶一张牌称为"${get.poptip('bts_sk_letu')}"（能当手牌使用或打出）置于武将牌上并获得1枚${get.poptip('bts_glossary_jiyi_faq')}，`
         + `此${get.poptip('bts_sk_letu')}牌于你的下个出牌阶段开始时置入弃牌堆。`,
     bts_sk_letu_use: '乐土',
     bts_sk_aishi: '爱诗',
@@ -521,13 +567,11 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_shiyue_info: `${get.poptip('bts_glossary_ultimate_faq')}；-24枚${get.poptip('bts_glossary_jiyi_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}或已发动过则为12枚）选择一名角色：若其拥有可受${get.poptip('bts_sk_aishi')}影响的技能，`
-        + `其获得${get.poptip('bts_sk_aishi')}，否则+3牌；首次发动后你获得${get.poptip('bts_sk_letu')}，并令任意名角色下次发动${get.poptip('bts_glossary_ultimate_faq')}无视${get.poptip('bts_glossary_nuqi_faq')}代价（若你为${get.poptip('bts_glossary_xingqi_faq')}，`
-        + `这些角色各执行一个额外回合）`,
+    bts_sk_shiyue_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-24枚${get.poptip('bts_glossary_jiyi_faq')}（若你为${get.poptip('bts_glossary_xingqi_faq')}或已发动过则为12枚）并选择一名角色：若其拥有可受${get.poptip('bts_sk_aishi')}影响的技能，其获得${get.poptip('bts_sk_aishi')}，否则其+3牌` + `；首次发动后你获得${get.poptip('bts_sk_letu')}，并令你与任意名其他角色下次发动${get.poptip('bts_glossary_ultimate_faq')}无视${get.poptip('bts_glossary_nuqi_faq')}代价（若你为${get.poptip('bts_glossary_xingqi_faq')}，你与这些角色各执行一个额外回合）`,
     bts_sk_zhuiyi_info: `锁；使用杀+1${get.poptip('bts_glossary_jiyi_faq')}，使用决斗改为3枚`,
     bts_sk_zhongyuan_info: `其他角色的回合结束时，其可以令你+1${get.poptip('bts_glossary_jiyi_faq')}；你的回合结束时，若你没有${get.poptip('bts_sk_letu')}，可-1杀+3${get.poptip('bts_glossary_jiyi_faq')}，`
-        + `于下个回合结束前拥有${get.poptip('bts_sk_letu')}`,
-    bts_sk_letu_info: `手牌杀当决斗使用；有${get.poptip('bts_sk_aishi')}时，任意角色造成伤害后，你将牌堆顶一张牌称为${get.poptip('bts_sk_letu')}（可当手牌）并+1${get.poptip('bts_glossary_jiyi_faq')}`,
+        + `获得${get.poptip('bts_sk_letu')}直到你的下个回合结束`,
+    bts_sk_letu_info: `出牌阶段，可将手牌杀当决斗使用。伤害结算后，若伤害来源存活且拥有${get.poptip('bts_sk_aishi')}，你将牌堆顶一张牌称为${get.poptip('bts_sk_letu')}置于武将牌上（能当手牌使用或打出）并+1${get.poptip('bts_glossary_jiyi_faq')}，此牌于你的下个出牌阶段开始时置入弃牌堆`,
     bts_sk_aishi_info: '标记；授予拥有可受其影响技能的角色，提供对应"诗歌"加成（见技能详情）',
 };
 
@@ -543,11 +587,11 @@ export const glossary = [
     {
         id: 'bts_glossary_jiyi_faq',
         name: '|记忆|',
-        info: `昔涟专属：${get.poptip('bts_sk_zhuiyi')}用杀/决斗、${get.poptip('bts_sk_zhongyuan')}获得；拥有${get.poptip('bts_sk_aishi')}时，任意角色造成伤害后，经${get.poptip('bts_sk_letu')}将牌堆顶一张牌称为「乐土」置于武将牌上，并获得1枚记忆；满12/24枚发动${get.poptip('bts_sk_shiyue')}。`,
+        info: `昔涟专属：${get.poptip('bts_sk_zhuiyi')}用杀/决斗、${get.poptip('bts_sk_zhongyuan')}获得；伤害结算后，若伤害来源存活且拥有${get.poptip('bts_sk_aishi')}，经${get.poptip('bts_sk_letu')}将牌堆顶一张牌称为「乐土」置于武将牌上，并获得1枚记忆；满12/24枚发动${get.poptip('bts_sk_shiyue')}。`,
     },
     {
         id: 'bts_glossary_st_letu_active_faq',
         name: '|乐土状态|',
-        info: `昔涟状态：由${get.poptip('bts_sk_shiyue')}（永久）、${get.poptip('bts_sk_zhongyuan')}（临时）获得；状态内可将手牌【杀】当【决斗】；拥有${get.poptip('bts_sk_aishi')}时，任意角色造成伤害后，将牌堆顶一张牌称为「乐土」置于武将牌上（能当手牌使用或打出），并获得1枚${get.poptip('bts_glossary_jiyi_faq')}。`,
+        info: `昔涟状态：由${get.poptip('bts_sk_shiyue')}（永久）、${get.poptip('bts_sk_zhongyuan')}（临时）获得；状态内可将手牌【杀】当【决斗】；伤害结算后，若伤害来源存活且拥有${get.poptip('bts_sk_aishi')}，将牌堆顶一张牌称为「乐土」置于武将牌上（能当手牌使用或打出），并获得1枚${get.poptip('bts_glossary_jiyi_faq')}。`,
     },
 ];

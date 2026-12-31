@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'huangjinyi';
 export const title = '量子·虚无·捷足的羁客'; // 属性·命途
 export const intro =
-    `${B('赛飞儿')}用【顺手牵羊】盯住${get.poptip('bts_glossary_zhugu_faq')}，攒够${get.poptip('bts_glossary_qizha_faq')}就给对手挂诅咒追着打。`;
+    `${B('赛飞儿')}　靠偷牌选定集火目标。单独对一人用【顺手牵羊】，他就成了${get.poptip('bts_glossary_zhugu_faq')}。别人打伤${get.poptip('bts_glossary_zhugu_faq')}时你能追杀，攒下的${get.poptip('bts_glossary_qizha_faq')}又能让${get.poptip('bts_sk_jingshang')}附加${get.poptip('bts_curse')}。` +
+    `<br><b>主公</b>　用${get.poptip('bts_sk_taoyin')}盯住近身的反贼。` +
+    `<br><b>忠臣</b>　等主公准备出手再选${get.poptip('bts_glossary_zhugu_faq')}，别中途换人。` +
+    `<br><b>反贼</b>　偷主公的牌，让同伴先打伤他。` +
+    `<br><b>内奸</b>　单挑后没人替你触发追杀，靠${get.poptip('bts_sk_taoyin')}拆防具、挂${get.poptip('bts_glossary_abnormal_confuse_faq')}。` +
+    `<br><b>克制</b>　拉开距离，或在她结束阶段前拆掉用来发动${get.poptip('bts_sk_taoyin')}的【杀】。`;
 
 export const character = {
     bts_ch_saifeier: {
@@ -20,6 +25,13 @@ export const skill = {
     // 出牌阶段，失5怒气，对攻击范围内一名区域有牌的角色视为使用【顺手牵羊】；
     // 弃置全部欺诈标记，其附加 欺诈数/4（星启为3） 层诅咒。
     bts_sk_jingshang: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒，范围内有牌目标', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '视为顺手牵羊，按欺诈数施加诅咒', tags: ['取牌', '施加诅咒', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -97,6 +109,13 @@ export const skill = {
     // 你用【顺手牵羊】指定唯一目标后：其获得1枚主顾标记，其他角色失去全部主顾标记；
     // 主顾受伤时你获得等量欺诈，若伤害来源不为你，可视为对其使用【杀】（每回合限一次）。
     bts_sk_reqing: {
+        bts_profile: [
+            {
+                timing: '主顾受伤时', condition: '以顺手牵羊指定唯一目标设主顾', cost: '无',
+                target: '事件关联角色', choice: '自动含可选分支', duration: '按效果结算',
+                effect: '积累欺诈，他人造成伤害时可追杀', tags: ['观察伤害', '视为杀', '爱诗受益'],
+            },
+        ],
         trigger: { player: 'useCard', global: 'damageEnd' },
         forced: true,
         filter(event, player, triggername) {
@@ -162,11 +181,18 @@ export const skill = {
     // 结束阶段开始时，可弃置一张【杀】并选择距离1以内一名区域有牌的其他角色，
     // 视为对其使用【顺手牵羊】，其附加1层混乱异常。
     bts_sk_taoyin: {
+        bts_profile: [
+            {
+                timing: '结束阶段', condition: '弃杀，距离一以内有牌目标', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '视为顺手牵羊并附加混乱', tags: ['弃杀', '取牌', '施加混乱'],
+            },
+        ],
         trigger: { player: 'phaseJieshuBegin' },
         filter(event, player) {
             // 源 L8210-8216：结束阶段且存在距离1内不空区域的角色
             return (
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer(
                     (target) =>
                         target !== player &&
@@ -182,8 +208,7 @@ export const skill = {
                     prompt: '套银：弃置一张【杀】并选择距离1以内有牌的一名其他角色',
                     position: 'h',
                     filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     selectCard: 1,
                     filterTarget: (card, source, target) =>
                         target !== source &&
@@ -278,9 +303,8 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_jingshang_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，视为对攻击范围内一名区域里有牌的角色使用顺手牵羊；-全部${get.poptip('bts_glossary_qizha_faq')}，其附加弃置数/4层诅咒`,
-    bts_sk_reqing_info: `锁；使用顺手牵羊指定唯一目标后，其获得${get.poptip('bts_glossary_zhugu_faq')}；拥有${get.poptip('bts_glossary_zhugu_faq')}的角色受到伤害时，`
-        + `你+等量${get.poptip('bts_glossary_qizha_faq')}，若来源不为你，可视为对其用杀（每回合限一次）`,
+    bts_sk_jingshang_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}，视为对攻击范围内一名区域里有牌的其他角色使用顺手牵羊；你-全部${get.poptip('bts_glossary_qizha_faq')}，其附加（弃置数÷4，若你为${get.poptip('bts_glossary_xingqi_faq')}则改为÷3，向下取整）层诅咒`,
+    bts_sk_reqing_info: `锁；使用顺手牵羊指定唯一目标后，其+1${get.poptip('bts_glossary_zhugu_faq')}，其他角色-全部${get.poptip('bts_glossary_zhugu_faq')}；拥有${get.poptip('bts_glossary_zhugu_faq')}的角色受到伤害时，你+等量${get.poptip('bts_glossary_qizha_faq')}，若伤害来源存在且不为你，可视为对该受伤角色用杀（每回合限一次，拥有${get.poptip('bts_sk_aishi')}则不限次）`,
     bts_sk_taoyin_info: `结束阶段，可-1杀，视为对距离1以内一名区域里有牌的其他角色使用顺手牵羊，其+1层${get.poptip('bts_glossary_abnormal_confuse_faq')}`,
 };
 

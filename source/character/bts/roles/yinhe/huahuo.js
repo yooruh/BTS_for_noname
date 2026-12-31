@@ -1,7 +1,13 @@
 // 花火（源 animal.lua L4652-4759）—— 千役分配与游鱼额外回合。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yinhe';
 export const title = '量子·同谐·假面愚者'; // 属性·命途
-export const intro = `${B('花火')}公开分配牌并令其可作【杀】，还能弃两【杀】支援队友的额外回合。`;
+export const intro =
+    `${B('花火')}　五点${get.poptip('bts_glossary_nuqi_faq')}的${get.poptip('bts_sk_qianyi')}能分四张牌，有${get.poptip('bts_glossary_xingqi_faq')}就分五张。这些牌拿在手里都算【杀】。回合结束弃两张【杀】并翻面，用${get.poptip('bts_sk_youyu')}给一名队友${get.poptip('bts_glossary_bless_fatal_faq')}和额外回合，靠他出伤。` +
+    `<br><b>主公</b>　反贼都要动时别轻易翻面。` +
+    `<br><b>忠臣</b>　主公缺【杀】就分牌，能收人再送回合。` +
+    `<br><b>反贼</b>　把牌和回合一起给够得着主公的人。` +
+    `<br><b>内奸</b>　单挑前把牌留给自己，别再翻面送回合。` +
+    `<br><b>克制</b>　记住她分出的牌，拿了一手【杀】的人未必有【闪】。`;
 export const character = {
     bts_ch_huahuo: {
         sex: 'female',
@@ -12,6 +18,13 @@ export const character = {
 };
 export const skill = {
     bts_sk_qianyi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5 怒', cost: '5怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '摸四张并逐张分配，星启多摸一张，在手牌区视为杀', tags: ['分配杀', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         // audit-choosetarget: skip  —— 每「交给一张摸到的牌」在 content 循环内即时选一个收牌者（依赖本轮摸牌数），无法上提；每次 chooseTarget 下限1不可取消
@@ -29,10 +42,20 @@ export const skill = {
             const cards = get.cards(num);
             for (const card of cards) card.addKnower('everyone');
             await player.gain(cards, 'gain2');
+            // 标记随实体牌保留。转手、原持有者阵亡或新持有者回场后仍按手牌区判定。
+            game.broadcastAll((list) => {
+                game.addGlobalSkill('bts_sk_qianyi_slash');
+                for (const card of list) {
+                    card.storage ??= {};
+                    card.storage.bts_sk_qianyi = true;
+                }
+            }, cards);
             for (const card of cards) {
+                if (!player.isIn()) break;
+                if (get.owner(card) !== player || get.position(card, true) !== 'h') continue;
                 const result = await player
                     .chooseTarget(
-                        `千役：将${get.translation(card)}交给一名角色`,
+                        `千役：将${get.translation(card, false)}交给一名角色`,
                         [1, 1],
                         () => true,
                     )
@@ -48,57 +71,22 @@ export const skill = {
                     })
                     .forResult();
                 const target = result.bool ? result.targets[0] : player;
-                if (target !== player && get.position(card) === 'h')
-                    await player.give(card, target, 'visible');
-                // 源 setCardFlag：这些牌在任意角色手牌中视为【杀】。
-                card.storage ??= {};
-                card.storage.bts_sk_qianyi = true;
-            }
-            // 源：所有存活角色获得过滤技能 #st_qianyi。
-            for (const target of lib.bts.api.seatOrder(
-                game.filterPlayer((target) => target.isAlive()),
-            )) {
-                if (!target.hasSkill('bts_sk_qianyi_slash', true))
-                    // 引擎签名 addAdditionalSkill(分组键, 技能)：第一参为分组键、第二参为实际技能；
-                    // 单参调用会把 undefined 当技能数组，在 player.js L10004 崩溃（实机崩溃教训）。
-                    // 分组键带来源 playerid，避免不同花火互相按同键清组。
-                    target.addAdditionalSkill(
-                        'bts_sk_qianyi_' + player.playerid,
-                        'bts_sk_qianyi_slash',
-                    );
+                if (
+                    target !== player && target.isIn() &&
+                    get.owner(card) === player && get.position(card, true) === 'h'
+                ) await player.give(card, target, 'visible');
             }
         },
         subSkill: {
-            // ── 临时技·千役视为杀（千役展示牌在任意角色手牌中当【杀】使用；
-            //    源 acquireSkill "#st_qianyi" 授予全体存活角色）──
             slash: {
                 sub: true,
                 sourceSkill: 'bts_sk_qianyi',
                 charlotte: true,
-                audio: false,
-                enable: ['chooseToUse', 'chooseToRespond'],
-                position: 'h',
-                filter(event, player) {
-                    if (event.respondTo) return event.respondTo[1]?.name === 'sha';
-                    return player
-                        .getCards('h')
-                        .some((card) => card.storage?.bts_sk_qianyi);
-                },
-                filterCard(card) {
-                    return card.storage?.bts_sk_qianyi === true;
-                },
-                viewAs: { name: 'sha' },
-                prompt: '将千役标记牌当【杀】使用',
-                ai: {
-                    order: 8, // 标记牌当杀用（保留真【杀】应对决斗/反制）——viewAs 无 content，无空转路径
-                    result: { target: 1 },
-                    // 协议标签（消费方 Player#hasSha）：仅手握千役标记牌才可视为有杀，缺牌不得虚报
-                    //——条件化，必须配 skillTagFilter（§3）
-                    respondSha: true,
-                    skillTagFilter(player) {
-                        return player
-                            .getCards('h')
-                            .some((card) => card.storage?.bts_sk_qianyi);
+                hiddenSkill: true,
+                mod: {
+                    cardname(card) {
+                        if (card.storage?.bts_sk_qianyi && get.position(card, true) === 'h')
+                            return 'sha';
                     },
                 },
             },
@@ -123,6 +111,13 @@ export const skill = {
         },
     },
     bts_sk_guiji: {
+        bts_profile: [
+            {
+                timing: '计算手牌上限时', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '手牌上限加二', tags: ['囤牌'],
+            },
+        ],
         mod: {
             maxHandcard(player, num) {
                 return num + 2;
@@ -130,14 +125,20 @@ export const skill = {
         },
     },
     bts_sk_youyu: {
+        bts_profile: [
+            {
+                timing: '自己回合结束', condition: '弃两张杀并翻面', cost: '弃两张杀并翻面',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '另一人获得致命祝福和一个额外回合', tags: ['弃杀', '双杀', '自己翻面', '赠回合', '赠致命'],
+            },
+        ],
         // 源 st_youyu = EventPhaseStart + Player_NotActive（L4749-4757），非 global——
         // 引擎 triggerable 仅事件焦点（进入 NotActive 者=花火自己）持技时触发，即【花火自己的回合结束】。
         // 原实现误用 global:'phaseEnd' + event.player !== player（其他角色回合结束），已按原版修正。
         trigger: { player: 'phaseEnd' },
         filter(event, player) {
             return (
-                player.getCards('he').filter((card) => get.name(card) === 'sha')
-                    .length >= 2
+                player.countCards('he', (card) => lib.bts.api.canDiscardSha(card, player)) >= 2
             );
         },
         async cost(event, trigger, player) {
@@ -145,7 +146,7 @@ export const skill = {
                 .chooseCardTarget({
                     prompt: '游鱼：弃置两张【杀】、翻面，令一名其他角色获得致命祝福和额外回合',
                     position: 'he',
-                    filterCard: (card) => get.name(card) === 'sha',
+                    filterCard: (card) => lib.bts.api.canDiscardSha(card, player),
                     selectCard: 2,
                     filterTarget: (card, source, target) => target !== source,
                     // AI 口径：代价=2【杀】+翻面（下回合休息），收益全在目标（额外回合+致命祝福）；
@@ -158,9 +159,11 @@ export const skill = {
         async content(event, trigger, player) {
             // cost 所选两张【杀】在技能事件 event.cards，结算弃置
             await player.discard(event.cards);
-            player.turnOver();
-            await lib.bts.api.addBless(event.targets[0], 'fatal', 1, player);
-            lib.bts.api.extraTurn(event.targets[0], 'bts_extra_turn');
+            await player.turnOver();
+            const target = event.targets[0];
+            if (!target.isIn()) return;
+            await lib.bts.api.addBless(target, 'fatal', 1, player);
+            if (target.isIn()) lib.bts.api.extraTurn(target, 'bts_extra_turn');
         },
         ai: { result: { player: 1 } },
     },
@@ -183,7 +186,7 @@ export const translate = {
     '~bts_ch_huahuo': "玩大了……",
 };
 export const simpleTranslate = {
-    bts_sk_qianyi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+4牌展示（${get.poptip('bts_glossary_xingqi_faq')}5）并逐张分配，这些牌均视为杀`,
+    bts_sk_qianyi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}，+4牌并展示（若为${get.poptip('bts_glossary_xingqi_faq')}则改为+5牌），再逐张交给任意角色（可留给自己）；这些牌在任意角色的手牌中均视为杀`,
     bts_sk_guiji_info: '锁；手牌上限+2',
     bts_sk_youyu_info: `回合结束时可-2杀翻面，令1名其他角色+1${get.poptip('bts_glossary_bless_fatal_faq')}并执行额外回合`,
 };

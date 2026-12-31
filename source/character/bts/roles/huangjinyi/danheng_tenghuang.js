@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'huangjinyi';
 export const title = '物理·存护·腾飞的荒龙'; // 属性·命途
 export const intro =
-    `${B('丹恒·腾荒')}用${get.poptip('bts_glossary_hudun_faq')}起手连【杀】，顺手给受伤的角色罩上盾。`;
+    `${B('丹恒·腾荒')}　护人和连杀能在同一次${get.poptip('bts_sk_pishi')}里完成。花五点${get.poptip('bts_glossary_nuqi_faq')}给一人${get.poptip('bts_glossary_hudun_faq')}，再连续出【杀】。自己扣血后也能弃【杀】给盾，有人失盾时还可用${get.poptip('bts_sk_shengde')}替他清一种异常。` +
+    `<br><b>主公</b>　${get.poptip('bts_glossary_xingqi_faq')}能多出几刀，别急着分散目标。` +
+    `<br><b>忠臣</b>　优先保主公，等他掉盾再清异常。` +
+    `<br><b>反贼</b>　先逼主公交【闪】，再把连杀留给他。` +
+    `<br><b>内奸</b>　留够${get.poptip('bts_glossary_nuqi_faq')}，单挑时给自己上盾再连杀。` +
+    `<br><b>克制</b>　拉开距离，趁他够不到你时拆武器，别在快破的盾上堆异常。`;
 
 export const character = {
     bts_ch_danheng_tenghuang: {
@@ -20,6 +25,13 @@ export const skill = {
     // 出牌阶段，失5怒气，令一名角色获得1点护盾（星启2点），然后连续2×n次视为使用【杀】；
     // 若你为星启，所有拥有护盾的角色各附加1层贯通祝福。
     bts_sk_pishi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给盾并连续视为使用杀，星启给有盾者贯通，爱诗增加护盾', tags: ['给盾', '赠贯通', '视为杀', '爱诗受益', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         // audit-choosetarget: skip  —— 连续虚拟【杀】的每个目标在 content 循环内另选（依赖先加的护盾/本轮），无法上提；每次 chooseTarget 下限1不可取消
@@ -132,12 +144,19 @@ export const skill = {
     // ── 触发技·八荒（源 st_bahuang = TriggerSkill HpChanged + OneCardViewAsSkill，L9030-9066）──
     // 你扣减体力后，可弃置一张【杀】，令一名角色获得1点护盾。
     bts_sk_bahuang: {
+        bts_profile: [
+            {
+                timing: '扣减体力后', condition: '弃杀', cost: '弃杀',
+                target: '可选自身', choice: '可选', duration: '按效果结算',
+                effect: '令一人获得护盾', tags: ['弃杀', '自身扣血', '给盾'],
+            },
+        ],
         trigger: { player: ['damageEnd', 'loseHpEnd'] },
         filter(event, player) {
             // 源 L9062：扣减量>0，且手牌有【杀】可弃（无名杀把弃牌放进 cost）
             return (
                 lib.bts.api.getLostHp(event) > 0 &&
-                player.getCards('h').some((card) => get.name(card) === 'sha')
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player))
             );
         },
         async cost(event, trigger, player) {
@@ -146,9 +165,7 @@ export const skill = {
                 .chooseCardTarget({
                     prompt: '八荒：弃置一张【杀】令一名角色获得1点护盾',
                     position: 'h',
-                    filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    filterCard: (card) => lib.bts.api.canDiscardSha(card, player),
                     selectCard: 1,
                     filterTarget: () => true,
                     ai1: (card) => 6 - get.value(card),
@@ -173,6 +190,13 @@ export const skill = {
     // ── 触发技·生德（源 st_shengde = TriggerSkill MarkChanged，L9068-9083）──
     // 当一名角色失去护盾后，若其拥有异常，你可以移除其一种异常。
     bts_sk_shengde: {
+        bts_profile: [
+            {
+                timing: '角色失去护盾后', condition: '其有异常', cost: '无',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '可移除一种异常', tags: ['观察失盾', '移除异常'],
+            },
+        ],
         // 源 st_shengde（animal.lua L9068-9083）：MarkChanged；源代码作 mark.gain>0（附加）、
         // 翻译写「失去护盾后」——同族 7 处 gain 方向与描述相反的系统性笔误，
         // 按描述方向实现（D-007）：护盾被移除时（removeMark）触发。
@@ -285,10 +309,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_pishi_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}加${get.poptip('bts_glossary_hudun_faq')}并连续虚拟杀，`
-        + `${get.poptip('bts_glossary_xingqi_faq')}翻倍且有盾者各+2${get.poptip('bts_glossary_guantong_faq')}`,
+    bts_sk_pishi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}并选择1名角色，令其获得${get.poptip('bts_glossary_hudun_faq')}（${get.poptip('bts_glossary_xingqi_faq')}2点、否则1点；若你拥有${get.poptip('bts_sk_aishi')}再+1点），再连续视为使用杀，次数为本次所加护盾点数的2倍（每次对攻击范围内1名其他角色使用，无合法目标时停止）；若为${get.poptip('bts_glossary_xingqi_faq')}，所有拥有${get.poptip('bts_glossary_hudun_faq')}的角色各+2层${get.poptip('bts_glossary_bless_through_faq')}`,
     bts_sk_bahuang_info: `-体力后可-1杀令1名角色+1${get.poptip('bts_glossary_hudun_faq')}`,
-    bts_sk_shengde_info: `角色-${get.poptip('bts_glossary_hudun_faq')}后可移除其一种异常`,
+    bts_sk_shengde_info: `角色-${get.poptip('bts_glossary_hudun_faq')}后，若其拥有异常，可移除其1层异常（种类由你选）`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

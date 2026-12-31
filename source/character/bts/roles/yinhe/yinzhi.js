@@ -9,7 +9,13 @@ export const canDiscardCards = (player, target) =>
 
 export const sort = 'yinhe';
 export const title = '物理·智识·纯美骑士团的骑士'; // 属性·命途
-export const intro = `${B('银枝')}用${get.poptip('bts_glossary_nuqi_faq')}二选一（缴械或${get.poptip('bts_glossary_dmg_normal_faq')}）并以${get.poptip('bts_sk_jinmei')}攒${get.poptip('bts_glossary_bless_shengge_faq')}，【杀】回怒气、锦囊牌弃牌。`;
+export const intro =
+    `${B('银枝')}　出【杀】指定目标就回怒。${get.poptip('bts_sk_jinmei')}花两点${get.poptip('bts_glossary_nuqi_faq')}拆牌，四点就能改打伤害。每用完一张锦囊，${get.poptip('bts_sk_gongzheng')}都会拆全场手牌，连自己和队友也躲不过。` +
+    `<br><b>主公</b>　先看忠臣手里还剩几张救命牌。` +
+    `<br><b>忠臣</b>　主公手牌少就用${get.poptip('bts_sk_jinmei')}单拆，别乱放锦囊。` +
+    `<br><b>反贼</b>　主公囤牌时连用锦囊，再让同伴出【杀】。` +
+    `<br><b>内奸</b>　先把能用的牌用掉，最后放锦囊换掉对方的好牌。` +
+    `<br><b>克制</b>　关键牌别久留，尤其别把唯一的【桃】捂到他回合。`;
 export const character = {
     bts_ch_yinzhi: {
         sex: 'male',
@@ -20,6 +26,18 @@ export const character = {
 };
 export const skill = {
     bts_sk_jinmei: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '2怒，所有目标均有可弃置的手牌或装备牌', cost: '2怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '各弃一张牌', tags: ['破坏装备', '破坏手牌', '终结技', '怒气终结技'],
+            },
+            {
+                timing: '出牌阶段', condition: '4怒，任一目标没有可弃的手牌或装备牌时只能选伤害', cost: '4怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '造成群体伤害', tags: ['直接伤害', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -38,7 +56,7 @@ export const skill = {
         multitarget: true, // 一次性结算；非 multitarget 会按目标重跑 content（《技能开发规范》B14）
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_jinmei');
-            // 源 on_use L4751-4756：任一无不可弃目标（且怒气≥4）→ 整批强制转4怒气伤害
+            // 源 on_use L4751-4756：任一目标无可弃牌（且怒气≥4）→ 整批强制转4怒气伤害
             let n = 2;
             for (const target of event.targets) {
                 if (
@@ -68,26 +86,13 @@ export const skill = {
                 } else if (canDiscardCards(player, target))
                     await player.discardPlayerCard(target, 'he', true);
             }
-            // 源 L4818-4820 st_chonggao TargetSpecified：尽美指定目标后按目标数附加升格祝福
-            //（无名杀尽美为直选 phaseUse 技能、不产生 useCard 事件，故在 content 内补崇高结算）
-            await lib.bts.api.addBless(
-                player,
-                'shengge',
-                event.targets.length,
-                player,
-            );
         },
         ai: {
             // AI 口径（源 AI StarRail-ai max_jinmei）：存在敌人，且怒气≥4（可转伤害）或怒气≥2 且不可
             // 弃牌敌人<2（缴械目标足够）时接；4怒伤害/2怒缴械的选面见 content 内联 ai。
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_jinmei')) return -1;
-                const enemies = game.filterPlayer(
-                    (t) =>
-                        t !== player &&
-                        t.isAlive() &&
-                        get.attitude(player, t) < 0,
-                );
+                const enemies = lib.bts.aiHelpers.enemiesOf(player);
                 if (!enemies.length) return -1;
                 if (lib.bts.api.getAngry(player, 4)) return 6; // 4怒伤害模式
                 const blocked = enemies.filter(
@@ -111,6 +116,13 @@ export const skill = {
         },
     },
     bts_sk_gongzheng: {
+        bts_profile: [
+            {
+                timing: '锦囊结算后', condition: '锁定', cost: '无',
+                target: '全场', choice: '自动', duration: '按效果结算',
+                effect: '弃置全场角色各一张手牌，可能波及队友', tags: ['全场弃手牌'],
+            },
+        ],
         trigger: { player: 'useCardAfter' },
         forced: true,
         filter(event) {
@@ -124,6 +136,13 @@ export const skill = {
         },
     },
     bts_sk_chonggao: {
+        bts_profile: [
+            {
+                timing: '用杀指定目标后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '回怒', tags: ['用杀受益', '用杀回怒'],
+            },
+        ],
         trigger: { player: 'useCardToPlayered' },
         forced: true,
         filter(event) {
@@ -141,7 +160,7 @@ export const translate = {
     bts_ch_yinzhi: '银枝',
     bts_sk_jinmei: '驻于花庭，赐与尽美',
     bts_sk_jinmei_ab: '尽美',
-    bts_sk_jinmei_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去2点${get.poptip('bts_glossary_nuqi_faq')}并弃置至少一名其他角色一张牌；或失去4点${get.poptip('bts_glossary_nuqi_faq')}，对这些角色各造成1点${get.poptip('bts_glossary_dmg_normal_faq')}。`,
+    bts_sk_jinmei_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以选择至少一名其他角色，失去4点${get.poptip('bts_glossary_nuqi_faq')}，对每名目标造成1点${get.poptip('bts_glossary_dmg_normal_faq')}。若所有目标均有可弃置的手牌或装备牌，你也可以改为失去2点${get.poptip('bts_glossary_nuqi_faq')}，弃置每名目标的一张手牌或装备牌。`,
     bts_sk_gongzheng: '公正',
     bts_sk_gongzheng_info: `锁定技，当你使用锦囊牌结算后，你弃置每名角色一张手牌。`,
     bts_sk_chonggao: '崇高',
@@ -156,10 +175,10 @@ export const translate = {
     '$bts_sk_chonggao2': "就此向善吧",
     '~bts_ch_yinzhi': "没找到…「祂」……",
     bts_bless_shengge: '升格祝福',
-    bts_bless_shengge_info: `来源：${get.poptip('bts_sk_jinmei')}赋予；达到≥10层时移除10层回${get.poptip('bts_glossary_nuqi_faq')}；回合结束自然减少1层`,
+    bts_bless_shengge_info: `获得后若达到至少10层，移除10层并回复1点${get.poptip('bts_glossary_nuqi_faq')}。你的结束阶段开始时减少1层。`,
 };
 export const simpleTranslate = {
-    bts_sk_jinmei_info: `${get.poptip('bts_glossary_ultimate_faq')}；-2${get.poptip('bts_glossary_nuqi_faq')}-目标1牌，或-4${get.poptip('bts_glossary_nuqi_faq')}对目标造成${get.poptip('bts_glossary_dmg_normal_faq')}`,
+    bts_sk_jinmei_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，选至少1名其他角色。若均有可弃的手牌或装备牌，可-2${get.poptip('bts_glossary_nuqi_faq')}弃每人1张；也可直接-4${get.poptip('bts_glossary_nuqi_faq')}对每人造成1点${get.poptip('bts_glossary_dmg_normal_faq')}`,
     bts_sk_gongzheng_info: `锁；当你使用锦囊牌结算后，你-每名角色1手牌`,
     bts_sk_chonggao_info: `锁；当你使用杀指定目标后，+1${get.poptip('bts_glossary_nuqi_faq')}`,
 };

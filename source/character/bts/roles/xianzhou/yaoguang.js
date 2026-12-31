@@ -8,8 +8,12 @@ import { SKILL_AUDIO_BASE } from '../../../../tool/utils/audioPaths.js';
 export const sort = 'xianzhou';
 export const title = '物理·欢愉·戎韬将军'; // 属性·命途·昵称
 export const intro =
-    `${B('爻光')}执签观照天意：${get.poptip('bts_sk_changyao')}挥签即来${get.poptip('bts_glossary_funny_time_faq')}，${get.poptip('bts_sk_guangying')}为登台的欢愉同伴备好${get.poptip('bts_glossary_bless_funnypoint_faq')}，${get.poptip('bts_sk_qianguang_funny')}则回敬离场的对手一次拼点。` +
-    `<li>${B('爻光')}是欢愉角色：其造成的伤害会被欢愉规则取消，唯有处于${get.poptip('bts_glossary_huanju_shengge_faq')}时例外（阿哈·【欢愉万相】赋予，至其回合结束）——其定位为欢愉资源调度与补牌，本身几乎不依赖伤害输出。`;
+    `${B('爻光')}　擅长在别人回合补牌。只要失去过牌，回合结束就会靠${get.poptip('bts_sk_qianguang_funny')}摸两张再拼点，对方赢了也摸两张。${get.poptip('bts_sk_changyao')}会发动${get.poptip('bts_glossary_funny_time_faq')}，自己要打伤害得等${get.poptip('bts_glossary_huanju_shengge_faq')}。` +
+    `<br><b>主公</b>　留大点数牌，别让来打你的反贼白摸两张。` +
+    `<br><b>忠臣</b>　有${get.poptip('bts_glossary_funny_act_faq')}的队友用完装备时，弃【杀】用${get.poptip('bts_sk_guangying')}给他补${get.poptip('bts_glossary_funnypoint_faq')}。` +
+    `<br><b>反贼</b>　和主公拼点要有把握，免得替他补牌。` +
+    `<br><b>内奸</b>　自己没拿到${get.poptip('bts_glossary_huanju_shengge_faq')}时，别急着把最后一个能伤到主公的人送走。` +
+    `<br><b>克制</b>　她本回合已经失过牌就留一张大点数牌，争取赢下拼点。`;
 
 export const character = {
     bts_ch_yaoguang: {
@@ -30,6 +34,13 @@ export const skill = {
     // 出牌阶段，失去5点怒气，执行一次「不消耗笑点、按20枚（星启40枚）笑点换算」的欢愉时刻；
     // 此时刻内每名角色各有 0.0116%+（欢愉祝福每层+10%）概率将欢愉行动执行十次。
     bts_sk_changyao: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '全场', choice: '可选', duration: '按效果结算',
+                effect: '触发不消耗笑点的欢愉时刻，行动有概率十连', tags: ['触发欢愉', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -79,6 +90,13 @@ export const skill = {
     // 引擎机制：源 can_trigger 绕开「焦点须拥有技能」的基类检查（仅要求焦点是 FunnyPlayer）——
     // 无名杀以 global useCardAfter 对每名爻光触发还原。
     bts_sk_guangying: {
+        bts_profile: [
+            {
+                timing: '欢愉行动角色使用装备后', condition: '弃杀', cost: '弃杀',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '给该角色笑点', tags: ['弃杀', '需要欢愉角色', '获得笑点'],
+            },
+        ],
         trigger: { global: 'useCardAfter' },
         logTarget: 'player',
         filter(event, player) {
@@ -89,7 +107,7 @@ export const skill = {
                 lib.bts.api.funnyPlayer(event.player) &&
                 !!event.card &&
                 get.type(event.card) === 'equip' &&
-                player.getCards('h').some((card) => get.name(card) === 'sha')
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player))
             );
         },
         async cost(event, trigger, player) {
@@ -116,8 +134,7 @@ export const skill = {
                 .chooseCard(
                     'h',
                     (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     '弃置一张【杀】',
                 )
                 .set('ai', (card) => {
@@ -159,6 +176,13 @@ export const skill = {
     // ④ silent：失牌/清理两路静默，仅效果路径手动播报（源 SendComLog 随机语音1/2；
     //    拼点结果 3/4 经 logAudio 指定条目，等价源 broadcastSkillInvoke）。
     bts_sk_qianguang_funny: {
+        bts_profile: [
+            {
+                timing: '他人回合结束时', condition: '此回合自己失去过牌', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '欢愉行动摸两张后拼点，对方赢时也强制让其摸两张', tags: ['欢愉行动', '回合外失牌', '条件拼点'],
+            },
+        ],
         bts_funny_skill: true, // 欢愉技标签：funnyPlayer 据此判定「拥有欢愉行动」
         trigger: { player: 'loseAfter', global: 'phaseAfter' },
         forced: true,
@@ -266,9 +290,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_changyao_info: `-5${get.poptip('bts_glossary_nuqi_faq')}发动不耗笑点、按20/40枚（${get.poptip('bts_glossary_xingqi_faq')}）换算的${get.poptip('bts_glossary_funny_time_faq')}；此时刻内全场各有0.0116%+概率连发十次行动`,
-    bts_sk_guangying_info: `欢愉角色用装备结算后，可-1杀为其+3层${get.poptip('bts_glossary_bless_funnypoint_faq')}`,
-    bts_sk_qianguang_funny_info: `锁；${get.poptip('bts_glossary_funny_skill_faq')}；其他角色回合结束时，若你本回合失去过牌，你先行动（+2牌）再与之拼点，你没赢则由其行动；欢愉行动：+2牌`,
+    bts_sk_changyao_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}，执行一次不耗${get.poptip('bts_glossary_funnypoint_faq')}、按20枚（若为${get.poptip('bts_glossary_xingqi_faq')}则40枚）换算的${get.poptip('bts_glossary_funny_time_faq')}；此时刻内全场各以0.0116%（每层${get.poptip('bts_glossary_bless_funny_faq')}+10%）概率将${get.poptip('bts_glossary_funny_act_faq')}共执行十次`,
+    bts_sk_guangying_info: `拥有${get.poptip('bts_glossary_funny_act_faq')}的角色使用装备牌结算后，可-1杀，为其+3层${get.poptip('bts_glossary_bless_funnypoint_faq')}`,
+    bts_sk_qianguang_funny_info: `锁；${get.poptip('bts_glossary_funny_skill_faq')}；其他角色回合结束时，若你本回合失去过牌，你先执行${get.poptip('bts_glossary_funny_act_faq')}（+2牌）；双方存活且均有手牌时与其拼点，你没赢则其执行你的${get.poptip('bts_glossary_funny_act_faq')}`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'heitakongjianzhan';
 export const title = '冰·智识·视界来信'; // 属性·命途
 export const intro =
-    `${B('大黑塔')}是${get.poptip('bts_glossary_midi_faq')}积攒BOSS：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_mofa'))}对体力最高目标造成${get.poptip('bts_glossary_nature_frost_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}并积攒${get.poptip('bts_glossary_linggan_faq')}与额外回合，${B(get.poptip('bts_sk_shijie'))}持续累积${get.poptip('bts_glossary_midi_faq')}，${B(get.poptip('bts_sk_geju'))}结束阶段弃【杀】追击。` +
-    `<li>${get.poptip('bts_glossary_midi_faq')}≥99时${get.poptip('bts_sk_mofa')}无视体力限制；${get.poptip('bts_sk_geju')}在${get.poptip('bts_glossary_midi_faq')}≥41时有概率追加霜伤`;
+    `${B('大黑塔')}　擅长连着两回合清场。准备阶段和场上有人造成伤害时都能攒${get.poptip('bts_glossary_midi_faq')}。${get.poptip('bts_sk_mofa')}打所选目标里体力最高的人，攒够九十九枚就能全打。结束时留张【杀】给${get.poptip('bts_sk_geju')}补伤害。` +
+    `<br><b>主公</b>　${get.poptip('bts_glossary_xingqi_faq')}时只选一名反贼，伤害更高。` +
+    `<br><b>忠臣</b>　先打主公面前血多的反贼，额外回合再追。` +
+    `<br><b>反贼</b>　主公血少就单独选，别让高血量忠臣分走目标。` +
+    `<br><b>内奸</b>　算好额外回合，在反贼倒下前留足${get.poptip('bts_glossary_nuqi_faq')}。` +
+    `<br><b>克制</b>　尽量拆她留到结束阶段的【杀】，别把防牌全花在第一轮。`;
 
 export const character = {
     bts_ch_daheita: {
@@ -17,6 +21,13 @@ export const character = {
 export const skill = {
     // ── 终结技·魔法（源 st_mofa = ZeroCardViewAsSkill，L3252-3285）──
     bts_sk_mofa: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒，选定目标中体力最高者或谜底达标', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '伤害并得灵感，回合末额外回合', tags: ['直接伤害', '自获回合', '终结技', '怒气终结技'],
+            },
+        ],
         bts_nature_player: { angry: 5 },
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
@@ -87,12 +98,19 @@ export const skill = {
     // ── 锁定技·视界（源 st_shijie = TriggerSkill EventPhaseStart/Damage，L3286-3311）──
     // 锁定技（forced，含 damage 子技）：自动累计谜底、无询问 → 不配 ai。
     bts_sk_shijie: {
+        bts_profile: [
+            {
+                timing: '准备阶段或角色造成伤害后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '按人数或伤害量积累谜底', tags: ['观察伤害', '准备攒标记'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         forced: true,
         async content(event, trigger, player) {
             lib.bts.api.addMark(player, 
                 'bts_mk_midi',
-                game.players.filter((p) => p.isAlive()).length + 25,
+                lib.bts.api.alivePlayerCount() + 25,
             ); // 源 角色数+25
         },
         group: ['bts_sk_shijie_damage'],
@@ -113,12 +131,19 @@ export const skill = {
 
     // ── 格局（源 st_geju = TriggerSkill EventPhaseStart，L3312-3364）──
     bts_sk_geju: {
+        bts_profile: [
+            {
+                timing: '结束阶段', condition: '弃杀，有灵感可追加弃牌', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '造成霜伤，弃置本回合被自己伤害过的角色的手牌', tags: ['弃杀', '直接伤害', '破坏手牌'],
+            },
+        ],
         bts_nature_player: true,
         trigger: { player: 'phaseJieshuBegin' },
         filter(event, player) {
             // 须有【杀】可弃且存在其他存活角色，否则表面满足却无牌/无目标可选（filterCard/filterTarget 同款判据）
             return (
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer((target) => target !== player && target.isAlive())
             );
         },
@@ -129,9 +154,7 @@ export const skill = {
                 .chooseCardTarget({
                     prompt: '格局：弃置一张【杀】并选择一名其他角色',
                     position: 'h',
-                    filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    filterCard: (card) => lib.bts.api.canDiscardSha(card, player),
                     filterTarget: (card, source, target) =>
                         target !== source,
                     ai1: (card) =>
@@ -175,12 +198,7 @@ export const skill = {
                             p.countCards('h') > 0,
                     ),
                 )) {
-                    await p.chooseToDiscard(
-                        '格局：弃置一张手牌',
-                        'h',
-                        1,
-                        true,
-                    );
+                    await lib.bts.api.chooseHandDiscard(p, '格局');
                 }
                 const midi = player.countMark('bts_mk_midi');
                 if (midi > 40 && Math.random() * 100 <= midi) {
@@ -217,7 +235,7 @@ export const translate = {
         + `然后你获得1枚${get.poptip('bts_glossary_linggan_faq')}标记，若如此做，此回合结束时，你执行一个额外的回合。若你为${get.poptip('bts_glossary_xingqi_faq')}，`
         + `额外获得1枚${get.poptip('bts_glossary_linggan_faq')}标记，然后若以此法选择的目标数为1，伤害值+1。`,
     bts_sk_shijie: '视界',
-    bts_sk_shijie_info: `锁定技，准备阶段开始时，你获得等同于角色数+25的${get.poptip('bts_glossary_midi_faq')}标记；锁定技，当一名角色造成伤害后，你获得等同于造成的伤害值的平方的${get.poptip('bts_glossary_midi_faq')}标记，若之为${get.poptip('bts_glossary_dmg_normal_faq')}，获得的标记值翻倍再平方。`,
+    bts_sk_shijie_info: `锁定技，准备阶段开始时，你获得（存活角色数+25）枚${get.poptip('bts_glossary_midi_faq')}标记；当一名角色造成伤害后，你获得N枚${get.poptip('bts_glossary_midi_faq')}标记（N为伤害值），若此伤害为${get.poptip('bts_glossary_dmg_normal_faq')}，则改为获得(2N)²枚。`,
     bts_sk_geju: '格局',
     bts_sk_geju_info: `结束阶段开始时，你可以弃置一张【杀】并选择一名其他角色，对其造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}伤害，若你拥有${get.poptip('bts_glossary_linggan_faq')}标记，`
         + `弃1枚${get.poptip('bts_glossary_linggan_faq')}标记，弃置于此回合内受到过由你造成的伤害的所有角色各一张手牌，然后若你拥有至少41枚${get.poptip('bts_glossary_midi_faq')}标记，`
@@ -237,12 +255,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_mofa_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}对体力最大的目标各造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}（${get.poptip('bts_glossary_midi_faq')}≥99无视限制），`
-        + `+1${get.poptip('bts_glossary_linggan_faq')}并执行额外回合（${get.poptip('bts_glossary_xingqi_faq')}额外+1${get.poptip('bts_glossary_linggan_faq')}，`
-        + `且单目标时伤害+1）`,
-    bts_sk_shijie_info: `锁；准备阶段+（角色数+25）${get.poptip('bts_glossary_midi_faq')}；任何角色造成伤害后你+${get.poptip('bts_glossary_midi_faq')}（${get.poptip('bts_glossary_dmg_normal_faq')}翻倍再平方）`,
-    bts_sk_geju_info: `结束阶段，-1杀对1名其他角色造成1点霜伤；有${get.poptip('bts_glossary_linggan_faq')}则-1${get.poptip('bts_glossary_linggan_faq')}-本回合由你伤过的受伤者各1手牌；`
-        + `${get.poptip('bts_glossary_midi_faq')}≥41时有X%-41${get.poptip('bts_glossary_midi_faq')}再霜伤`,
+    bts_sk_mofa_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}并选择至少1名其他角色，对其中体力值最大的所有角色各造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}（${get.poptip('bts_glossary_midi_faq')}不少于99枚则对全部所选角色造成伤害），随后+1${get.poptip('bts_glossary_linggan_faq')}并于此回合结束时执行额外回合（若为${get.poptip('bts_glossary_xingqi_faq')}，额外+1${get.poptip('bts_glossary_linggan_faq')}且单目标时伤害+1点）`,
+    bts_sk_shijie_info: `锁；准备阶段+（存活角色数+25）${get.poptip('bts_glossary_midi_faq')}；一名角色造成伤害后你+N枚${get.poptip('bts_glossary_midi_faq')}（N为伤害值；${get.poptip('bts_glossary_dmg_normal_faq')}改为+(2N)²枚）`,
+    bts_sk_geju_info: `结束阶段开始时，可-1杀并选择1名其他角色，对其造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}伤害；若你有${get.poptip('bts_glossary_linggan_faq')}，-1${get.poptip('bts_glossary_linggan_faq')}，令本回合受到过你造成的伤害且手牌数大于0的存活角色按座次各弃1张手牌，且若你当前${get.poptip('bts_glossary_midi_faq')}不少于41枚，有X%概率（X为当前${get.poptip('bts_glossary_midi_faq')}枚数）-41${get.poptip('bts_glossary_midi_faq')}并对最初选择的目标再造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}伤害`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'xingqionglieche';
 export const title = '火·智识·群星的探险家'; // 属性·命途
 export const intro =
-    `${B('姬子')}是${get.poptip('bts_glossary_nature_flame_dmg_faq')}输出：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_tianzhui'))}用${get.poptip('bts_glossary_nuqi_faq')}对多名角色造成${get.poptip('bts_glossary_nature_flame_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}，${get.poptip('bts_glossary_xingqi_faq')}时再给体力最高者附加${get.poptip('bts_glossary_nature_flame_faq')}；${B(get.poptip('bts_sk_chengsheng'))}别人获得附加时攒标记，攒够挥出炎杀；${B(get.poptip('bts_sk_ronghe'))}点杀${get.poptip('bts_glossary_abnormal_burn_faq')}目标。` +
-    `<li>${get.poptip('bts_glossary_nature_flame_dmg_faq')}伤害对无附加目标附加炎、对${get.poptip('bts_glossary_nature_flame_faq')}目标触发${get.poptip('bts_glossary_abnormal_burn_faq')}、对其他附加目标移除并增伤`;
+    `${B('姬子')}　${get.poptip('bts_sk_tianzhui')}花四点${get.poptip('bts_glossary_nuqi_faq')}，能一次打伤多人。其他人每失去一次属性，你就攒一枚${get.poptip('bts_sk_chengsheng')}，满三枚时会向自己伤过的人补炎【杀】。还有【杀】就用${get.poptip('bts_sk_ronghe')}追打${get.poptip('bts_glossary_abnormal_burn_faq')}的人。` +
+    `<br><b>主公</b>　别误伤忠臣，${get.poptip('bts_sk_chengsheng')}还会追打。` +
+    `<br><b>忠臣</b>　先让几个反贼都挨过${get.poptip('bts_sk_tianzhui')}。` +
+    `<br><b>反贼</b>　确保主公进了追杀名单，再设法消掉场上的属性。` +
+    `<br><b>内奸</b>　留${get.poptip('bts_glossary_nuqi_faq')}，等${get.poptip('bts_sk_tianzhui')}能收人头时拿回一点。` +
+    `<br><b>克制</b>　她快攒满时留【闪】，别主动消属性。`;
 
 export const character = {
     bts_ch_jizi: {
@@ -17,6 +21,13 @@ export const character = {
 export const skill = {
     // ── 终结技·天坠（源 st_tianzhui = ZeroCardViewAsSkill + Death 触发，L2224-2264）──
     bts_sk_tianzhui: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '4怒', cost: '4怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给多个目标火伤，星启给其中体力最多者附火', tags: ['施加火', '直接伤害', '附元素', '终结技', '怒气终结技'],
+            },
+        ],
         bts_nature_player: true,
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
@@ -98,6 +109,13 @@ export const skill = {
 
     // ── 锁定技·乘胜（源 st_chengsheng = TriggerSkill Compulsory MarkChanged，V2.5 L3047）──
     bts_sk_chengsheng: {
+        bts_profile: [
+            {
+                timing: '他人失去属性后', condition: '锁定，积累三枚', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '视为对曾伤害的目标用火杀', tags: ['视为杀', '观察失元素'],
+            },
+        ],
         // 源 V2.5 把 `mark.gain > 0`（获得属性）改为 `< 0`（**失去**属性）→ 监听标记移除事件
         trigger: { global: 'removeMark' },
         forced: true,
@@ -147,6 +165,13 @@ export const skill = {
 
     // ── 熔核（源 st_ronghe = OneCardViewAsSkill + filter_pattern Slash，L2312-2327）──
     bts_sk_ronghe: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃杀，目标有烧伤', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '造成火伤', tags: ['弃杀', '出牌弃杀', '直接伤害', '需要烧伤'],
+            },
+        ],
         enable: 'phaseUse',
         filterCard(card, player) {
             return get.name(card) === 'sha';
@@ -162,7 +187,6 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_ronghe');
             const target = event.targets[0];
             if (!target) return;
-            await player.discard(event.cards);
             const damage = target.damage(player, 1, 'nocard');
             damage.reason = 'bts_sk_ronghe'; // 源 "st_ronghe_fire"
             lib.bts.api.setDamageNature(damage, 'flame');

@@ -56,15 +56,16 @@ async function runInteractive() {
 
 async function buildAndZip(zip = false, dryRun = false) {
     const manifest = readReleaseManifest();
-    // 派生数据表（buffRegistry.js）在角色清单重建后生成；--dry-run 时只校验不写盘。
+    // 先生成标记与选将定位表，再由 rebuild 计算文件清单。
     const generated = await generateProject({ checkOnly: dryRun, silent: true });
+    if (generated.errorCount) throw new Error('派生表校验失败，已停止构建');
     const results = [
         ...syncVersionFiles(getCurrentReleaseVersion(manifest), dryRun),
         writeVersionJson(manifest, dryRun),
         writeUpdateContent(manifest, dryRun),
         writeUpdateHtml(manifest, dryRun),
         ...(await rebuildProject({ checkOnly: dryRun, silent: true })),
-        generated,
+        ...generated.files,
     ];
     const changed = results
         .filter((result) => result.changed)

@@ -4,8 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, B, O } from '../../shared.j
 export const sort = 'xingqionglieche';
 export const title = '虚数·虚无·名的传承'; // 属性·命途
 export const intro =
-    `${B('瓦尔特')}是控制型：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_nidong'))}令一名角色跳过下个回合，你回复${get.poptip('bts_glossary_nuqi_faq')}，${B(get.poptip('bts_sk_niuqu'))}在造成伤害后强制对方弃牌，${B(get.poptip('bts_sk_duanjie'))}拼点翻面并积累「断界」，翻面后摸牌。` +
-    `<li>${get.poptip('bts_glossary_xingqi_faq')}时${get.poptip('bts_sk_nidong')}赋予「${get.poptip('bts_glossary_yishi_shunfa_faq')}」，令下次${get.poptip('bts_sk_duanjie')}立即摸一张牌`;
+    `${B('瓦尔特')}　留一张【杀】和一张大点数牌。${get.poptip('bts_sk_duanjie')}要弃【杀】拼点，没赢的人翻面。四点${get.poptip('bts_glossary_nuqi_faq')}开${get.poptip('bts_sk_nidong')}可以直接让人跳过下回合。接着打伤他，${get.poptip('bts_sk_niuqu')}还能逼他弃手牌。` +
+    `<br><b>主公</b>　没大牌时用${get.poptip('bts_sk_nidong')}，别赌掉自己的回合。` +
+    `<br><b>忠臣</b>　让紧挨主公的反贼少动一次。` +
+    `<br><b>反贼</b>　先停主公一轮，别再把背面朝上的人翻回来。` +
+    `<br><b>内奸</b>　趁对方跳回合多打几张伤害牌。` +
+    `<br><b>克制</b>　留大点数拼点，或在他出牌前拆光手牌。`;
 
 export const character = {
     bts_ch_waerte: {
@@ -19,6 +23,13 @@ export const character = {
 export const skill = {
     // ── 终结技·拟洞（源 st_nidong = ZeroCardViewAsSkill，L2118-2132）──
     bts_sk_nidong: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '4 怒', cost: '4怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '令另一人跳过下个回合', tags: ['跳过他人回合', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -70,6 +81,13 @@ export const skill = {
 
     // ── 锁定技·扭曲（源 st_niuqu = TriggerSkill Compulsory，L2133-2151）──
     bts_sk_niuqu: {
+        bts_profile: [
+            {
+                timing: '对他人造成伤害后', condition: '朝向不同或此阶段发动过终结技', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '目标强制弃一张手牌', tags: ['破坏手牌', '需要翻面', '回合外清手'],
+            },
+        ],
         // 锁定技·扭曲（非终结技：源 st_niuqu 为 CreateTriggerSkill，不作终结技标记）
         trigger: { source: 'damageEnd' }, // 源 events={sgs.Damage}，瓦尔特为伤害来源
         forced: true,
@@ -84,17 +102,19 @@ export const skill = {
             );
         },
         async content(event, trigger, player) {
-            await trigger.player.chooseToDiscard(
-                '扭曲：弃置一张手牌',
-                'h',
-                1,
-                true,
-            ); // 源 askForDiscard(damage.to, 1, 1)
+            await lib.bts.api.chooseHandDiscard(trigger.player, '扭曲'); // 源 askForDiscard(damage.to, 1, 1)
         },
     },
 
     // ── 断界（源 st_duanjie = ViewAsSkill n=2 + TriggerSkill Pindian/TurnOver，L2152-2217）──
     bts_sk_duanjie: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃杀后另有手牌，对手有手牌', cost: '弃杀并拼点',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '拼点，没赢的一方翻面，可能包括自己', tags: ['弃杀', '出牌弃杀', '拼点', '翻面'],
+            },
+        ],
         enable: 'phaseUse',
         filter(event, player) {
             return player.countCards('h') > 1;
@@ -113,7 +133,6 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_duanjie');
             const target = event.targets[0];
             if (!target) return;
-            await player.discard(event.cards); // 源 throwCard(subcards.first())：弃置【杀】
             // 历史锚点（B-06）：维持引擎拼点仅手牌。源 view_filter（L2246-2254）允许装备区
             // 未装备的牌（如木牛流马内存牌），引擎 chooseToCompare 默认 position="h"（content.js
             // L6502-6503）仅手牌，未移植（成本高、边角）。
@@ -237,7 +256,7 @@ export const simpleTranslate = {
     bts_sk_nidong_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色跳过下个回合，+1${get.poptip('bts_glossary_nuqi_faq')}；`
         + `若${get.poptip('bts_glossary_xingqi_faq')}则+1层「${get.poptip('bts_glossary_yishi_shunfa_faq')}」（下次${get.poptip('bts_sk_duanjie')}立即摸1张、不积累层数）`,
     bts_sk_niuqu_info: `锁；你造成伤害后，若与目标朝向不同或本阶段用过${get.poptip('bts_glossary_ultimate_faq')}，其-1手牌`,
-    bts_sk_duanjie_info: `出牌阶段，-1杀与1名角色拼点，没赢者翻面；有「${get.poptip('bts_glossary_yishi_shunfa_faq')}」则-1层并立即摸1张（不积累层数），否则+1层「断界」；翻面后摸等量牌并清空`,
+    bts_sk_duanjie_info: `出牌阶段，手牌多于1张时可-1杀与1名有手牌的其他角色拼点，没赢者翻面（平局双方翻面）；有「${get.poptip('bts_glossary_yishi_shunfa_faq')}」则-1层并立即摸1张（不积累「断界」层数），否则+1层「断界」；当你翻面后，摸等同「断界」层数的牌并移除全部「断界」`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

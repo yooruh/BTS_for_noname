@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xianzhou';
 export const title = '量子·毁灭·十王司判官'; // 属性·命途
 export const intro =
-    `${B('雪衣')}专打带${get.poptip('bts_glossary_yuansu_faq')}的目标，${get.poptip('bts_glossary_ebao_faq')}攒到10枚就追一刀量子【杀】。`;
+    `${B('雪衣')}　专抓身上有${get.poptip('bts_glossary_yuansu_faq')}的人。花三点${get.poptip('bts_glossary_nuqi_faq')}用${get.poptip('bts_sk_tianfa')}，普通目标只受一点伤害，有${get.poptip('bts_glossary_yuansu_faq')}则改为三点并清掉${get.poptip('bts_glossary_yuansu_faq')}。别人弃手牌或失去${get.poptip('bts_glossary_yuansu_faq')}还能帮你攒${get.poptip('bts_glossary_ebao_faq')}，满十枚有机会追杀。` +
+    `<br><b>主公</b>　留【杀】给${get.poptip('bts_sk_zhue')}，追打身上有${get.poptip('bts_glossary_nature_dark_faq')}的人。` +
+    `<br><b>忠臣</b>　优先处理主公身边已经沾上${get.poptip('bts_glossary_yuansu_faq')}的反贼。` +
+    `<br><b>反贼</b>　让队友先给主公附${get.poptip('bts_glossary_yuansu_faq')}，轮到你就开${get.poptip('bts_sk_tianfa')}。` +
+    `<br><b>内奸</b>　留武器保住射程，别急着用一点伤害换掉${get.poptip('bts_glossary_nuqi_faq')}。` +
+    `<br><b>克制</b>　她攒够${get.poptip('bts_glossary_nuqi_faq')}时先清${get.poptip('bts_glossary_yuansu_faq')}或拉开距离。`;
 
 export const character = {
     bts_ch_xueyi: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·天罚（源 st_tianfa = SkillCard + ZeroCardViewAsSkill，L5997-6026）──
     // 出牌阶段，失3怒气，对攻击范围内一名其他角色造成1点伤害；若其拥有元素，改为造成3点伤害并移除其元素。
     bts_sk_tianfa: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒，范围内其他角色', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '有元素时改为三点伤害并移除元素', tags: ['直接伤害', '需要元素', '移除元素', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -77,6 +89,13 @@ export const skill = {
     // 其他角色弃置手牌（任意张）或获得元素后，你获得1枚业报；
     // 业报达到10枚且你曾伤害该角色时，弃10枚并视为对其使用量子【杀】。
     bts_sk_yebao: {
+        bts_profile: [
+            {
+                timing: '他人弃手牌或失去元素后', condition: '锁定，十枚且曾伤害该角色时触发追击', cost: '无',
+                target: '事件关联角色', choice: '自动含可选分支', duration: '按效果结算',
+                effect: '积累业报并可使用虚拟杀', tags: ['观察弃手牌', '观察失元素', '视为杀'],
+            },
+        ],
         bts_nature_player: { mark: 'bts_mk_ebao', above: 5 },
         // 源 st_yebao（animal.lua L6028-6067）：CardsMoveOneTime 任意手牌因「弃置」（DISCARD）
         // 进入弃牌堆即触发（无空城要求，源描述「手牌被弃置后」亦一致），
@@ -124,6 +143,13 @@ export const skill = {
     // ── 触发技·诸恶（源 st_zhue = TriggerSkill Damaged，L6069-6085）──
     // 量子属性角色受到伤害后，你可以弃置一张【杀】，对其造成1点量子属性伤害。
     bts_sk_zhue: {
+        bts_profile: [
+            {
+                timing: '其他暗属性角色受伤后', condition: '弃杀', cost: '弃杀',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '对其造成暗伤', tags: ['弃杀', '直接伤害', '需要暗'],
+            },
+        ],
         trigger: { global: 'damageEnd' },
         logTarget: 'player',
         filter(event, player) {
@@ -132,7 +158,7 @@ export const skill = {
                 event.player &&
                 event.player !== player &&
                 lib.bts.api.getNature(null, event.player) === 'dark' &&
-                player.getCards('h').some((card) => get.name(card) === 'sha')
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player))
             );
         },
         async cost(event, trigger, player) {
@@ -144,8 +170,7 @@ export const skill = {
                 .chooseCard(
                     'h',
                     (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     '诸恶：是否弃置一张【杀】对量子属性受伤角色造成1点量子属性伤害？',
                     (card) => {
                         if (!card || typeof card !== 'object') return -1; // 技能按钮候选（非牌）不选
@@ -190,7 +215,7 @@ export const translate = {
     bts_sk_yebao: '业报',
     bts_sk_yebao_info: `锁定技，其他角色弃置手牌或失去${get.poptip('bts_glossary_yuansu_faq')}后，你获得1枚${get.poptip('bts_glossary_ebao_faq')}；达到10枚且你曾伤害该角色时，弃10枚并视为对其使用量子【杀】。`,
     bts_sk_zhue: '诸恶',
-    bts_sk_zhue_info: `${get.poptip('bts_glossary_nature_dark_faq')}角色受到伤害后，你可以弃置一张【杀】，对其造成1点${get.poptip('bts_glossary_nature_dark_dmg_faq')}伤害。`,
+    bts_sk_zhue_info: `其他${get.poptip('bts_glossary_nature_dark_faq')}角色受到伤害后，你可以弃置一张【杀】，对其造成1点${get.poptip('bts_glossary_nature_dark_dmg_faq')}伤害。`,
 
     '$bts_sk_tianfa1': "承十王敕…",
     '$bts_sk_tianfa2': "入魔，必诛！",
@@ -204,10 +229,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_tianfa_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内一名其他角色造成1点伤害；若其拥有${get.poptip('bts_glossary_yuansu_faq')}，`
-        + `改为造成3点伤害并移除其${get.poptip('bts_glossary_yuansu_faq')}`,
+    bts_sk_tianfa_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内一名其他角色造成1点伤害；若其拥有${get.poptip('bts_glossary_yuansu_faq')}，改为造成3点伤害并移除其${get.poptip('bts_glossary_yuansu_faq')}`,
     bts_sk_yebao_info: `锁；其他角色弃置手牌或失去${get.poptip('bts_glossary_yuansu_faq')}后，你+1枚${get.poptip('bts_glossary_ebao_faq')}；达到10枚且你曾伤害过该角色时，-10枚并视为对其用量子杀`,
-    bts_sk_zhue_info: `${get.poptip('bts_glossary_nature_dark_faq')}角色受到伤害后，可-1杀对其造成1点量子属性伤害`,
+    bts_sk_zhue_info: `其他${get.poptip('bts_glossary_nature_dark_faq')}角色受到伤害后，可-1杀对其造成1点量子属性伤害`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

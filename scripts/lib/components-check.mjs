@@ -2,17 +2,28 @@
  * 可选内容组件清单一致性校验（打包、发布与打包自检共用）。
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
     isOptionalContentPath,
     normalizeContentPath,
 } from '../../source/tool/update/resourcePaths.js';
 import { OPTIONAL_MANIFEST_ENTRY } from './artifacts.mjs';
-import { md5Buffer, openZip, readEntryData } from './zip-writer.mjs';
+import { openZip, readEntryData } from './zip-writer.mjs';
 
 export function md5File(path) {
-    return md5Buffer(readFileSync(path));
+    const hash = createHash('md5');
+    const chunk = Buffer.allocUnsafe(1024 * 1024);
+    const fd = openSync(path, 'r');
+    try {
+        for (;;) {
+            const size = readSync(fd, chunk);
+            if (!size) return hash.digest('hex');
+            hash.update(chunk.subarray(0, size));
+        }
+    } finally {
+        closeSync(fd);
+    }
 }
 
 /** 归档内文件记录的内容摘要（路径 + 逐文件 md5，按路径排序），与组件包内嵌清单 archiveMd5 一致。 */
@@ -164,8 +175,9 @@ export function assertComponentsManifestConsistency({ dir, version = null, deep 
                 // 仅提示性校验已完成（版本不同时由发布版本校验兜底）
             }
             if (deep) {
+                const byPath = new Map(zip.entries.map(entry => [entry.name, entry]));
                 for (const f of component.files || []) {
-                    const entry = zip.entries.find((e) => e.name === normalizeContentPath(f.path));
+                    const entry = byPath.get(normalizeContentPath(f.path));
                     if (!entry || entry.usize !== Number(f.size)) {
                         throw new Error(`组件 ${label} 归档条目大小与清单不一致：${f.path}`);
                     }
@@ -180,7 +192,7 @@ export function assertComponentsManifestConsistency({ dir, version = null, deep 
     const strays = readdirSync(dir).filter(
         (name) =>
             name !== 'components.json' &&
-            /_组件_.*\.zip$/i.test(name) &&
+            /_component_.*\.zip$/i.test(name) &&
             !referenced.has(name),
     );
     if (strays.length) {

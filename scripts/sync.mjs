@@ -310,6 +310,8 @@ async function main() {
             printUsage();
             return;
         }
+        const invalid = args.slice(1).find(arg => !['--dry-run', '-d', '--interactive'].includes(arg));
+        if (invalid !== undefined) throw Error('不支持参数 ' + invalid + '。预览请使用 --dry-run 或 -d。');
         if (cmd === 'install') {
             syncInstall({ dryRun });
         } else if (cmd === 'export') {

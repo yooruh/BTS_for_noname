@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'huangjinyi';
 export const title = '量子·同谐·黄金裔的半神'; // 属性·命途
 export const intro =
-    `${B('缇宝')}给人挂诅咒、发${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}，${get.poptip('bts_glossary_ultimate_faq')}触发后再补刀。`;
+    `${B('缇宝')}　给出${get.poptip('bts_glossary_guantong_faq')}，等别人开${get.poptip('bts_glossary_ultimate_faq')}时用${get.poptip('bts_sk_manglu')}追杀。${get.poptip('bts_sk_liwu')}要在准备阶段弃一张【杀】，优先给快攒够${get.poptip('bts_glossary_nuqi_faq')}的人。${get.poptip('bts_sk_caicai')}能给多人附加${get.poptip('bts_curse')}。` +
+    `<br><b>主公</b>　${get.poptip('bts_glossary_xingqi_faq')}时${get.poptip('bts_sk_caicai')}还能一起出【杀】，先逼出反贼的防牌。` +
+    `<br><b>忠臣</b>　把${get.poptip('bts_sk_liwu')}给主公，追杀他正在打的人。` +
+    `<br><b>反贼</b>　${get.poptip('bts_curse')}挂给主公，挑队友能接着打的时机。` +
+    `<br><b>内奸</b>　单挑时得等带${get.poptip('bts_glossary_guantong_faq')}的主公开${get.poptip('bts_glossary_ultimate_faq')}才能追杀。自己留张【杀】，配合${get.poptip('bts_curse')}进攻。` +
+    `<br><b>克制</b>　在她准备阶段前拆【杀】，身上有${get.poptip('bts_curse')}时优先防住下一击。`;
 
 export const character = {
     bts_ch_tibao: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·猜猜（源 st_caicai = SkillCard + ZeroCardViewAsSkill，L7812-7837）──
     // 出牌阶段，失5怒气，令任意名其他角色各附加1层诅咒；若你为星启，视为对这些角色使用【杀】。
     bts_sk_caicai: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给其他角色诅咒，星启再视为用杀', tags: ['施加诅咒', '视为杀', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -91,10 +103,17 @@ export const skill = {
     // 准备阶段开始时，可弃一张【杀】：你与任意名其他角色各+3层贯通祝福；拥有爱诗时你与
     // 这些角色额外各+1层暴击祝福。
     bts_sk_liwu: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '弃杀', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给自己和目标贯通，爱诗追加暴击', tags: ['弃杀', '赠祝福', '爱诗受益', '赠贯通'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
             // 源 L7524：准备阶段开始且手牌非空（有【杀】可弃）
-            return player.getCards('h').some((card) => get.name(card) === 'sha');
+            return player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             // 源 L7525：askForUseCard("@@st_liwu") —— 仅选择弃【杀】与目标，弃牌移入 content 结算
@@ -103,8 +122,7 @@ export const skill = {
                     prompt: '礼物：弃置一张【杀】令你与一名其他角色各获得3层贯通祝福',
                     position: 'h',
                     filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     selectCard: 1,
                     filterTarget: (card, source, target) => target !== source,
                     // 源 filter 仅 to_select~=self、无上限（翻译「至少一名其他角色」）；曾误收窄
@@ -153,8 +171,15 @@ export const skill = {
     },
 
     // ── 触发技·忙碌（源 st_manglu = TriggerSkill CardFinished，L7880-7907）──
-    // 其他角色发动终结技后，若其拥有贯通祝福，你可以视为对一名其他角色使用【杀】。
+    // 其他角色发动终结技后，若其拥有贯通祝福，你可以视为对攻击范围内一名其他角色使用【杀】。
     bts_sk_manglu: {
+        bts_profile: [
+            {
+                timing: '他人终结技后', condition: '其有贯通且攻击范围内有其他角色', cost: '无',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '可视为对另一人使用杀', tags: ['视为杀', '需要贯通'],
+            },
+        ],
         // 源 st_manglu 为 TriggerSkill（终结技消费端，非终结技本身）——bts_ultimate 曾误标
         //（浮元/悦王先例），已去标；filter 仍按 event.skill 的 bts_ultimate 标签识别他人终结技。
         trigger: { global: 'useSkillAfter' },
@@ -171,7 +196,7 @@ export const skill = {
             // 源 L7890-7895：canSlash 限定攻击范围内目标（可取消）
             event.result = await player
                 .chooseTarget(
-                    '忙碌：是否视为对一名其他角色使用【杀】？',
+                    '忙碌：是否视为对攻击范围内一名其他角色使用【杀】？',
                     [1, 1],
                     (card, source, target) =>
                         target !== source && source.inRange(target),
@@ -220,7 +245,7 @@ export const translate = {
     bts_sk_liwu_info: `准备阶段开始时，你可以弃置一张【杀】，令你与任意名其他角色各附加3层${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}；`
         + `若你拥有${get.poptip('bts_sk_aishi')}，你与这些角色额外各获得1层${get.poptip('bts_glossary_bless_critical_faq')}。`,
     bts_sk_manglu: '忙碌',
-    bts_sk_manglu_info: `锁定技，其他角色发动${get.poptip('bts_glossary_ultimate_faq')}后，若其拥有${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}，你可以视为对一名其他角色使用【杀】。`,
+    bts_sk_manglu_info: `其他角色发动${get.poptip('bts_glossary_ultimate_faq')}后，若其拥有${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}，你可以视为对攻击范围内一名其他角色使用【杀】。`,
 
     '$bts_sk_caicai1': "要来了么？嘿嘿",
     '$bts_sk_caicai2': "预备，起——乘着西风，出发咯~",
@@ -232,9 +257,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_caicai_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1诅咒，${get.poptip('bts_glossary_xingqi_faq')}时对其用杀`,
-    bts_sk_liwu_info: `准备阶段可-1杀令自己和任意名其他角色各+3${get.poptip('bts_glossary_guantong_faq')}，拥有${get.poptip('bts_sk_aishi')}时你与这些角色额外各+1${get.poptip('bts_glossary_bless_critical_faq')}`,
-    bts_sk_manglu_info: `锁；他人发动${get.poptip('bts_glossary_ultimate_faq')}且有${get.poptip('bts_glossary_guantong_faq')}后可对1名其他角色用杀`,
+    bts_sk_caicai_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1层诅咒，${get.poptip('bts_glossary_xingqi_faq')}时视为对这些角色各用1张杀`,
+    bts_sk_liwu_info: `准备阶段开始时，可-1杀令你和至少1名其他角色各+3${get.poptip('bts_glossary_bless_through_faq')}；你拥有${get.poptip('bts_sk_aishi')}时，你与这些角色再各+1${get.poptip('bts_glossary_bless_critical_faq')}`,
+    bts_sk_manglu_info: `其他角色发动${get.poptip('bts_glossary_ultimate_faq')}后，若其拥有${get.poptip('bts_glossary_bless_through_faq')}，你可视为对攻击范围内1名其他角色用杀`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

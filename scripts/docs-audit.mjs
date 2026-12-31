@@ -9,11 +9,13 @@
  *   1. `npm run <script>` 是否存在于 zip/package.json 的 `scripts` 段；若命中 `AIscript` 段
  *      （AI 专用、npm 不识别）则单列为 npm-ai-script 并给出直调命令；
  *   2. `node scripts/...mjs` / `node _others/debug/...mjs` 脚本路径是否存在（按 zip/ 与仓库根双基准解析）；
- *   3. 反引号内的 zip/、_others/、文档/、群友投稿/ 路径是否存在（`_tmp_*` 运行时临时路径除外）；
+ *   3. 反引号内的 zip/、_others/、文档/、群友投稿/ 路径是否存在（`_tmp_*` 及按需生成的构建、报告、调试数据路径除外）；
  *   4. Markdown 链接指向的 .md 是否存在；
  *   5. 文档/README.md 索引是否覆盖全部现行文档，域名、用途、权威、关键词是否合法且不重复；
  *   6. 索引「维护」列登记的生成器是否存在，该文档页首是否有对应的 `> 生成器：` 标识；
- *   7. 《文档》+ 章节号的引用，目标文档是否真有该章节（跳过的历史记录除外）。
+ *   7. 《文档》+ 章节号的引用，目标文档是否真有该章节（跳过的历史记录除外）；
+ *   8. 《裁定台账》编号、状态、取代链与落地键（见第 8 节代码块）；
+ *   9. 《临时资产台账》§三暂留表七列与条件完整性、登记路径存在性，以及未登记的 `_tmp_*` 项。
  *
  * 不扫描 文档归档/（历史快照，允许过时）。
  */
@@ -62,12 +64,12 @@ const SKIP_FILES = new Set([
 ]);
 const ALLOWED_MISSING_SCRIPTS = new Set(['build:android', 'playtest:auto']);
 // 占位/示例路径（不是真实文件）。
-const SKIP_PATH_RE = /(?:^|\/)(?:xxx|\.\.\.|probe_client\.js|sgsv2_src|太阳神三国杀V2|v1\.11\.6_)/;
+const SKIP_PATH_RE = /(?:^|\/)(?:xxx|\.\.\.|sgsv2_src|太阳神三国杀V2|v1\.11\.6_)/;
 // 运行时临时路径：`_tmp_*` 由 dev.mjs（overlay 热修树）、playtest/dev（临时脚本）按需创建，
 // 干净工作区里本就不存在。文档可以引用它们，不算失效引用（命名约定见 _others/debug/TOOLS.md）。
-// `_others/debug/data/` 是调试运行产物（playtest.jsonl、persist.json 等）：playtest clean 后按需重建，
-// 同样不作为失效引用判定。
-const RUNTIME_PATH_RE = /(?:^|\/)_tmp_[^/]+(?:\/|$)|(?:^|\/)_others\/debug\/data\//;
+// 构建产物、测试报告、调试运行数据与审计输出同样由脚本按需生成、清理后可不存在，不做存在性硬检查。
+const RUNTIME_PATH_RE =
+    /(?:^|\/)_tmp_[^/]+(?:\/|$)|(?:^|\/)_others\/debug\/data(?:-[^/]+)?(?:\/|$)|(?:^|\/)_others\/(?:build|debug\/reports)(?:\/|$)|(?:^|\/)_others\/debug\/comment-audit\.txt$/;
 
 function relOf(file) {
     return relative(WORKSPACE, file).replace(/\\/g, '/');
@@ -390,6 +392,121 @@ if (existsSync(RULING_LEDGER)) {
         return ok;
     };
     for (const id of ids) checkChain(id);
+}
+
+// ── 9. 《临时资产台账》§三暂留表与未登记 _tmp_* 项 ──────────────────────
+const TEMP_LEDGER_FILE = join(DOC_DIR, '临时资产台账.md');
+const TEMP_HEADING_RE = /^## 三、当前计划周期暂留项[^\n]*$/m;
+const TEMP_COLUMNS = ['路径', '所属计划', '暂留用途', '转正条件', '归档条件', '移除条件', '复查时点'];
+const PLACEHOLDER_CELL_RE = /^(?:[-—–]+|无|待定|以后|以后再说|TBD|N\/A|不适用)$/i;
+const VAGUE_REVIEW_RE = /^(?:随时|有空|择机|以后|以后再说)$/i;
+const splitTableRow = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+
+if (!existsSync(TEMP_LEDGER_FILE)) {
+    addAt(TEMP_LEDGER_FILE, 1, 'temp-ledger', '缺少《临时资产台账》文档');
+} else {
+    const ledgerText = readFileSync(TEMP_LEDGER_FILE, 'utf8');
+    const headingMatch = ledgerText.match(TEMP_HEADING_RE);
+    if (!headingMatch) {
+        addAt(TEMP_LEDGER_FILE, 1, 'temp-ledger', '《临时资产台账》缺少「## 三、当前计划周期暂留项」章节');
+    } else {
+        const sectionStart = headingMatch.index || 0;
+        const sectionLine = lineOf(ledgerText, sectionStart);
+        const bodyStart = sectionStart + headingMatch[0].length;
+        const sectionBaseLine = lineOf(ledgerText, bodyStart);
+        const rest = ledgerText.slice(bodyStart);
+        const nextSectionAt = rest.search(/^## /m);
+        const sectionText = nextSectionAt >= 0 ? rest.slice(0, nextSectionAt) : rest;
+        const tableLines = sectionText
+            .split(/\r?\n/)
+            .map((line, idx) => ({ line: line.trim(), rowLine: sectionBaseLine + idx }))
+            .filter((item) => item.line.startsWith('|'));
+        const registeredPaths = new Set();
+
+        if (!tableLines.length) {
+            addAt(TEMP_LEDGER_FILE, sectionLine, 'temp-ledger', '§三缺少暂留项表格');
+        } else {
+            const header = splitTableRow(tableLines[0].line).map((c) => c.replace(/`/g, '').trim());
+            if (header.length !== TEMP_COLUMNS.length || header.some((c, i) => c !== TEMP_COLUMNS[i])) {
+                addAt(TEMP_LEDGER_FILE, sectionLine, 'temp-ledger', `§三表头应为：${TEMP_COLUMNS.join(' | ')}`);
+            } else {
+                for (const item of tableLines.slice(1)) {
+                    const cells = splitTableRow(item.line);
+                    if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
+                    const rowLine = item.rowLine;
+                    if (cells.length !== TEMP_COLUMNS.length) {
+                        addAt(TEMP_LEDGER_FILE, rowLine, 'temp-ledger', `暂留项应为 7 列，实际 ${cells.length} 列：${item.line.slice(0, 50)}`);
+                        continue;
+                    }
+                    const isEmptyOrPlaceholder = (cell) => !cell.trim() || PLACEHOLDER_CELL_RE.test(cell);
+                    if (isEmptyOrPlaceholder(cells[1]) || /^(?:通用|日常|调试|备用)$/.test(cells[1])) {
+                        addAt(TEMP_LEDGER_FILE, rowLine, 'temp-ledger', `暂留项未写明具体所属计划：「${cells[0]}」`);
+                    }
+                    for (const col of [2, 3, 4, 5]) {
+                        if (isEmptyOrPlaceholder(cells[col])) {
+                            addAt(TEMP_LEDGER_FILE, rowLine, 'temp-ledger', `暂留项「${TEMP_COLUMNS[col]}」为空或占位值：${item.line.slice(0, 40)}`);
+                        }
+                    }
+                    if (isEmptyOrPlaceholder(cells[6]) || VAGUE_REVIEW_RE.test(cells[6])) {
+                        addAt(TEMP_LEDGER_FILE, rowLine, 'temp-ledger', `暂留项「复查时点」未写具体节点：${cells[6]}`);
+                    }
+                    const pathSpans = [...cells[0].matchAll(/`([^`\n]+)`/g)]
+                        .map((m) => m[1].trim().replace(/\\/g, '/'))
+                        .filter((p) => /^(?:_others|zip|文档)\//.test(p));
+                    if (!pathSpans.length) {
+                        addAt(TEMP_LEDGER_FILE, rowLine, 'temp-ledger', `暂留项路径列缺少反引号包裹的工作区相对路径：${cells[0]}`);
+                    }
+                    for (const rawPath of pathSpans) {
+                        if (/[*?{}]/.test(rawPath)) {
+                            addAt(TEMP_LEDGER_FILE, rowLine, 'temp-ledger', `暂留项登记路径不得含通配符：${rawPath}`);
+                            continue;
+                        }
+                        const normPath = rawPath.replace(/\/+$/, '');
+                        const abs = resolve(WORKSPACE, normPath);
+                        if (relative(WORKSPACE, abs).startsWith('..') || !existsSync(abs)) {
+                            addAt(TEMP_LEDGER_FILE, rowLine, 'temp-ledger', `登记的暂留路径不存在或越界：${rawPath}（删除或移走时须同步更新台账）`);
+                        } else {
+                            registeredPaths.add(normPath);
+                        }
+                    }
+                }
+                // 空表允许（全部临时项已清完），仍须保留表头
+            }
+        }
+
+        // 检查目录顶层的 _tmp_* 项是否已被台账路径覆盖（_tmp_overlay 为运行时热修层，另行豁免）
+        const othersDir = join(WORKSPACE, '_others');
+        const debugDir = join(othersDir, 'debug');
+        const scanDirs = [
+            othersDir,
+            debugDir,
+            join(othersDir, 'smoke'),
+            join(othersDir, '迁移工具'),
+        ];
+        if (existsSync(debugDir)) {
+            for (const entry of readdirSync(debugDir, { withFileTypes: true })) {
+                if (entry.isDirectory() && /^data(?:-[^/]+)?$/.test(entry.name)) {
+                    scanDirs.push(join(debugDir, entry.name));
+                }
+            }
+        }
+        for (const dir of scanDirs) {
+            if (!existsSync(dir)) continue;
+            for (const entry of readdirSync(dir, { withFileTypes: true })) {
+                if (!entry.name.startsWith('_tmp_') || entry.name === '_tmp_overlay') continue;
+                const rel = relative(WORKSPACE, join(dir, entry.name)).replace(/\\/g, '/');
+                const covered = [...registeredPaths].some((p) => rel === p || rel.startsWith(`${p}/`));
+                if (!covered) {
+                    addAt(
+                        TEMP_LEDGER_FILE,
+                        sectionLine,
+                        'temp-item-unregistered',
+                        `发现未在《临时资产台账》登记的临时项：${rel}（当前计划仍需复用则登记计划与转正/归档/移除条件；否则删除）`,
+                    );
+                }
+            }
+        }
+    }
 }
 
 if (JSON_ONLY) {

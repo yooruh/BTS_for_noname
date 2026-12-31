@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xianzhou';
 export const title = '物理·毁灭·「朱明」猎剑士'; // 属性·命途
 export const intro =
-    `${B('云璃')}受伤后以${get.poptip('bts_sk_shanshuo')}反击，并可弃【杀】回复。`;
+    `${B('云璃')}　靠挨打反击。受伤后${get.poptip('bts_sk_shanshuo')}会让你回怒并向来源出【杀】，伤害没有来源就改打所有其他人。留张【杀】还能用${get.poptip('bts_sk_feixia')}回一点体力。` +
+    `<br><b>主公</b>　先保住血线，再考虑靠受伤反击。` +
+    `<br><b>忠臣</b>　小心无来源伤害，反击也可能打到主公。` +
+    `<br><b>反贼</b>　让主公亲自打你，反击就会找上他。` +
+    `<br><b>内奸</b>　单挑时留【杀】回血，逼对方为每次进攻多备一张【闪】。` +
+    `<br><b>克制</b>　先拆【杀】再进攻，直接让她失去体力不会引出反击。`;
 
 export const character = {
     bts_ch_yunli: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·天宗（源 st_tianzong = SkillCard + ZeroCardViewAsSkill，L6857-6874）──
     // 出牌阶段，失2怒气，附加1层看破祝福。
     bts_sk_tianzong: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '2怒', cost: '2怒',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '给自己两层看破', tags: ['自身祝福', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -60,6 +72,13 @@ export const skill = {
     // 历史锚点（E-05）：由 damageBegin1 改挂 damageEnd——damageBegin 时机插入【杀】的结算
     // 更容易导致结算混乱（源 DamageInflicted 为受方最终钩子，无名杀以伤害结算完成后近似）。
     bts_sk_shanshuo: {
+        bts_profile: [
+            {
+                timing: '自己受到伤害后', condition: '实际受伤', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '回怒并视为使用杀', tags: ['自身受伤', '视为杀', '受伤追杀'],
+            },
+        ],
         trigger: { player: 'damageEnd' },
         forced: true,
         async content(event, trigger, player) {
@@ -78,13 +97,20 @@ export const skill = {
     // ── 触发技·飞侠（源 st_feixia = TriggerSkill Damaged，L6905-6914）──
     // 受到伤害后，可弃置一张【杀】，回复1点体力。
     bts_sk_feixia: {
+        bts_profile: [
+            {
+                timing: '受伤后', condition: '自己受伤，弃杀', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '回复一点体力', tags: ['自身受伤', '弃杀', '自疗'],
+            },
+        ],
         trigger: { player: 'damageEnd' },
         filter(event, player) {
             // 源 L6909：受伤后手牌有【杀】可弃（无名杀把弃牌放进 cost）
             return (
                 player.isAlive() &&
                 player.isDamaged() &&
-                player.getCards('h').some((card) => get.name(card) === 'sha')
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player))
             );
         },
         async cost(event, trigger, player) {
@@ -94,9 +120,7 @@ export const skill = {
             event.result = await player
                 .chooseCard(
                     'h',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '飞侠：是否弃置一张【杀】回复1点体力？',
                     (card) => {
                         if (!card || typeof card !== 'object') return -1; // 技能按钮候选（非牌）不选
@@ -142,8 +166,8 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_tianzong_info: `${get.poptip('bts_glossary_ultimate_faq')}；-2${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_bless_kanpo_faq')}`,
-    bts_sk_shanshuo_info: `锁；受伤后+1${get.poptip('bts_glossary_nuqi_faq')}并杀来源（无来源则杀全体）`,
+    bts_sk_tianzong_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-2${get.poptip('bts_glossary_nuqi_faq')}，自身+2层${get.poptip('bts_glossary_bless_kanpo_faq')}`,
+    bts_sk_shanshuo_info: `锁；受伤后+1${get.poptip('bts_glossary_nuqi_faq')}，视为对伤害来源用杀（来源已阵亡或无来源时，改为对所有其他角色用杀）`,
     bts_sk_feixia_info: '受伤后可-1杀+1体力',
 };
 

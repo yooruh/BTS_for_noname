@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'yijie';
 export const title = '量子·智识·天才少女'; // 属性·命途
 export const intro =
-    `${B('远坂凛')}拿${get.poptip('bts_glossary_magic_diamond_faq')}赌一把：手牌或${get.poptip('bts_glossary_magic_diamond_faq')}够多，就清光手牌去赌${get.poptip('bts_glossary_nature_dark_faq')}伤害；别人弃【杀】，她顺手再收一波${get.poptip('bts_glossary_magic_diamond_faq')}。`;
+    `${B('远坂凛')}　有人弃【杀】时可用${get.poptip('bts_sk_moshu')}攒${get.poptip('bts_glossary_magic_diamond_faq')}，也可能送他${get.poptip('bts_glossary_bless_fatal_faq')}。${get.poptip('bts_sk_mingxin')}能给多人挂${get.poptip('bts_curse')}。手里有七张牌或攒到十五枚${get.poptip('bts_glossary_magic_diamond_faq')}，就能弃光手牌做${get.poptip('bts_sk_shiyan')}，试着打量子伤害，最后补两张并结束出牌。` +
+    `<br><b>主公</b>　有${get.poptip('bts_glossary_xingqi_faq')}时先开${get.poptip('bts_sk_mingxin')}，拿${get.poptip('bts_glossary_magic_diamond_faq')}和额外阶段。` +
+    `<br><b>忠臣</b>　等主公弃【杀】再送${get.poptip('bts_glossary_bless_fatal_faq')}。` +
+    `<br><b>反贼</b>　主公弃【杀】时可以不发动${get.poptip('bts_sk_moshu')}，免得帮他。` +
+    `<br><b>内奸</b>　先打掉关键牌，够十五枚${get.poptip('bts_glossary_magic_diamond_faq')}再清手。` +
+    `<br><b>克制</b>　趁她做完${get.poptip('bts_sk_shiyan')}只剩两张牌时进攻。`;
 
 export const character = {
     bts_ch_yuanbanlin: {
@@ -34,6 +39,13 @@ export const skill = {
     // 出牌阶段，失5怒气，摸一张牌并展示之（此牌视为【杀】），令任意名其他角色附加暗属性与1层诅咒；
     // 若你为星启，获得24枚宝石，此回合结束时执行额外的摸牌阶段和出牌阶段（源描述 L14532，按描述实现）。
     bts_sk_mingxin: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '摸牌视为杀，给其他人暗和诅咒，星启追加阶段', tags: ['施加诅咒', '附元素', '施加暗', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -150,6 +162,13 @@ export const skill = {
     // 手牌≥7或宝石≥15时，弃置所有手牌，每消耗3枚宝石以7%起始概率对目标造成暗属性通常伤害，
     // 失败则概率翻倍；最后摸两张牌并结束出牌阶段。
     bts_sk_shiyan: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '七张手牌或十五枚魔术宝石，弃光手牌', cost: '弃光手牌并消耗宝石',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '每弃一张获得两枚宝石，每轮消耗三枚并对各目标独立判定，初始7%，全未命中则翻倍，否则重置，最后摸两张并结束出牌阶段', tags: ['需七手牌', '自清手牌', '概率伤害'],
+            },
+        ],
         enable: 'phaseUse',
         usable: 1,
         filter(event, player) {
@@ -236,6 +255,13 @@ export const skill = {
     // 一名角色弃置【杀】后（含弃牌者本人，源文本参照本 L14713「当一名角色的牌被弃置后」），
     // 你可以获得其数量两倍的宝石；若其没有致命祝福，令其附加2层。
     bts_sk_moshu: {
+        bts_profile: [
+            {
+                timing: '角色弃杀后', condition: '可发动', cost: '无',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '按数量获得魔术宝石，弃牌者无致命时给予致命', tags: ['观察弃杀', '赠致命'],
+            },
+        ],
         trigger: { global: 'loseAfter' },
         logTarget: 'player',
         // frequent:'check'：弃【杀】事件频发，moshuWorth 成立（弃牌者为友方或已持致命祝福）时
@@ -310,8 +336,8 @@ export const translate = {
     bts_sk_mingxin_slash: '明薪·视为杀',
     bts_sk_mingxin_slash_info: `你可以将${get.poptip('bts_sk_mingxin')}展示的牌当【杀】使用（本回合内）。`,
     bts_sk_shiyan: '实验',
-    bts_sk_shiyan_info: `出牌阶段，若你拥有至少7张手牌或15枚${get.poptip('bts_glossary_magic_diamond_faq')}，可以弃置所有手牌并选择至少一名其他角色，消耗${get.poptip('bts_glossary_magic_diamond_faq')}以7%起始概率造成${get.poptip('bts_glossary_nature_dark_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}；`
-        + `失败时下次概率翻倍，最后摸两张牌并结束出牌阶段。`,
+    bts_sk_shiyan_info: `出牌阶段限一次，若你拥有至少7张手牌或15枚${get.poptip('bts_glossary_magic_diamond_faq')}，可以弃置所有手牌并选择至少一名其他角色。每弃一张手牌获得2枚宝石。只要还有至少3枚宝石，每轮消耗3枚，对每名目标分别以7%的初始概率造成1点${get.poptip('bts_glossary_nature_dark_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}；`
+        + `若本轮均未命中，下轮概率翻倍，否则重置为7%。最后摸两张牌并结束出牌阶段。`,
     bts_sk_moshu: '魔术',
     bts_sk_moshu_info: `一名角色弃置【杀】后，你可以获得其数量两倍的${get.poptip('bts_glossary_magic_diamond_faq')}，若其没有${get.poptip('bts_glossary_bless_fatal_faq')}，令其附加2层${get.poptip('bts_glossary_bless_fatal_faq')}。`,
     bts_mk_magic_diamond: '宝石',
@@ -326,10 +352,10 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_mingxin_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+1牌展示，此牌视为杀；然后令这些角色各附加量子并+1层诅咒；`
-        + `若你为${get.poptip('bts_glossary_xingqi_faq')}，+24${get.poptip('bts_glossary_magic_diamond_faq')}，且此回合结束时执行一个额外的摸牌阶段和出牌阶段`,
-    bts_sk_shiyan_info: `手牌不少于7张或${get.poptip('bts_glossary_magic_diamond_faq')}不少于15枚时，可-全部手牌并消耗${get.poptip('bts_glossary_magic_diamond_faq')}，以7%起始概率造成量子属性${get.poptip('bts_glossary_dmg_normal_faq')}（失败则下次概率翻倍），最后+2牌并结束出牌阶段`,
-    bts_sk_moshu_info: `有人弃杀你能拿双倍${get.poptip('bts_glossary_magic_diamond_faq')}，顺手送他${get.poptip('bts_glossary_bless_fatal_faq')}`,
+    bts_sk_mingxin_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}并选至少1名其他角色，+1牌并展示之，本回合内此牌可当杀使用；`
+        + `然后令这些角色各附加${get.poptip('bts_glossary_nature_dark_faq')}和1层诅咒；若为${get.poptip('bts_glossary_xingqi_faq')}，+24${get.poptip('bts_glossary_magic_diamond_faq')}，此回合结束时执行一个额外的摸牌阶段和出牌阶段`,
+    bts_sk_shiyan_info: `出牌阶段限一次，手牌不少于7张或${get.poptip('bts_glossary_magic_diamond_faq')}不少于15枚时，可-全部手牌，每张+2宝石并选至少1名其他角色；只要宝石不少于3枚，每轮-3宝石，对每名目标独立判定1点量子伤害（初始7%，本轮全未中则概率翻倍，否则重置为7%），最后+2牌并结束出牌阶段`,
+    bts_sk_moshu_info: `一名角色弃置杀后，你可获得其本次弃杀数2倍的${get.poptip('bts_glossary_magic_diamond_faq')}；若其没有${get.poptip('bts_glossary_bless_fatal_faq')}，令其附加2层${get.poptip('bts_glossary_bless_fatal_faq')}`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

@@ -18,9 +18,12 @@ import {
 export const sort = 'xingqionglieche';
 export const title = '物理·毁灭·穹'; // 属性·命途
 export const intro =
-    `${B('开拓者')}是星核宿主：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_xingchen'))}花${get.poptip('bts_glossary_nuqi_faq')}进入${B(get.poptip('bts_glossary_xingqi_faq'))}并对任意名角色造成伤害，` +
-    `${B(get.poptip('bts_sk_douzhi'))}在自己回合清空别人手牌就攒${get.poptip('bts_glossary_hudun_faq')}，${B(get.poptip('bts_sk_anxi'))}以杀换伤。` +
-    `<li>${get.poptip('bts_glossary_xingqi_faq')}后${get.poptip('bts_sk_dongtian')}/${get.poptip('bts_sk_xingchen')}类${get.poptip('bts_glossary_xingqi_faq')}技收益更高，注意${get.poptip('bts_glossary_nuqi_faq')}管理`;
+    `${B('开拓者')}　四点${get.poptip('bts_glossary_nuqi_faq')}开${get.poptip('bts_sk_xingchen')}，群攻每人一点，只打一人则有两点。拿到${get.poptip('bts_glossary_xingqi_faq')}后再弃【杀】发动${get.poptip('bts_sk_anxi')}，还能补两点。你回合里有人空手，${get.poptip('bts_sk_douzhi')}就会给你${get.poptip('bts_glossary_hudun_faq')}。` +
+    `<br><b>主公</b>　把最后一张手牌用出去也能拿盾。` +
+    `<br><b>忠臣</b>　反贼都残血时选群攻。` +
+    `<br><b>反贼</b>　先${get.poptip('bts_sk_xingchen')}再${get.poptip('bts_sk_anxi')}，盯住主公连打。` +
+    `<br><b>内奸</b>　争取用${get.poptip('bts_sk_xingchen')}收掉最后一名反贼，带${get.poptip('bts_glossary_nuqi_faq')}进单挑。` +
+    `<br><b>克制</b>　赶在他攒够四点${get.poptip('bts_glossary_nuqi_faq')}前拆【杀】。`;
 
 // 形态变形示例：穹↔星。星为替代形态，不单独进入选将池；
 // lib.bts.api.changeHero() 基于 Noname player.reinit 实现实际的头像/性别/技能/血量切换。
@@ -93,6 +96,13 @@ export const skill = {
     // 当前设计（历史裁定，记录见迁移工作记录 2026-11-25）：源「单攻/群攻」二选一合并为
     // 一次「对任意名角色各1点伤害」。
     bts_sk_xingchen: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '4怒', cost: '4怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '获星启并可伤害多人，单目标加伤', tags: ['直接伤害', '爱诗受益', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         group: ['bts_sk_xingchen_aishi'],
@@ -202,6 +212,13 @@ export const skill = {
 
     // ── 锁定技·斗志（源 st_douzhi，L1657-1670）──
     bts_sk_douzhi: {
+        bts_profile: [
+            {
+                timing: '自己回合内', condition: '角色失去最后手牌', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获一点护盾', tags: ['观察本回合空手', '自有盾'],
+            },
+        ],
         trigger: { global: 'loseEnd' },
         forced: true,
         filter(event, player) {
@@ -221,6 +238,13 @@ export const skill = {
 
     // ── 转化技·安息（源 st_anxi，L1671-1680；出牌阶段限一次）──
     bts_sk_anxi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃一张杀，每阶段限一次', cost: '弃杀',
+                target: '可选自身', choice: '可选', duration: '按效果结算',
+                effect: '直接造成伤害', tags: ['弃杀', '出牌弃杀', '直接伤害'],
+            },
+        ],
         enable: 'phaseUse',
         usable: 1,
         filterCard(card, player) {
@@ -238,7 +262,6 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_anxi');
             const target = event.targets[0];
             if (!target) return;
-            await player.discard(event.cards);
             // 星启时此伤害+1（定夺）；reason 为非必杀，故全局「星启必杀+1」不会重复叠（合计2点）。
             const num = lib.bts.api.god(player) ? 2 : 1;
             const damage = target.damage(player, num, 'nocard');
@@ -319,8 +342,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xingchen_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_bless_god_faq')}，`
-        + `可对任意人造成1点伤害（只选1人伤害+1），若有人因此死亡，+1${get.poptip('bts_glossary_nuqi_faq')}`,
+    bts_sk_xingchen_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-4${get.poptip('bts_glossary_nuqi_faq')}+2层${get.poptip('bts_glossary_bless_god_faq')}，可对任意名角色（含自己）造成1点伤害（只选1人伤害+1），若有人因此死亡则+1${get.poptip('bts_glossary_nuqi_faq')}；若拥有${get.poptip('bts_sk_aishi')}，再+1${get.poptip('bts_glossary_nuqi_faq')}，下次使用决斗结算后由昔涟视为对相同角色使用决斗`,
     bts_sk_douzhi_info: `锁；你的回合内，有人失去所有手牌后，你+1层${get.poptip('bts_glossary_hudun_faq')}`,
     bts_sk_anxi_info: `出牌阶段限一次，-1杀对1名角色造成1点伤害；若你为${get.poptip('bts_glossary_xingqi_faq')}，此伤害+1`,
 };

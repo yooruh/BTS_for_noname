@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '雷·智识·贯通天穹的一曲'; // 属性·命途
 export const intro =
-    `${B('希露瓦')}是${get.poptip('bts_glossary_mabi_faq')}控制：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_rechao'))}令目标${get.poptip('bts_glossary_mabi_faq')}，${B(get.poptip('bts_sk_hexian'))}空手时回复${get.poptip('bts_glossary_nuqi_faq')}，${B(get.poptip('bts_sk_dianguang'))}摸牌阶段弃【杀】点${get.poptip('bts_glossary_mabi_faq')}。` +
-    `<li>${get.poptip('bts_glossary_mabi_faq')}会令目标少摸牌并受额外伤害`;
+    `${B('希露瓦')}　放弃摸牌，再弃一张【杀】用${get.poptip('bts_sk_dianguang')}，能给两层${get.poptip('bts_glossary_mabi_faq')}。对方摸牌时会掉血，还要少摸牌。三点${get.poptip('bts_glossary_nuqi_faq')}用${get.poptip('bts_sk_rechao')}再加两层。出牌开始时空手还能靠${get.poptip('bts_sk_hexian')}回怒。` +
+    `<br><b>主公</b>　有${get.poptip('bts_glossary_xingqi_faq')}时可直接用${get.poptip('bts_sk_rechao')}点人，留住摸牌阶段。` +
+    `<br><b>忠臣</b>　找下一个要摸牌的反贼。` +
+    `<br><b>反贼</b>　拿最后一张【杀】给主公上${get.poptip('bts_glossary_mabi_faq')}，正好空手回怒。` +
+    `<br><b>内奸</b>　别每轮都放弃摸牌，手里得有【闪】。` +
+    `<br><b>克制</b>　她发动${get.poptip('bts_sk_dianguang')}后手牌少，趁这时动手。`;
 
 export const character = {
     bts_ch_xiluwa: {
@@ -19,6 +23,18 @@ export const skill = {
     // 出牌阶段，失3怒气并选择至少一名处于麻痹的其他角色，这些角色各附加2层麻痹
     //（若你为星启，也可选择不处于麻痹的角色，仅附加1层）。
     bts_sk_rechao: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒，目标有麻痹', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '追加两层麻痹', tags: ['需要麻痹', '施加麻痹', '终结技', '怒气终结技'],
+            },
+            {
+                timing: '出牌阶段', condition: '星启，3怒，目标没有麻痹', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给其一层麻痹', tags: ['施加麻痹', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -87,6 +103,13 @@ export const skill = {
     // 出牌阶段开始时，若你没有手牌，你回复1点怒气。
     // 源描述 L12904「锁定技」，源代码无询问自动触发 → 标 forced 防引擎弹 chooseBool。
     bts_sk_hexian: {
+        bts_profile: [
+            {
+                timing: '出牌阶段开始', condition: '手牌为零', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '回复一点怒气', tags: ['空手'],
+            },
+        ],
         trigger: { player: 'phaseUseBegin' },
         forced: true,
         filter(event, player) {
@@ -102,10 +125,17 @@ export const skill = {
     // ── 触发技·电光（源 st_dianguang = TriggerSkill EventPhaseStart Draw + OneCardViewAsSkill，L3402-3431）──
     // 摸牌阶段开始时，你可以弃置一张【杀】并选择一名角色，令其附加2层麻痹。
     bts_sk_dianguang: {
+        bts_profile: [
+            {
+                timing: '摸牌阶段开始', condition: '放弃摸牌并弃一张杀', cost: '弃杀并放弃摸牌',
+                target: '可选自身', choice: '可选', duration: '按效果结算',
+                effect: '令一人附加两层麻痹', tags: ['弃杀', '施加麻痹'],
+            },
+        ],
         trigger: { player: 'phaseDrawBegin' },
         filter(event, player) {
             // 源 L3429：摸牌阶段且手牌有【杀】可弃
-            return player.getCards('h').some((card) => get.name(card) === 'sha');
+            return player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             // 源 L3429：askForUseCard("@@st_dianguang")
@@ -120,8 +150,7 @@ export const skill = {
                     prompt: '电光：弃置一张【杀】，令一名角色附加2层麻痹',
                     position: 'h',
                     filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     filterTarget: () => true,
                     // AI 口径：弃分值最低的【杀】（≥6 视为过贵→放弃发动；同风堇·虹光 ai1 范式）；
                     // 手牌≤1 时无牌可留，直接给负分取消
@@ -195,9 +224,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_rechao_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令至少1名${get.poptip('bts_glossary_mabi_faq')}角色各+2${get.poptip('bts_glossary_mabi_faq')}（${get.poptip('bts_glossary_xingqi_faq')}可对非${get.poptip('bts_glossary_mabi_faq')}角色+1）`,
+    bts_sk_rechao_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令至少1名处于${get.poptip('bts_glossary_mabi_faq')}的其他角色各+2层${get.poptip('bts_glossary_mabi_faq')}（${get.poptip('bts_glossary_xingqi_faq')}时也可选不处于${get.poptip('bts_glossary_mabi_faq')}的其他角色，其仅+1层${get.poptip('bts_glossary_mabi_faq')}）`,
     bts_sk_hexian_info: `锁；出牌阶段开始时，若无手牌则+1${get.poptip('bts_glossary_nuqi_faq')}`,
-    bts_sk_dianguang_info: `摸牌阶段，放弃摸牌并-1杀令1名角色+2${get.poptip('bts_glossary_mabi_faq')}`,
+    bts_sk_dianguang_info: `摸牌阶段开始时，可放弃本次摸牌并-1杀，令1名角色+2层${get.poptip('bts_glossary_mabi_faq')}`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

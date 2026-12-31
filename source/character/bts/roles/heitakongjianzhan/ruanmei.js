@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'heitakongjianzhan';
 export const title = '冰·同谐·疏影三迭'; // 属性·命途
 export const intro =
-    `${B('阮梅')}是${get.poptip('bts_glossary_bless_faq')}辅助：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_yaoduan'))}给自己和队友叠${get.poptip('bts_glossary_bless_canmei_faq')}与${get.poptip('bts_glossary_guantong_faq')}，${B(get.poptip('bts_sk_fenxing'))}令失去手牌的角色${get.poptip('bts_glossary_abnormal_zhanfang_faq')}（跳过摸牌），${B(get.poptip('bts_sk_mannian'))}在准备阶段弃【杀】叠加${get.poptip('bts_glossary_bless_xianwaiyin_faq')}。` +
-    `<li>${get.poptip('bts_glossary_bless_canmei_faq')}让拥有${get.poptip('bts_glossary_guantong_faq')}的角色摸牌+1，${get.poptip('bts_glossary_abnormal_zhanfang_faq')}跳过摸牌阶段`;
+    `${B('阮梅')}　擅长逼人留牌。花五点${get.poptip('bts_glossary_nuqi_faq')}用${get.poptip('bts_sk_yaoduan')}给自己和同伴${get.poptip('bts_glossary_guantong_faq')}，自己还拿到${get.poptip('bts_glossary_bless_canmei_faq')}。敌人一旦失去最后一张手牌，就能用${get.poptip('bts_sk_fenxing')}给他${get.poptip('bts_glossary_abnormal_zhanfang_faq')}。出伤靠【杀】和伤害锦囊。` +
+    `<br><b>主公</b>　准备阶段留【杀】给${get.poptip('bts_sk_mannian')}，和忠臣一起拿${get.poptip('bts_glossary_bless_xianwaiyin_faq')}。` +
+    `<br><b>忠臣</b>　把${get.poptip('bts_glossary_guantong_faq')}交给下一位能出手的人。` +
+    `<br><b>反贼</b>　先拆主公手牌，再用【杀】逼他交最后一张【闪】。` +
+    `<br><b>内奸</b>　把最后的拆牌留到单挑，自己也能用${get.poptip('bts_glossary_guantong_faq')}进攻。` +
+    `<br><b>克制</b>　她有${get.poptip('bts_glossary_bless_canmei_faq')}时留一张不急着打的牌，别轻易空手。`;
 
 export const character = {
     bts_ch_ruanmei: {
@@ -20,6 +24,13 @@ export const character = {
 export const skill = {
     // ── 终结技·摇缎（源 st_yaoduan = ZeroCardViewAsSkill，L3075-3098）──
     bts_sk_yaoduan: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '自得残梅，自己及目标获得贯通', tags: ['赠祝福', '赠贯通', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -64,6 +75,13 @@ export const skill = {
 
     // ── 分型（源 st_fenxing = TriggerSkill CardsMoveOneTime，L3099-3133）──
     bts_sk_fenxing: {
+        bts_profile: [
+            {
+                timing: '他人失去最后手牌后', condition: '有残梅且目标没有绽放', cost: '无',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '可给失牌者附加绽放', tags: ['观察敌方空手', '施加绽放'],
+            },
+        ],
         trigger: { global: 'loseAfter' },
         logTarget: 'player',
         // frequent:'check'：check 成立（失去所有手牌者为敌方）时引擎自动确认，免去每次手点；
@@ -103,12 +121,19 @@ export const skill = {
 
     // ── 慢捻（源 st_mannian = TriggerSkill EventPhaseStart，L3134-3163）──
     bts_sk_mannian: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '弃杀', cost: '弃杀',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给自己与其他目标附加弦外音', tags: ['弃杀', '赠祝福'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
             // 源 L3254：askForUseCard filter_pattern="Slash" 兜底 —— 须有【杀】可弃
             //（否则手牌非空但无【杀】时选牌处无可弃杀卡死）；另需存在其他存活角色（filterTarget 要求 t!==p）
             return (
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer((target) => target !== player && target.isAlive())
             );
         },
@@ -119,9 +144,7 @@ export const skill = {
                 .chooseCardTarget({
                     prompt: '慢捻：弃置一张【杀】并选择至少一名其他角色',
                     position: 'h',
-                    filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    filterCard: (card) => lib.bts.api.canDiscardSha(card, player),
                     selectCard: 1,
                     selectTarget: [1, Infinity],
                     filterTarget: (card, source, target) =>
@@ -193,10 +216,10 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_yaoduan_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_bless_canmei_faq')}+2${get.poptip('bts_glossary_guantong_faq')}并令至少1名其他角色各+2${get.poptip('bts_glossary_guantong_faq')}（${get.poptip('bts_glossary_xingqi_faq')}改3）`,
+    bts_sk_yaoduan_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}，你+2层${get.poptip('bts_glossary_bless_canmei_faq')}和${get.poptip('bts_glossary_bless_through_faq')}，并令至少1名其他角色各+2层${get.poptip('bts_glossary_bless_through_faq')}（若为${get.poptip('bts_glossary_xingqi_faq')}，上述均改为+3层）`,
     bts_sk_fenxing_info: `其他角色失去所有手牌后，若你有${get.poptip('bts_glossary_bless_canmei_faq')}且其未${get.poptip('bts_glossary_abnormal_zhanfang_faq')}，`
         + `可令其+1层${get.poptip('bts_glossary_abnormal_zhanfang_faq')}`,
-    bts_sk_mannian_info: `准备阶段，-1杀令至少1名其他角色与你各+3${get.poptip('bts_glossary_bless_xianwaiyin_faq')}`,
+    bts_sk_mannian_info: `准备阶段开始时，可-1杀并选择至少1名其他角色，你与这些角色各+3层${get.poptip('bts_glossary_bless_xianwaiyin_faq')}`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

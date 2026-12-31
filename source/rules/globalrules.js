@@ -26,14 +26,19 @@ function removeSkillBlockerIfPresent(player, id) {
     if (player?.storage?.skill_blocker?.includes(id)) player.removeSkillBlocker(id);
 }
 
-function clearCankuGiftBlocker() {
-    if (game.hasPlayer((p) => p.isAlive() && p.countMark('bts_mk_canku-start') > 0)) return;
-    for (const p of game.players) removeSkillBlockerIfPresent(p, 'bts_sk_canku_gift_blocker');
-}
-
-function clearStartBlockers(player) {
+function clearStartBlockers(player, died = false) {
     for (const id of START_BLOCKERS) removeSkillBlockerIfPresent(player, id);
-    clearCankuGiftBlocker();
+    // game.players 包含暂时离场的赠牌人。死亡事件的主体已被移到 game.dead，单独解除。
+    const gift = 'bts_sk_canku_gift_blocker';
+    for (const giver of game.players) {
+        if (giver.getStorage(gift, null) !== player.playerid) continue;
+        giver.setStorage(gift, null);
+        removeSkillBlockerIfPresent(giver, gift);
+    }
+    if (died && player.getStorage(gift, null)) {
+        player.setStorage(gift, null);
+        removeSkillBlockerIfPresent(player, gift);
+    }
 }
 
 // 目标合法性规则：按技能顶层标签 bts_untargetable 统一处理目标封锁（A18 原生优先）。
@@ -256,10 +261,7 @@ export const bts_gamerule_phase = {
     },
     async content(event, trigger, player) {
         if (event.triggername === 'dieAfter') {
-            // 残酷·赠牌计时：目标死亡后不再计入存活目标，清掉其计时标记并解除赠牌封锁（A19）。
-            const marks = player.countMark('bts_mk_canku-start');
-            if (marks > 0) lib.bts.api.removeMark(player, 'bts_mk_canku-start', marks);
-            clearCankuGiftBlocker();
+            clearStartBlockers(player, true);
             return;
         }
         // 触发点名存于 event.triggername（phase 事件本体没有该字段，误用会让后缀标记永不清理）。
@@ -311,17 +313,18 @@ export const bts_gamerule_decay = {
 // 欢愉时刻·洗牌触发（源 gamerule_ex·CardsMoveOneTime 的 SwapPile 计数检查 L1724-1727：比较
 // room tag「FunnySwap」与「SwapPile」——每次洗牌（SwapPile 增长）令全场各执行一次欢愉行动）。
 // 无名杀洗牌入口 = game.washCard()（game/index.js:598，内部经 cardsGotoPile 的 "washCard" arg
-// 派发 `washCard` 触发点，content.js:2684-2685）；本技能监听该触发点。全局技能对每名玩家各
-// 触发一次 → 锚点去重后只执行一次（同 installMarkSourceTrack 范式）。
+// 派发 `washCard` 触发点，content.js:2684-2685）。按洗牌事件去重，避免本机玩家离场后无人执行。
 export const bts_gamerule_funny = {
     global: true,
     charlotte: true,
     silent: true,
     popup: false,
     trigger: { global: 'washCard' },
-    async content(event, trigger, player) {
-        const anchor = game.me ?? game.players[0];
-        if (player !== anchor) return;
+    filter(event) {
+        return !event.bts_funny_time_started;
+    },
+    async content(event, trigger) {
+        trigger.bts_funny_time_started = true;
         await lib.bts.api.funnyTime(null, null, null, event.name);
     },
 };
@@ -332,6 +335,13 @@ export const bts_gamerule_funny = {
 // 迁移版以本技能承载，由欢愉角色显式持带（角色 skills 列表），并保留「欢愉升格」豁免
 //（阿哈·【欢愉万相】赋予，持续至其回合结束；-clear 后缀由 bts_gamerule_phase 于其回合结束时清理）。
 export const bts_sk_funny_lock = {
+    bts_profile: [
+        {
+            timing: '造成伤害前', condition: '未获欢愉升格，锁定', cost: '无',
+            target: '自身', choice: '自动', duration: '按效果结算',
+            effect: '取消自己造成的伤害', tags: ['需要升格', '欢愉约束'],
+        },
+    ],
     unique: true,
     charlotte: true,
     direct: true,

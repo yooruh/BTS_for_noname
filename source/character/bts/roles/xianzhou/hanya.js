@@ -1,10 +1,16 @@
 // 寒鸦（源 animal.lua L5924-5995）—— 补牌支援与系缚。
-// 技能：遵行（终结技·令目标补牌至与你相同）、系缚（准备阶段将一张【杀】交给其他角色）、罚恶（发动遵行/系缚后摸牌）。
+// 技能：遵行（终结技·令目标补牌至与你相同）、系缚（准备阶段将一张【杀】交给其他角色）、罚恶（出牌阶段开始补牌至上限）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
+
 export const sort = 'xianzhou';
 export const title = '物理·同谐·十王司判官'; // 属性·命途
 export const intro =
-    `${B('寒鸦')}以${get.poptip('bts_sk_zunxing')}为手牌不足的同伴补牌，并用${get.poptip('bts_sk_xifu')}传递【杀】。`;
+    `${B('寒鸦')}　准备阶段用${get.poptip('bts_sk_xifu')}送出一张【杀】，出牌开始时${get.poptip('bts_sk_fae')}会把手牌补到上限。花三点${get.poptip('bts_glossary_nuqi_faq')}发动${get.poptip('bts_sk_zunxing')}，队友就能把手牌补到和你一样多。自己靠补来的牌打伤害。` +
+    `<br><b>主公</b>　先给确认过身份的忠臣送牌。` +
+    `<br><b>忠臣</b>　先补主公，再用自己的手牌，顺序反了就少补几张。` +
+    `<br><b>反贼</b>　把【杀】交给能打到主公的人。` +
+    `<br><b>内奸</b>　给弱势一方少量支援，单挑时用${get.poptip('bts_sk_fae')}补回消耗。` +
+    `<br><b>克制</b>　压低她的手牌上限，别在${get.poptip('bts_sk_fae')}发动前费力拆光手牌。`;
 
 export const character = {
     bts_ch_hanya: {
@@ -19,6 +25,13 @@ export const skill = {
     // ── 终结技·遵行（源 st_zunxing = SkillCard + ZeroCardViewAsSkill，L5925-5947）──
     // 出牌阶段，失3怒气并选择一名其他角色，其将手牌补至与你相同。
     bts_sk_zunxing: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3 怒，指定其他角色，手牌较少才摸牌', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '令另一人摸到与自己等量', tags: ['补给他人', '有来源获牌', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -34,13 +47,14 @@ export const skill = {
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_zunxing');
             const target = event.targets[0];
+            if (!target?.isIn()) return;
             lib.bts.api.loseAngry(player, 3); // 源 L5931：LoseAngry(player, 3)
             // 源 L5932-5935：n = 你的手牌数 - 目标手牌数，>0 时目标摸 n 张
             const count = player.countCards('h') - target.countCards('h');
             if (count > 0) await target.draw(player, count);
         },
         ai: {
-            // AI 口径：友方补牌数=双方手牌差（缺口越大越值）+罚恶自己摸1；无友方缺口则不动
+            // AI 口径：友方补牌数=双方手牌差（缺口越大越值）；无友方缺口则不动
             //（源 max_zunxing，animal.lua L5925-5947；源 AI StarRail-ai.lua L2553-2569）
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_zunxing')) return -1;
@@ -49,20 +63,26 @@ export const skill = {
                 for (const target of game.players) {
                     if (!target.isAlive() || target === player) continue;
                     if (get.attitude(player, target) <= 0) continue; // 只给友方补牌
-                    best = Math.max(
-                        best,
-                        player.countCards('h') - target.countCards('h'),
-                    );
+                    // 同缺口改选并不改变最大补牌量。
+                    if (!lib.bts.aiHelpers.legalSkillTarget('bts_sk_zunxing', player, target)) continue;
+                    best = Math.max(best, player.countCards('h') - target.countCards('h'));
                 }
-                if (best <= 0) return -1; // 无缺口：3怒气仅换罚恶1张
+                if (best <= 0) return -1;
                 return Math.min(9, 4 + best);
             },
             result: {
-                player: 1, // 遵行让队友补牌带来的节奏收益（罚恶已改为出牌阶段开始补牌）
-                // 目标补牌数=手牌差（友方获益为正；敌方由态度加权排除）
-                target: (player, target) => {
+                player: 1,
+                // 遵行只能在寒鸦自己的出牌阶段发动。下次检查和弦前仍有机会用牌，
+                // 只在另有同样空手的友方时让出补牌机会，不猜测下次摸到的牌。
+                target(player, target) {
                     const gap = player.countCards('h') - target.countCards('h');
-                    return gap > 0 ? gap : 0;
+                    if (gap <= 0) return 0;
+                    const emptyBonus = t => lib.bts.aiHelpers.emptyHandAnger(t);
+                    if (emptyBonus(target) && game.hasPlayer(t =>
+                        t !== player && t !== target && t.countCards('h') === 0 && !emptyBonus(t) &&
+                        get.attitude(player, t) > 0 && lib.bts.aiHelpers.legalSkillTarget('bts_sk_zunxing', player, t)
+                    )) return 0;
+                    return gap;
                 },
             },
         },
@@ -71,6 +91,13 @@ export const skill = {
     // ── 触发技·系缚（源 st_xifu = TriggerSkill EventPhaseStart Start + OneCardViewAsSkill，L5949-5981）──
     // 准备阶段开始时，你可以将一张【杀】交给一名其他角色。
     bts_sk_xifu: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '手里有杀', cost: '交杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '可交给另一人一张杀', tags: ['交杀'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
             // 源 L5977：准备阶段且手牌非空（有【杀】可交）
@@ -116,6 +143,13 @@ export const skill = {
     // 注：源代码未写相位判定（EventPhaseStart 会在每个阶段触发 6 次）；按「描述先于实现」口径，
     // 取译文的「出牌阶段开始」。
     bts_sk_fae: {
+        bts_profile: [
+            {
+                timing: '出牌阶段开始', condition: '手牌不足上限', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '自己补至上限', tags: ['自身补牌', '出牌前补牌'],
+            },
+        ],
         // 源为锁定触发技（Skill_Compulsory），非终结技本体 → 勿标 bts_ultimate（S-B/寒鸦/缇宝忙碌先例）
         trigger: { player: 'phaseUseBegin' },
         forced: true,
@@ -153,8 +187,8 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zunxing_info: `${get.poptip('bts_glossary_ultimate_faq')}；-3${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色补牌至与你手牌相同`,
-    bts_sk_xifu_info: '准备阶段可将1杀交给1名其他角色',
+    bts_sk_zunxing_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}并选1名其他角色，其手牌较少时将手牌补至与你相同`,
+    bts_sk_xifu_info: '准备阶段开始时，可将手牌中的1杀交给1名其他角色',
     bts_sk_fae_info: `锁；出牌阶段开始时，将手牌补至上限`,
 };
 

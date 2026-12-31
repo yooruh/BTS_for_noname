@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'huangjinyi';
 export const title = '风·智识·纷争的魔术师'; // 属性·命途
 export const intro =
-    `${B('那刻夏')}给人挂${get.poptip('bts_glossary_abnormal_shenghua_faq')}异常，再用${get.poptip('bts_sk_quxu')}的随机${get.poptip('bts_glossary_yuansu_faq')}伤砸开局面。`;
+    `${B('那刻夏')}　把不同异常凑到同一个人身上。满两种就会触发${get.poptip('bts_sk_jielu')}，给他${get.poptip('bts_glossary_abnormal_shenghua_faq')}。结束阶段弃【杀】发动${get.poptip('bts_sk_quxu')}，有人${get.poptip('bts_glossary_abnormal_shenghua_faq')}或首轮打中，就能再试一次${get.poptip('bts_glossary_yuansu_faq')}伤害。` +
+    `<br><b>主公</b>　攒五点${get.poptip('bts_glossary_nuqi_faq')}用${get.poptip('bts_sk_shisu')}，别只等别人帮忙。` +
+    `<br><b>忠臣</b>　把${get.poptip('bts_sk_quxu')}留给主公身边的反贼。` +
+    `<br><b>反贼</b>　先给主公${get.poptip('bts_glossary_abnormal_shenghua_faq')}，再让${get.poptip('bts_sk_quxu')}多打一次。` +
+    `<br><b>内奸</b>　即使只剩主公，${get.poptip('bts_sk_shisu')}也能自己铺好条件。` +
+    `<br><b>克制</b>　赶在结束阶段前拆掉他的【杀】，清异常要趁第二种还没挂上。`;
 
 export const character = {
     bts_ch_nakexia: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·世塑（源 st_shisu = SkillCard + ZeroCardViewAsSkill，L7862-7883）──
     // 出牌阶段，失5怒气，令任意名其他角色各附加1层升华异常。
     bts_sk_shisu: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给其他角色附加升华', tags: ['施加升华', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -71,6 +83,13 @@ export const skill = {
     // ── 锁定技·揭露（源 st_jielu = TriggerSkill Compulsory MarkChanged，L7885-7901）──
     // 当其他角色附加异常后，若其拥有至少2种异常且不处于升华，其附加1层升华异常。
     bts_sk_jielu: {
+        bts_profile: [
+            {
+                timing: '他人附加异常后', condition: '该角色至少有两种异常且没有升华', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '附加升华', tags: ['观察多种异常'],
+            },
+        ],
         // 源 st_jielu（animal.lua L7885-7902）：MarkChanged；源代码作 mark.gain<0，翻译写
         // 「当其他角色附加异常后」——同族 7 处 gain 方向与描述相反的系统性笔误，
         // 按描述方向实现（D-007；addMark）。事件在新值写入后派发，
@@ -99,13 +118,20 @@ export const skill = {
     // 受到1点随机元素通常伤害；失败则下次以双倍概率判定。若有角色处于升华或以此法受到伤害，
     // 所有目标角色重复此流程（最多两轮）。
     bts_sk_quxu: {
+        bts_profile: [
+            {
+                timing: '结束阶段', condition: '弃杀，概率随失败提升', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '随机元素伤害，升华或命中时可重复', tags: ['弃杀', '概率伤害', '需要升华', '爱诗受益'],
+            },
+        ],
         bts_nature_player: true,
         trigger: { player: 'phaseJieshuBegin' },
         filter(event, player) {
             // 源 L7954：结束阶段且手牌有【杀】可弃（无名杀把弃牌放进 cost）
             return player
                 .getCards('h')
-                .some((card) => get.name(card) === 'sha');
+                .some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             // 源 L7955：askForUseCard("@@st_quxu") —— 仅选择弃【杀】与目标，弃牌移入 content 结算
@@ -114,8 +140,7 @@ export const skill = {
                     prompt: '驱虚：是否弃置一张【杀】并选择至少一名其他角色？',
                     position: 'h',
                     filterCard: (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     selectCard: 1,
                     filterTarget: (card, source, target) => target !== source,
                     selectTarget: [1, Infinity],
@@ -166,8 +191,8 @@ export const skill = {
                             lib.bts.api.addAbnormal(target, 'shenghua', 1, player);
                         }
                         repeat = true;
-                        // 源 L7926-7927：随机六元素之一，reason 含 "_common_<nature>"
-                        const nature = ['wind', 'flame', 'frost', 'earth', 'light', 'dark'][
+                        // 源 V2.7 L8926：随机六元素之一，reason 含 "_common_<nature>"
+                        const nature = ['wind', 'flame', 'frost', 'earth', 'elec', 'dark'][
                             Math.floor(Math.random() * 6)
                         ];
                         const damage = target.damage(player, 1, 'nocard');
@@ -234,7 +259,7 @@ export const translate = {
     bts_sk_jielu: '揭露',
     bts_sk_jielu_info: `锁定技，当其他角色附加异常后，若其拥有至少2种异常且不处于${get.poptip('bts_glossary_abnormal_shenghua_faq')}，其附加1层${get.poptip('bts_glossary_abnormal_shenghua_faq')}。`,
     bts_sk_quxu: '驱虚',
-    bts_sk_quxu_info: `结束阶段开始时，你可以弃置一张【杀】并选择至少一名其他角色，这些角色各有25%受到1点随机${get.poptip('bts_glossary_yuansu_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}；失败则下次以双倍概率判定。`
+    bts_sk_quxu_info: `结束阶段开始时，你可以弃置一张【杀】并选择至少一名其他角色，这些角色各有25%受到1点随机${get.poptip('bts_glossary_yuansu_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}（风、炎、霜、物理、电或量子）；失败则下次以双倍概率判定。`
         + `若有角色处于${get.poptip('bts_glossary_abnormal_shenghua_faq')}或以此法受到伤害，所有目标角色重复此流程（每阶段限一次）。`,
     bts_abnormal_shenghua: '升华',
 
@@ -248,10 +273,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_shisu_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1${get.poptip('bts_glossary_abnormal_shenghua_faq')}`,
+    bts_sk_shisu_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}并选择至少1名其他角色，这些角色各+1${get.poptip('bts_glossary_abnormal_shenghua_faq')}`,
     bts_sk_jielu_info: `锁；他人附加异常后若其有≥2种异常且未${get.poptip('bts_glossary_abnormal_shenghua_faq')}，令其+1${get.poptip('bts_glossary_abnormal_shenghua_faq')}`,
-    bts_sk_quxu_info: `结束阶段开始时，可-1杀选择至少1名其他角色：这些角色各有25%受到1点随机${get.poptip('bts_glossary_yuansu_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}，失败则下次概率翻倍；若有角色处于${get.poptip('bts_glossary_abnormal_shenghua_faq')}或以此法受到伤害，`
-        + `所有目标重复此流程（每阶段限一次）`,
+    bts_sk_quxu_info: `结束阶段开始时，可-1杀选择至少1名其他角色：这些角色各有25%（拥有${get.poptip('bts_sk_aishi')}时为40%，且命中无${get.poptip('bts_glossary_abnormal_shenghua_faq')}目标时为其附加1层）概率受到1点随机${get.poptip('bts_glossary_yuansu_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}（不含虚数），失败则该目标下次概率翻倍；若本轮有目标处于升华或以此法受到伤害，则对所有所选且仍存活的目标再重复一轮（最多2轮）`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音
@@ -260,6 +284,13 @@ export const buffSkills = {
     bts_abnormal_shenghua: {
         markKind: 'abnormal',
         glossaryId: 'bts_glossary_abnormal_shenghua_faq',
+        trigger: { player: 'bts_nature_added' },
+        forced: true,
+        silent: true,
+        priority: -1, // 等败谢弃牌完成，再重复附加一次。
+        async content(event, trigger, player) {
+            await lib.bts.api.addNature(player, trigger.nature, true);
+        },
     },
 };
 

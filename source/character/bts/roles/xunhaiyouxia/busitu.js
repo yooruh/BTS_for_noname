@@ -1,10 +1,15 @@
-// 不死途（源 animal.lua L9488-9571）—— 光伤、麻痹与婪酣追击。
-// 技能：飨宴（终结技·光伤+虚拟【杀】）、鞭哨（无属性伤害转虚数）、宿怨（光/麻痹受伤后追击）。
+// 不死途（源 animal.lua L9488-9571）—— 电伤、麻痹与婪酣追击。
+// 技能：飨宴（终结技·电伤+虚拟【杀】）、鞭哨（无属性伤害转电）、宿怨（电/麻痹受伤后追击）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = 'xunhaiyouxia';
 export const title = '雷·巡猎·折足之狼'; // 属性·命途
 export const intro =
-    `${B(get.poptip('bts_glossary_bless_busi_faq'))}把伤害染成光；${get.poptip('bts_glossary_mabi_faq')}或光属目标受伤时，补一记追击。`;
+    `${B('不死途')}　盯住带${get.poptip('bts_glossary_nature_elec_faq')}或${get.poptip('bts_glossary_mabi_faq')}的人。别人打伤他，${get.poptip('bts_sk_suyuan')}就能追杀并回怒，${get.poptip('bts_glossary_lanhan_faq')}满三枚才停。五点${get.poptip('bts_glossary_nuqi_faq')}用${get.poptip('bts_sk_xiangyan')}先打电伤害再补【杀】，还能清空${get.poptip('bts_glossary_lanhan_faq')}。` +
+    `<br><b>主公</b>　让忠臣先打能触发${get.poptip('bts_sk_suyuan')}的人。` +
+    `<br><b>忠臣</b>　顺着主公的目标追打，别让${get.poptip('bts_glossary_lanhan_faq')}一直攒满。` +
+    `<br><b>反贼</b>　有人能给主公${get.poptip('bts_glossary_mabi_faq')}，就等他先动手。` +
+    `<br><b>内奸</b>　单挑少了追杀的机会，靠${get.poptip('bts_sk_bianshao')}和${get.poptip('bts_sk_xiangyan')}连打。` +
+    `<br><b>克制</b>　先清${get.poptip('bts_glossary_mabi_faq')}，再接他队友的伤害。`;
 
 export const character = {
     bts_ch_busitu: {
@@ -17,8 +22,15 @@ export const character = {
 
 export const skill = {
     // ── 终结技·飨宴（源 st_xiangyan = SkillCard + ZeroCardViewAsSkill，L9489-9510）──
-    // 出牌阶段，失5怒气，对一名其他角色造成1点虚数伤害，视为对其使用【杀】，然后弃置全部婪酣。
+    // 出牌阶段，失5怒气，对一名其他角色造成1点电伤害，视为对其使用【杀】，然后弃置全部婪酣。
     bts_sk_xiangyan: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '对目标电伤害并视为用杀，击杀时可再用杀', tags: ['直接伤害', '视为杀', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -35,20 +47,22 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_xiangyan');
             const target = event.targets[0];
             lib.bts.api.loseAngry(player, 5); // 源 L9495：LoseAngry(player, 5)
-            // 源 L9496：造成 reason 含 "_light" 的伤害（虚数属性，reason 后缀供 damageEnd 判属性）
+            // 源 V2.7 L10619：先造成电伤，再结算虚拟【杀】。
             const damage = target.damage(player, 1, 'nocard');
-            damage.reason = 'bts_sk_xiangyan_light';
-            lib.bts.api.setDamageNature(damage, 'light');
+            damage.reason = 'bts_sk_xiangyan_elec';
+            lib.bts.api.setDamageNature(damage, 'elec');
             await damage;
             // 源 L9497：ViewAsCardOnly —— 视为对目标使用一张【杀】
-            await player.useCard(
-                {
-                    name: 'sha',
-                    isCard: true,
-                    storage: { bts_sk_xiangyan: true },
-                },
-                target,
-            );
+            if (target.isIn() && player.isIn()) {
+                await player.useCard(
+                    {
+                        name: 'sha',
+                        isCard: true,
+                        storage: { bts_sk_xiangyan: true },
+                    },
+                    target,
+                );
+            }
             // 源 L9498：弃置全部婪酣（loseAllMarks "@lanhan"）
             lib.bts.api.removeMark(player, 'bts_mk_lanhan', player.countMark('bts_mk_lanhan'));
         },
@@ -61,7 +75,7 @@ export const skill = {
                 trigger: { global: 'dieAfter' },
                 filter(event, player) {
                     // 源 L9511-9524：致死伤害 reason / 致死牌 skillName 含 max_xiangyan 且来源=不死途
-                    //（光伤 reason=bts_sk_xiangyan_light / 虚拟【杀】storage=bts_sk_xiangyan）。
+                    //（电伤 reason=bts_sk_xiangyan_elec / 虚拟【杀】storage=bts_sk_xiangyan）。
                     const reason = event.reason?.reason;
                     return (
                         event.source === player &&
@@ -86,7 +100,7 @@ export const skill = {
                         .forResult();
                 },
                 async content(event, trigger, player) {
-                    if (!event.targets?.length) return;
+                    if (!event.targets?.[0]?.isIn()) return;
                     // 源 max_xiangyan_slash（L9526-9534）：克隆【杀】、skillName 置 max_xiangyan（storage
                     // bts_sk_xiangyan 供再击杀时追击链继续判定）。
                     await player.useCard(
@@ -102,52 +116,64 @@ export const skill = {
             },
         },
         ai: {
-            // AI 口径：5怒气换「1点光伤（受伤者附加光属性，联鞭哨/宿怨）+1张虚拟【杀】」；
+            // AI 口径：5怒气换「1点电伤（受伤者附加电属性，联鞭哨/宿怨）+1张虚拟【杀】」；
             // 无敌人不发动（伤害无落点）（源 st_xiangyan，animal.lua L9489-9510）
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_xiangyan')) return -1;
                 return lib.bts.aiHelpers.hasEnemy(player) ? 9 : -1;
             },
             result: {
-                // 1点光伤+视为【杀】：双段输出按目标受损计
+                // 1点电伤+视为【杀】：双段输出按目标受损计
                 target: -2,
             },
         },
     },
 
-    // ── 触发技·鞭哨（源 st_bianshao = TriggerSkill DamageCaused，L9539-9551）──
-    // 你造成无属性伤害时，可令此伤害视为虚数属性；若目标不为虚数角色且不处于麻痹，须弃一张【杀】。
+    // ── 触发技·鞭哨（源 st_bianshao = TriggerSkill DamageCaused，V2.7 L10662–10676）──
+    // 你造成无属性伤害时，可令此伤害视为电属性；若目标不为电角色且不处于麻痹，须弃一张【杀】。
     bts_sk_bianshao: {
-        trigger: { source: 'damageBegin1' },
+        bts_profile: [
+            {
+                timing: '对其他人造成无属性伤害时', condition: '目标为电或有麻痹，无须支付', cost: '无',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '转化为电伤害', tags: ['需要麻痹', '转换伤害'],
+            },
+            {
+                timing: '对其他人造成无属性伤害时', condition: '目标非电且无麻痹，弃杀', cost: '弃杀',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '转化为电伤害', tags: ['弃杀', '转换伤害'],
+            },
+        ],
+        trigger: { source: 'damageBefore' },
         logTarget: 'player',
         filter(event, player) {
-            // 源 L9546 条件之一：伤害无属性（GetNature(damage) == nil），且目标 ≠ 自己
+            // 仅限本人对其他角色造成的无属性伤害。
             return event.player !== player && !lib.bts.api.getNature(event);
         },
         async cost(event, trigger, player) {
-            // 源 L9546：目标麻痹/虚数 → 免费发动；否则须弃【杀】。无名杀拆为 chooseBool + 选牌。
+            // 目标带电或麻痹时免弃【杀】。
             const free =
                 lib.bts.api.getAbnor(trigger.player, 'numb') ||
-                lib.bts.api.getNature(null, trigger.player) === 'light';
+                lib.bts.api.getNature(null, trigger.player) === 'elec';
             if (
                 !free &&
                 !player
                     .getCards('h')
-                    .some((card) => get.name(card) === 'sha')
+                    .some((card) => lib.bts.api.canDiscardSha(card, player))
             ) {
                 event.result = { bool: false }; // 无【杀】可弃 → 不能发动
                 return;
             }
             const result = await player
-                .chooseBool('鞭哨：是否将此伤害转为虚数属性？')
-                // AI 口径：转光=目标受伤后附加光属性（再受光伤转麻痹、可供宿怨利用）；
-                // 免费（麻痹/虚数）时对敌即转；须弃杀时仅对敌且【杀】富余（≥2）才转
-                //（源 st_bianshao，L9539-9551）
+                .chooseBool('鞭哨：是否将此伤害转为电属性？')
+                // AI 口径：转电=目标受伤后附加电属性（再受电伤转麻痹、可供宿怨利用）；
+                // 免费（麻痹/电）时对敌即转；须弃杀时仅对敌且【杀】富余（≥2）才转
+                //（源 st_bianshao，V2.7 L10662–10676）
                 .set('ai', () => {
                     if (get.attitude(player, trigger.player) >= 0) return false;
                     if (free) return true;
                     return (
-                        player.countCards('h', (c) => get.name(c) === 'sha') >= 2
+                        player.countCards('h', (c) => lib.bts.api.canDiscardSha(c, player)) >= 2
                     );
                 })
                 .forResult();
@@ -164,9 +190,7 @@ export const skill = {
                 .chooseCard(
                     '鞭哨：选择一张【杀】',
                     'h',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                 )
                 // AI 口径：弃最不有用的【杀】（没用度分值，同引擎弃牌默认口径）
                 .set('ai', (card) =>
@@ -185,15 +209,22 @@ export const skill = {
             // 源 askForCard("Slash")：结算 cost 所选【杀】作为代价（自选数据在 event.cost_data）
             if (event.cost_data?.slashes?.length)
                 await player.discard(event.cost_data.slashes);
-            // 源 L9547：AddNew(damage, "_light") —— 令伤害获得虚数属性（改触发事件 damageBegin1）
-            lib.bts.api.setDamageNature(trigger, 'light');
+            // 源 V2.7 L10672：只转换无属性伤害。
+            lib.bts.api.setDamageNature(trigger, 'elec');
         },
     },
 
     // ── 锁定技·宿怨（源 st_suyuan = TriggerSkill Compulsory Damaged，L9553-9570）──
-    // 当处于麻痹或为虚数角色的其他角色受到不为你造成的伤害后，
+    // 当处于麻痹或为电角色的其他角色受到不为你造成的伤害后，
     // 若你的婪酣少于3枚，你获得1枚婪酣、回复1点怒气并视为对其使用【杀】。
     bts_sk_suyuan: {
+        bts_profile: [
+            {
+                timing: '他人受到非自己造成的伤害后', condition: '目标有电或麻痹，标记不足三枚', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '回怒并视为对其用杀', tags: ['需要麻痹', '视为杀', '观察伤害'],
+            },
+        ],
         trigger: { global: 'damageEnd' },
         forced: true,
         logTarget: 'player',
@@ -206,7 +237,7 @@ export const skill = {
                 event.source !== player &&
                 event.num > 0 &&
                 (lib.bts.api.getAbnor(event.player, 'numb') ||
-                    lib.bts.api.getNature(null, event.player) === 'light') &&
+                    lib.bts.api.getNature(null, event.player) === 'elec') &&
                 player.countMark('bts_mk_lanhan') < 3 // 源 L9560：p:getMark("@lanhan") < 3
             );
         },
@@ -234,13 +265,13 @@ export const translate = {
     bts_ch_busitu: '不死途',
     bts_sk_xiangyan: '飨宴，自始无终',
     bts_sk_xiangyan_ab: '飨宴',
-    bts_sk_xiangyan_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，对一名其他角色造成1点${get.poptip('bts_glossary_nature_light_dmg_faq')}伤害，`
+    bts_sk_xiangyan_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去5点${get.poptip('bts_glossary_nuqi_faq')}，对一名其他角色造成1点${get.poptip('bts_glossary_nature_elec_dmg_faq')}伤害，`
         + `视为对其使用【杀】，然后弃置全部${get.poptip('bts_glossary_lanhan_faq')}标记。当其他角色因此技能而死亡时，你可以视为使用【杀】。`,
     bts_sk_bianshao: '鞭哨',
-    bts_sk_bianshao_info: `当你对其他角色造成无属性伤害时，你可以令此伤害视为${get.poptip('bts_glossary_nature_light_dmg_faq')}伤害；若其不为${get.poptip('bts_glossary_nature_light_faq')}角色且不处于${get.poptip('bts_glossary_mabi_faq')}，`
+    bts_sk_bianshao_info: `当你对其他角色造成无属性伤害时，你可以令此伤害视为${get.poptip('bts_glossary_nature_elec_dmg_faq')}伤害；若其不为${get.poptip('bts_glossary_nature_elec_faq')}角色且不处于${get.poptip('bts_glossary_mabi_faq')}，`
         + `你须弃置一张【杀】。`,
     bts_sk_suyuan: '宿怨',
-    bts_sk_suyuan_info: `锁定技，当${get.poptip('bts_glossary_nature_light_faq')}或处于${get.poptip('bts_glossary_mabi_faq')}的其他角色受到不为你造成的伤害后，`
+    bts_sk_suyuan_info: `锁定技，当${get.poptip('bts_glossary_nature_elec_faq')}或处于${get.poptip('bts_glossary_mabi_faq')}的其他角色受到不为你造成的伤害后，`
         + `若你的${get.poptip('bts_glossary_lanhan_faq')}少于3枚，你获得1枚${get.poptip('bts_glossary_lanhan_faq')}、回复1点${get.poptip('bts_glossary_nuqi_faq')}并视为对其使用【杀】。`,
     bts_mk_lanhan: '婪酣',
 
@@ -255,10 +286,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_xiangyan_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}，对1名其他角色造成1点虚数属性伤害、视为对其用杀，然后-全部${get.poptip('bts_glossary_lanhan_faq')}；其他角色因此死亡时，可视为用杀`,
-    bts_sk_bianshao_info: '造成无属性伤害时，可令此伤害视为虚数属性伤害；若目标不是虚数属性角色且不处于麻痹状态，你须-1杀',
-    bts_sk_suyuan_info: `锁；虚数属性或处于${get.poptip('bts_glossary_mabi_faq')}状态的其他角色受到不为你造成的伤害后，若你的${get.poptip('bts_glossary_lanhan_faq')}少于3枚，`
-        + `你+1枚${get.poptip('bts_glossary_lanhan_faq')}、+1${get.poptip('bts_glossary_nuqi_faq')}并视为对其用杀`,
+    bts_sk_xiangyan_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}，对1名其他角色造成1点${get.poptip('bts_glossary_nature_elec_dmg_faq')}伤害并视为对其用杀，然后移除全部${get.poptip('bts_glossary_lanhan_faq')}；其他角色因此技能死亡时，可视为对攻击范围内1名其他角色用杀`,
+    bts_sk_bianshao_info: `当你对其他角色造成无属性伤害时，可令此伤害视为${get.poptip('bts_glossary_nature_elec_dmg_faq')}伤害；若其不为${get.poptip('bts_glossary_nature_elec_faq')}角色且不处于${get.poptip('bts_glossary_mabi_faq')}状态，你须-1杀`,
+    bts_sk_suyuan_info: `锁；${get.poptip('bts_glossary_nature_elec_faq')}或处于${get.poptip('bts_glossary_mabi_faq')}状态的其他角色受到有来源且不为你造成的伤害后，若你的${get.poptip('bts_glossary_lanhan_faq')}少于3枚，你+1枚${get.poptip('bts_glossary_lanhan_faq')}、+1${get.poptip('bts_glossary_nuqi_faq')}并视为对其用杀`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

@@ -93,7 +93,7 @@ const content = `// ${name}（scaffold 生成）—— 待实现。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';
 export const sort = '${faction}';
 export const title = '${title.replace(/'/g, "\\'")}'; // 属性·命途·称号
-export const intro = \`\${B('${name}')}：待补简略说明。\`;
+export const intro = \`\${B('${name}')}：待补玩法。<br><b>主公</b>　待补。<br><b>忠臣</b>　待补。<br><b>反贼</b>　待补。<br><b>内奸</b>　待补。<br><b>克制</b>　待补。\`;
 
 export const character = {
     ${id}: {
@@ -106,7 +106,12 @@ export const character = {
 
 export const skill = {
     // 技能占位：实现技能对象后，把 id 加入上面的 character.skills。
-    // bts_sk_${shortName}_x: { ... },
+    // bts_sk_${shortName}_x: {
+    //     bts_profile: [{
+    //         timing: '准备阶段', condition: '手里有杀', cost: '交杀', target: '其他角色',
+    //         choice: '可选', duration: '按效果结算', effect: '交给一人一张杀', tags: ['交杀'],
+    //     }],
+    // },
 };
 
 export const translate = {
@@ -143,5 +148,5 @@ if (!noRebuild) {
 }
 
 console.log('下一步：');
-console.log(`  1) 实现技能后运行 node scripts/verify.mjs --fast（AIscript 段，不能用 npm run）`);
+console.log('  1) 为技能填写 bts_profile，运行 node scripts/generate.mjs --write、node scripts/rebuild.mjs --write 和 node scripts/verify.mjs --fast');
 console.log(`  2) 实机：npm run playtest -- open --test --char ${id}`);

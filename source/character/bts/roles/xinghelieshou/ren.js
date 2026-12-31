@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'xinghelieshou';
 export const title = '风·毁灭·业途游魂'; // 属性·命途
 export const intro =
-    `${B('刃')}是自损爆发：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_wansi'))}把体力压到上限一半并对目标造成${get.poptip('bts_glossary_bless_critical_faq')}风伤，${B(get.poptip('bts_sk_shuhu'))}掉血叠${get.poptip('bts_glossary_bless_busi_faq')}、满5层回血并反杀，${B(get.poptip('bts_sk_yubian'))}弃【杀】入${get.poptip('bts_glossary_abnormal_diyu_faq')}把手牌当【决斗】。` +
-    `<li>${get.poptip('bts_glossary_bless_busi_faq')}满5层会移除并回复2体力、对上个伤害你的角色使用【杀】`;
+    `${B('刃')}　扣血能攒不死，满五层就回血并向上次打伤你的人出【杀】。差一层时可弃【杀】开${get.poptip('bts_sk_yubian')}。${get.poptip('bts_sk_wansi')}会把体力调到上限的一半，再打出风伤。` +
+    `<br><b>主公</b>　手里有【桃】再主动掉血。` +
+    `<br><b>忠臣</b>　替主公接【决斗】，让反贼吃反击。` +
+    `<br><b>反贼</b>　先把血量压低，${get.poptip('bts_sk_wansi')}能边回边打。` +
+    `<br><b>内奸</b>　留着${get.poptip('bts_sk_wansi')}等单挑时再把血线抬回来。` +
+    `<br><b>克制</b>　数着不死的层数，在他快攒满前集中打。`;
 
 export const character = {
     bts_ch_ren: {
@@ -21,6 +25,13 @@ export const character = {
 export const skill = {
     // ── 终结技·万死（源 st_wansi = ZeroCardViewAsSkill，L2560-2585）──
     bts_sk_wansi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒，范围内有目标', cost: '5怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '调整体力至上限一半并造成伤害', tags: ['直接伤害', '调整体力', '终结技', '怒气终结技', '低血调高体力'],
+            },
+        ],
         bts_nature_player: { angry: 5 },
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
@@ -94,6 +105,13 @@ export const skill = {
 
     // ── 锁定技·倏忽（源 st_shuhu = TriggerSkill Compulsory HpChanged，L2586-2616）──
     bts_sk_shuhu: {
+        bts_profile: [
+            {
+                timing: '自己扣减体力后', condition: '体力真的减少', cost: '无',
+                target: '自身及其他角色', choice: '自动', duration: '按效果结算',
+                effect: '积累祝福，满足层数后回复并反击', tags: ['自身扣血', '自疗', '失血追杀'],
+            },
+        ],
         trigger: { player: ['damageEnd', 'loseHpEnd'] },
         forced: true,
         filter(event, player) {
@@ -119,6 +137,13 @@ export const skill = {
 
     // ── 狱变（源 st_yubian = TriggerSkill EventPhaseStart，L2617-2627）──
     bts_sk_yubian: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃杀', cost: '弃杀并失去体力',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '失去一点体力并获得地狱', tags: ['弃杀', '出牌弃杀', '主动失血'],
+            },
+        ],
         enable: 'phaseUse',
         filter(event, player) {
             return !lib.bts.api.getAbnor(player, 'diyu');
@@ -131,7 +156,6 @@ export const skill = {
         prompt: '弃置一张【杀】，失去1点体力，附加3层地狱',
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_yubian');
-            await player.discard(event.cards);
             await player.loseHp(1);
             lib.bts.api.addAbnormal(player, 'diyu', 3, player); // 源 AddAbnormal(@abnormal_diyu, 3)
         },
@@ -181,10 +205,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_wansi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内1名角色造成1点${get.poptip('bts_glossary_nature_wind_dmg_faq')}${get.poptip('bts_glossary_bless_critical_faq')}伤害，`
-        + `并将体力调整至${get.poptip('bts_glossary_bless_maxhp_faq')}的一半`,
-    bts_sk_shuhu_info: `锁；-体力后+1${get.poptip('bts_glossary_bless_busi_faq')}；≥5层时移除全部，+2体力，对上个伤害你的角色使用杀`,
-    bts_sk_yubian_info: `出牌阶段，-1杀-1体力，+3层${get.poptip('bts_glossary_abnormal_diyu_faq')}`,
+    bts_sk_wansi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}选择攻击范围内1名其他角色，先将你的体力调整至体力上限的一半（向下取整），再对其造成1点${get.poptip('bts_glossary_nature_wind_dmg_faq')}${get.poptip('bts_glossary_bless_critical_faq')}伤害`,
+    bts_sk_shuhu_info: `锁；扣减体力后+1${get.poptip('bts_glossary_bless_busi_faq')}；${get.poptip('bts_glossary_bless_busi_faq')}达到5层时，先+2体力，再移除全部${get.poptip('bts_glossary_bless_busi_faq')}，视为对上个伤害你的角色使用杀`,
+    bts_sk_yubian_info: `出牌阶段，若你无${get.poptip('bts_glossary_abnormal_diyu_faq')}，可-1手牌杀并-1体力，自身+3层${get.poptip('bts_glossary_abnormal_diyu_faq')}`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

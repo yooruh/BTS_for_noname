@@ -5,8 +5,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xinghelieshou';
 export const title = '雷·虚无·夜将不眠'; // 属性·命途
 export const intro =
-    `${B('卡芙卡')}是异常爆破手：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_chanyin'))}令多名角色${get.poptip('bts_glossary_mabi_faq')}并引爆全部${get.poptip('bts_glossary_mabi_faq')}/${get.poptip('bts_glossary_abnormal_burn_faq')}/${get.poptip('bts_glossary_zhongdu_faq')}，${B(get.poptip('bts_sk_mosuo'))}弃【杀】点引爆单名角色，${B(get.poptip('bts_sk_canku'))}在他人的【杀】指定目标后反击。` +
-    `<li>${get.poptip('bts_glossary_mabi_faq')}/${get.poptip('bts_glossary_abnormal_burn_faq')}引爆为无来源伤害，${get.poptip('bts_glossary_zhongdu_faq')}引爆为失去体力`;
+    `${B('卡芙卡')}　擅长引爆异常。弃【杀】用${get.poptip('bts_sk_mosuo')}，能让同一个人身上的${get.poptip('bts_glossary_mabi_faq')}、${get.poptip('bts_glossary_abnormal_burn_faq')}和${get.poptip('bts_glossary_zhongdu_faq')}各结算一层。${get.poptip('bts_sk_chanyin')}先给${get.poptip('bts_glossary_mabi_faq')}，再一次引爆全部三类异常。` +
+    `<br><b>主公</b>　自己没被【杀】指定时，可用${get.poptip('bts_sk_canku')}追刀挂${get.poptip('bts_glossary_mabi_faq')}。` +
+    `<br><b>忠臣</b>　盯住威胁主公的人，必要时改选送牌。` +
+    `<br><b>反贼</b>　集中给主公叠不同异常，等同伴挂好再引爆。` +
+    `<br><b>内奸</b>　单挑少了追刀，留五点${get.poptip('bts_glossary_nuqi_faq')}自己挂${get.poptip('bts_glossary_mabi_faq')}并引爆。` +
+    `<br><b>克制</b>　先清这三种异常，只有${get.poptip('bts_glossary_abnormal_freeze_faq')}时她用不了${get.poptip('bts_sk_mosuo')}。`;
 
 export const character = {
     bts_ch_kafuka: {
@@ -20,6 +24,13 @@ export const character = {
 export const skill = {
     // ── 终结技·颤音（源 st_chanyin = ZeroCardViewAsSkill，L2329-2348）──
     bts_sk_chanyin: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给目标麻痹后立刻引爆全部麻痹、烧伤与中毒', tags: ['消耗异常', '即时麻痹', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -35,46 +46,56 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_chanyin');
             lib.bts.api.loseAngry(player, 5); // 源 L2336
             for (const t of event.targets || [])
-                lib.bts.api.addAbnormal(t, 'numb', 1, player);
+                if (t.isIn()) await lib.bts.api.addAbnormal(t, 'numb', 1, player);
             for (const t of event.targets || [])
                 await lib.bts.api.burstAbnormal(t, player); // 源 Kafuka：引爆并移除
         },
         ai: {
             // AI 口径：逐层引爆敌方异常（麻痹/烧伤各1伤害+中毒失去体力），层数越多越值；
-            // 本次结算先附加1层麻痹故至少1点伤害；5怒气大招收益不足时保守（源 animal.lua L2329-2348）
+            // 本次结算先附加1层麻痹，仍需检查异常伤害能否生效；5怒气大招收益不足时保守（源 animal.lua L2329-2348）
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_chanyin'))
                     return -1;
-                let val = 0; // 敌方侧可引爆资源合计（含本次追加的1层麻痹）
-                for (const t of game.players) {
-                    if (!t.isAlive() || t === player) continue;
-                    if (get.attitude(player, t) >= 0) continue;
-                    val +=
-                        lib.bts.api.getAbnor(t, 'numb', -1) +
-                        1 +
-                        lib.bts.api.getAbnor(t, 'burn', -1) +
-                        lib.bts.api.getAbnor(t, 'poison', -1);
-                }
+                if (!lib.bts.api.getAngry(player, 5)) return -1;
+                const helpers = lib.bts.aiHelpers;
+                const val = helpers.enemiesOf(player).reduce(
+                    (sum, target) => sum + helpers.fullBurstLayers(player, target), 0,
+                );
                 if (val >= 4) return 8;
                 if (val >= 2) return 6;
                 return val >= 1 ? 2 : -1; // 仅1点伤害时低于出杀（杀 order≈3.2）
             },
             threaten: 2.5,
             result: {
-                player: 1,
+                // 引擎会给每个候选目标叠加自身收益。不能因此多选会完全防住伤害的目标。
+                player(player, target) {
+                    if (!target) return 1;
+                    const helpers = lib.bts.aiHelpers;
+                    return helpers.isEnemyTarget(player, target) && helpers.fullBurstLayers(player, target) > 0 ? 1 : 0;
+                },
                 // 目标受损=层数合计（1点伤害/失去体力≈1.5评估单位，引擎 damage 卡标准）
-                target: (player, target) =>
-                    -1.5 *
-                    (lib.bts.api.getAbnor(target, 'numb', -1) +
-                        1 +
-                        lib.bts.api.getAbnor(target, 'burn', -1) +
-                        lib.bts.api.getAbnor(target, 'poison', -1)),
+                target(player, target) {
+                    const helpers = lib.bts.aiHelpers;
+                    return -helpers.damageValue(helpers.fullBurstLayers(player, target));
+                },
             },
         },
     },
 
     // ── 锁定技·残酷（源 st_canku = TriggerSkill Compulsory TargetSpecified/DamageCaused，L2349-2408）──
     bts_sk_canku: {
+        bts_profile: [
+            {
+                timing: '他人用杀指定目标后', condition: '自己不在目标中，选择追加杀', cost: '无',
+                target: '事件关联角色', choice: '必选其一', duration: '至自身下回合开始前',
+                effect: '向相同目标用杀，以麻痹替代伤害', tags: ['视为杀', '施加麻痹', '观察用杀'],
+            },
+            {
+                timing: '他人用杀指定目标后', condition: '自己不在目标中且有牌，选择赠牌', cost: '交一张牌',
+                target: '其他角色', choice: '必选其一', duration: '至受赠者回合开始前',
+                effect: '给一人一张牌，暂时封锁本技能', tags: ['补给他人', '有来源获牌', '观察用杀'],
+            },
+        ],
         trigger: { global: 'useCard' },
         forced: true,
         filter(event, player) {
@@ -132,17 +153,17 @@ export const skill = {
                             return att + (t.countCards('h') <= 1 ? 1 : 0);
                         })
                         .forResult();
-                    if (r.bool) {
+                    if (r.bool && r.targets[0].isIn()) {
+                        const target = r.targets[0];
                         // 源 L2452-2453：askForCardChosen(target, p, "he") + obtainCard
                         // —— 目标从你的手牌/装备牌中自选一张拿走
-                        const pick = await r.targets[0]
+                        const pick = await target
                             .choosePlayerCard(player, 'he', true)
                             .forResult();
-                        if (pick.cards?.length) {
-                            await player.give(pick.cards, r.targets[0]);
-                            // 计时标记挂在目标身上：目标下回合开始（或死亡）时由全局规则清理并解除赠牌封锁。
-                            r.targets[0].addMark('bts_mk_canku-start', 1);
-                            player.addSkillBlocker('bts_sk_canku_gift_blocker');
+                        if (pick.cards?.length && target.isIn()) {
+                            await player.give(pick.cards, target);
+                            if (player.isAlive() && target.isAlive())
+                                lib.skill.bts_sk_canku_gift_blocker.start(player, target);
                             return;
                         }
                     }
@@ -150,23 +171,33 @@ export const skill = {
                 // 未能交牌，退回选项1
             }
             // 选项1：视为对相同目标使用【杀】，令技能于你下回合开始前无效（封锁器由全局规则解除）
-            player.addSkillBlocker('bts_sk_canku_blocker');
-            const targets = (trigger.targets || []).filter((t) => t.isAlive());
+            const targets = (trigger.targets || []).filter((t) => t.isIn());
             if (targets.length) {
-                const use = player.useCard(
-                    {
-                        name: 'sha',
-                        isCard: true,
-                        storage: { bts_sk_canku: true },
-                    },
-                    targets,
-                );
-                await use;
+                player.addSkillBlocker('bts_sk_canku_blocker');
+                // 父技能已被封锁，group 不会展开。仅在本次用牌期间独立监听所有目标的伤害。
+                // 内部子技能，不触发 changeSkills 事件
+                player.addSkill('bts_sk_canku_numb');
+                try {
+                    await player.useCard(
+                        {
+                            name: 'sha',
+                            isCard: true,
+                            storage: { bts_sk_canku: true },
+                        },
+                        targets,
+                    );
+                } finally {
+                    // 内部子技能，不触发 changeSkills 事件
+                    player.removeSkill('bts_sk_canku_numb');
+                }
             }
         },
-        group: ['bts_sk_canku_numb'],
         subSkill: {
             numb: {
+                sub: true,
+                sourceSkill: 'bts_sk_canku',
+                charlotte: true,
+                hiddenSkill: true,
                 // 源 st_canku DamageCaused 分支（Skill_Compulsory）：残酷【杀】伤害改为附加麻痹，无询问。
                 audio: 'bts_sk_canku',
                 trigger: { source: 'damageBegin1' },
@@ -192,6 +223,11 @@ export const skill = {
         },
     },
     bts_sk_canku_gift_blocker: {
+        // 每名赠牌人只等待自己的受赠者，暂时离场不改变计时关系。
+        start(player, target) {
+            player.setStorage('bts_sk_canku_gift_blocker', target.playerid);
+            player.addSkillBlocker('bts_sk_canku_gift_blocker');
+        },
         skillBlocker(skill) {
             return skill === 'bts_sk_canku';
         },
@@ -199,6 +235,13 @@ export const skill = {
 
     // ── 摩挲（源 st_mosuo = OneCardViewAsSkill + EventPhaseStart 询问，L2409-2444）──
     bts_sk_mosuo: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃一张杀，目标有麻痹、烧伤或中毒', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '各结算并移除一层对应异常', tags: ['弃杀', '出牌弃杀', '引爆异常'],
+            },
+        ],
         enable: 'phaseUse',
         filterCard(card, player) {
             return get.name(card) === 'sha';
@@ -218,8 +261,7 @@ export const skill = {
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_mosuo');
             const target = event.targets[0];
-            if (!target) return;
-            await player.discard(event.cards);
+            if (!target?.isIn()) return;
             await lib.bts.api.burstAbnormal(target, player, 1); // 源 Kafuka(p, player, 1)
         },
         ai: {
@@ -228,37 +270,22 @@ export const skill = {
             order(item, player) {
                 if (lib.bts.aiGuard.blocked(player, 'bts_sk_mosuo'))
                     return -1;
-                let best = 0; // 最佳敌方单次引爆收益（1类≈1点伤害/失去体力）
-                for (const t of game.players) {
-                    if (!t.isAlive() || t === player) continue;
-                    if (get.attitude(player, t) >= 0) continue;
-                    const v =
-                        Math.min(1, lib.bts.api.getAbnor(t, 'numb', -1)) +
-                        Math.min(1, lib.bts.api.getAbnor(t, 'burn', -1)) +
-                        Math.min(1, lib.bts.api.getAbnor(t, 'poison', -1));
-                    if (v > best) best = v;
-                }
+                if (!player.countCards('h', card => lib.bts.api.canDiscardSha(card, player))) return -1;
+                const helpers = lib.bts.aiHelpers;
+                const best = helpers.bestEnemyScore(player, target => helpers.burstKinds(player, target));
                 if (!best) return -1;
                 return best >= 3 ? 7 : best >= 2 ? 6 : 2; // 3类全中≥7；单类1点≈直接出杀，低优先
             },
             useful: 2,
             value: 4,
             result: {
-                player: 1,
-                // 目标受损=各1层引爆合计（1点伤害/失去体力≈1.5）
-                target: (player, target) =>
-                    -1.5 *
-                    (Math.min(1, lib.bts.api.getAbnor(target, 'numb', -1)) +
-                        Math.min(1, lib.bts.api.getAbnor(target, 'burn', -1)) +
-                        Math.min(1, lib.bts.api.getAbnor(target, 'poison', -1))),
+                target(player, target) {
+                    const helpers = lib.bts.aiHelpers;
+                    return -helpers.damageValue(helpers.burstKinds(player, target));
+                },
             },
         },
     },
-};
-
-export const marks = {
-    // 残酷·赠牌封锁计时标记（挂在获得卡牌的目标身上；非 filter 自判，仅作全局规则解除 gift blocker 的计时凭据）。
-    'bts_mk_canku-start': { markKind: 'record' },
 };
 
 export const translate = {
@@ -272,7 +299,6 @@ export const translate = {
     'bts_ch_kafuka_skin7': '皮肤7',
     'bts_ch_kafuka_skin8': '皮肤8',
     'bts_ch_kafuka_skin9': '皮肤9',
-    'bts_mk_canku-start': '残酷已发动',
     bts_ch_kafuka: '卡芙卡',
     bts_sk_chanyin: '悲剧尽头的颤音',
     bts_sk_chanyin_ab: '颤音',
@@ -296,8 +322,8 @@ export const translate = {
 export const simpleTranslate = {
     bts_sk_chanyin_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}令至少1名其他角色各+1层${get.poptip('bts_glossary_mabi_faq')}，`
         + `然后各结算并移除全部${get.poptip('bts_glossary_mabi_faq')}/${get.poptip('bts_glossary_abnormal_burn_faq')}/${get.poptip('bts_glossary_zhongdu_faq')}`,
-    bts_sk_canku_info: `锁；其他角色使用杀指定目标后，若目标中没有你，你选择一项：1.视为对相同目标用杀（此伤害改为令目标附加1层${get.poptip('bts_glossary_mabi_faq')}），此技能于你下回合开始前无效；2.令一名角色+你1牌，此技能于其回合开始前无效`,
-    bts_sk_mosuo_info: `出牌阶段，-1杀令1名${get.poptip('bts_glossary_mabi_faq')}/${get.poptip('bts_glossary_abnormal_burn_faq')}/${get.poptip('bts_glossary_zhongdu_faq')}角色各结算并移除1层`,
+    bts_sk_canku_info: `锁；其他角色用杀指定目标后，若目标中没有你，你选择一项：1.视为对相同目标用杀（此杀伤害改为令目标+1层${get.poptip('bts_glossary_mabi_faq')}），此技能于你下回合开始前无效；2.令一名其他角色选择并获得你的一张手牌或装备牌，此技能于其回合开始前无效（未能获得时执行1）`,
+    bts_sk_mosuo_info: `出牌阶段，-1杀，选1名有${get.poptip('bts_glossary_mabi_faq')}、${get.poptip('bts_glossary_abnormal_burn_faq')}或${get.poptip('bts_glossary_zhongdu_faq')}的其他角色，其这三类异常各结算并移除1层`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

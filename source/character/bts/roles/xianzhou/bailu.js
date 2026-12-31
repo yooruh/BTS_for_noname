@@ -2,7 +2,13 @@
 // 技能：雷音（终结技·群体生息）、珠露（受伤后弃【杀】治疗）、济世（濒死回复至1点）。
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'xianzhou';
 export const title = '雷·丰饶·衔药龙女'; // 属性·命途
-export const intro = `${B('白露')}发${get.poptip('bts_glossary_bless_shengxi_faq')}给队友，用${get.poptip('bts_glossary_bailu_zhulu_faq')}和${get.poptip('bts_sk_xuanhu')}帮忙回血。`;
+export const intro =
+    `${B('白露')}　别人受伤后弃【杀】发动${get.poptip('bts_sk_zhulu')}，先替他回血，再随机治疗一名带${get.poptip('bts_glossary_bailu_zhulu_faq')}的伤员，可能两次都治到他。${get.poptip('bts_sk_xuanhu')}留给濒死的队友，自己打伤害主要靠手里的牌。` +
+    `<br><b>主公</b>　${get.poptip('bts_sk_xuanhu')}救不了自己，防牌不要全交。` +
+    `<br><b>忠臣</b>　主公还没脱险就先留【杀】，别急着进攻。` +
+    `<br><b>反贼</b>　抢救下一位能出手的同伴，让他接着打主公。` +
+    `<br><b>内奸</b>　还剩三人时想好救谁，单挑后${get.poptip('bts_glossary_bailu_zhulu_faq')}只能治对手。` +
+    `<br><b>克制</b>　先拆她的【杀】，逼出${get.poptip('bts_sk_xuanhu')}再集中进攻。`;
 export const character = {
     bts_ch_bailu: {
         sex: 'female',
@@ -16,6 +22,13 @@ export const skill = {
     // ── 终结技·雷音（源 st_leiyin = SkillCard + ZeroCardViewAsSkill，L6213-6235）──
     // 出牌阶段，失4怒气，令你与至少一名其他角色各附加2层生息。
     bts_sk_leiyin: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '4怒', cost: '4怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给自己和其他目标生息，可触发自身回复', tags: ['赠祝福', '终结技', '怒气终结技', '自疗'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -76,6 +89,13 @@ export const skill = {
     // ── 限定技·济世（源 st_jishi = TriggerSkill EnterDying Limited，L6266-6286）──
     // 其他角色进入濒死状态时，你可以令其将体力值回复至1点。
     bts_sk_xuanhu: {
+        bts_profile: [
+            {
+                timing: '他人濒死时', condition: '限定技', cost: '无',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '令其回复至一点体力', tags: ['救濒死', '回复队友'],
+            },
+        ],
         trigger: { global: 'dying' },
         logTarget: 'player',
         limited: true,
@@ -127,16 +147,15 @@ export const skill = {
             result: { target: 3 },
         },
     },
-};
-export const marks = {
-    bts_mk_xuanhu_used: { markKind: 'record' },
-    // 珠露：展示标记 + 真实触发逻辑（源 st_zhulu = TriggerSkill Damaged，L6237-6264）。
-    // 其他角色受到伤害后，你可以弃置一张【杀】，令其回复1点体力，
-    // 然后令一名以此法回复过体力的角色回复1点体力。
+    // 珠露（源 st_zhulu，L6237-6264，D-060）。受疗者只获得标记，治疗技能由白露持有。
     bts_sk_zhulu: {
-        markKind: 'mark',
-        markType: 'text',
-        glossaryId: 'bts_glossary_bailu_zhulu_faq',
+        bts_profile: [
+            {
+                timing: '他人受伤后', condition: '弃杀，目标受伤且存活', cost: '弃杀',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '令其回复并获得珠露，再随机令一名有珠露的受伤角色回复', tags: ['弃杀', '回复队友'],
+            },
+        ],
         trigger: { global: 'damageEnd' },
         logTarget: 'player',
         filter(event, player) {
@@ -150,7 +169,7 @@ export const marks = {
                 // 源 L6244：p:canDiscard(p, "h") —— 手牌须有【杀】可弃
                 player
                     .getCards('h')
-                    .some((card) => get.name(card) === 'sha')
+                    .some((card) => lib.bts.api.canDiscardSha(card, player))
             );
         },
         async cost(event, trigger, player) {
@@ -161,9 +180,7 @@ export const marks = {
             event.result = await player
                 .chooseCard(
                     'h',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '珠露：是否弃置一张【杀】令受伤角色回复1点体力？',
                 )
                 .set('ai', (card) => {
@@ -179,12 +196,12 @@ export const marks = {
             if (event.cards?.length) await player.discard(event.cards); // 弃置所选【杀】作为代价
             const target = trigger.player; // trigger=damageEnd 事件
             await target.recover(player); // 源 L6247：room:recover(player, RecoverStruct(p))
-            lib.bts.api.addMark(target, 'bts_sk_zhulu', 1); // 源 L6248：room:addPlayerMark(player, "st_zhulu")
+            lib.bts.api.addMark(target, 'bts_mk_zhulu', 1); // 源 L6248：room:addPlayerMark(player, "st_zhulu")
             // 源 L6249-6257：随机一名带标记的存活角色再次回复（适配：源版不限受伤，
             // 无名杀限定 isDamaged，避免满血空回复）
             const healed = game.filterPlayer(
                 (player) =>
-                    player.countMark('bts_sk_zhulu') && player.isDamaged(),
+                    player.countMark('bts_mk_zhulu') && player.isDamaged(),
             );
             if (healed.length)
                 await healed.randomGet().recover(player); // 源 L6255-6257：players:at(math.random(...)) 后 recover
@@ -196,14 +213,25 @@ export const marks = {
     },
 };
 
+export const marks = {
+    bts_mk_xuanhu_used: { markKind: 'record' },
+    bts_mk_zhulu: {
+        markKind: 'mark',
+        markType: 'text',
+        glossaryId: 'bts_glossary_bailu_zhulu_faq',
+    },
+};
+
 export const translate = {
+    bts_mk_zhulu: '珠露',
     bts_mk_xuanhu_used: '悬壶已用',
     bts_ch_bailu: '白露',
     bts_sk_leiyin: '匏蛟跃渊先雷音',
     bts_sk_leiyin_ab: '雷音',
     bts_sk_leiyin_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去4点${get.poptip('bts_glossary_nuqi_faq')}，你与至少一名其他角色各附加2层${get.poptip('bts_glossary_bless_shengxi_faq')}。`,
     bts_sk_zhulu: '珠露',
-    bts_sk_zhulu_info: '其他角色受到伤害后，你可以弃置一张【杀】，令其回复1点体力，然后令一名以此法回复过体力的角色回复1点体力。',
+    bts_sk_zhulu_info: `其他角色受到伤害后，若其存活且已受伤，你可以弃置一张【杀】，令其回复1点体力并获得1枚${get.poptip('bts_glossary_bailu_zhulu_faq')}标记，`
+        + `然后从所有拥有${get.poptip('bts_glossary_bailu_zhulu_faq')}标记且当前已受伤的角色中随机一名，令其回复1点体力（可重复选中本次刚被治疗的角色）。`,
     bts_sk_xuanhu: '悬壶',
     bts_sk_xuanhu_info: '限定技，其他角色进入濒死状态时，你可以令其将体力值回复至1点。',
 
@@ -218,7 +246,9 @@ export const translate = {
     bts_bless_shengxi_info: `来源：${get.poptip('bts_sk_leiyin')}赋予；附加或受伤后移除1层并回复1；回合结束自然减少1层`,
 };
 export const simpleTranslate = {
-    bts_sk_leiyin_info: `${get.poptip('bts_glossary_ultimate_faq')}；-4${get.poptip('bts_glossary_nuqi_faq')}令自己与至少1名其他角色各+2${get.poptip('bts_glossary_bless_shengxi_faq')}`,
+    bts_sk_leiyin_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-4${get.poptip('bts_glossary_nuqi_faq')}，令自己与至少1名其他角色各+2层${get.poptip('bts_glossary_bless_shengxi_faq')}`,
+    bts_sk_zhulu_info: `其他角色受伤后，若其存活且已受伤，可-1杀令其+1体力、+1枚${get.poptip('bts_glossary_bailu_zhulu_faq')}，`
+        + `再随机令1名有${get.poptip('bts_glossary_bailu_zhulu_faq')}的受伤角色+1体力（可选中同一人）`,
     bts_sk_xuanhu_info: '限；他人濒死时可令其回复至1体力',
 };
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音
@@ -263,6 +293,6 @@ export const glossary = [
     {
         id: 'bts_glossary_bailu_zhulu_faq',
         name: '|珠露|',
-        info: `白露专属：${get.poptip('bts_sk_zhulu')}治疗时在被奶角色上充留；带${get.poptip('bts_glossary_bailu_zhulu_faq')}的角色之后可被${get.poptip('bts_glossary_bailu_zhulu_faq')}的二次随机补奶选中。`,
+        info: `由${get.poptip('bts_sk_zhulu')}赋予。第二次回复时，从拥有此标记且已受伤的角色中随机选择一名，可选中刚接受治疗的角色。`,
     },
 ];

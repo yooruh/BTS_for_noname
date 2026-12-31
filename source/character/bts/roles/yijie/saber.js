@@ -5,7 +5,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'yijie';
 export const title = '风·毁灭·亚瑟王'; // 属性·命途
 export const intro =
-    `${B('Saber')}用${get.poptip('bts_sk_shengjian')}把【杀】当【决斗】用，靠${get.poptip('bts_sk_fengwang')}攒${get.poptip('bts_sk_luxin')}。`;
+    `${B('Saber')}　弃【杀】用${get.poptip('bts_sk_fengwang')}直接打范围内的人。五点${get.poptip('bts_glossary_nuqi_faq')}开${get.poptip('bts_sk_shengjian')}，先打一轮风伤，再把【杀】当能选多人的【决斗】用。别把最后一张【杀】交给${get.poptip('bts_sk_fengwang')}。` +
+    `<br><b>主公</b>　有${get.poptip('bts_glossary_xingqi_faq')}时抓住首次拿${get.poptip('bts_glossary_fate_faq')}回怒的机会接着打。` +
+    `<br><b>忠臣</b>　多人决斗只挑反贼，先算自己有几张【杀】。` +
+    `<br><b>反贼</b>　主公手里没【杀】时再开决斗。` +
+    `<br><b>内奸</b>　人少就保住武器，靠${get.poptip('bts_sk_fengwang')}稳稳打。` +
+    `<br><b>克制</b>　留【杀】应对${get.poptip('bts_sk_shengjian')}后的【决斗】，顺手拆她武器。`;
 
 export const character = {
     bts_ch_saber: {
@@ -21,6 +26,13 @@ export const skill = {
     // 出牌阶段，失5怒气，对任意名其他角色各造成1点风属性通常伤害，获得圣剑状态
     // （手牌【杀】当【决斗】，使用【决斗】后解除，源 #shengjian_buff）。
     bts_sk_shengjian: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '对多目标风伤，下一张杀转为决斗，星启另强化', tags: ['直接伤害', '视为伤害锦囊', '需要手牌杀', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -191,8 +203,15 @@ export const skill = {
     },
 
     // ── 主动技·风王（源 st_fengwang = OneCardViewAsSkill + SkillCard，L9329-9360）──
-    // 出牌阶段限一次，弃置一张【杀】，对攻击范围内一名其他角色造成1点风属性伤害；累积炉心。
+    // 出牌阶段限一次，弃置一张【杀】，对攻击范围内一名其他角色造成1点风属性伤害；炉心不足3枚时增加1枚，否则移除3枚并回复1点怒气。
     bts_sk_fengwang: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃杀，范围内另一人', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '造成风伤，炉心不足三枚则加一枚，否则移除三枚并回一点怒气', tags: ['弃杀', '出牌弃杀', '直接伤害'],
+            },
+        ],
         bts_nature_player: true,
         enable: 'phaseUse',
         usable: 1, // 源 enabled_at_play（L9358）：not hasUsed("#st_fengwang")
@@ -207,7 +226,6 @@ export const skill = {
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_fengwang');
             const target = event.targets[0];
-            await player.discard(event.cards); // 源 L9352-9353：addSubcard 弃【杀】
             // 源 L9340：reason 含 "_wind" 的风属性伤害
             const damage = target.damage(player, 1, 'nocard');
             damage.reason = 'bts_sk_fengwang_wind';
@@ -263,8 +281,15 @@ export const skill = {
     },
 
     // ── 锁定技·炉心（源 st_luxin = TriggerSkill Compulsory CardUsed，L9362-9377）──
-    // 任意角色发动终结技后，你获得1枚炉心标记。
+    // 其他角色发动终结技后，你获得1枚炉心标记。
     bts_sk_luxin: {
+        bts_profile: [
+            {
+                timing: '其他角色终结技后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获炉心', tags: ['观察终结技'],
+            },
+        ],
         // 非终结技本体（锁定触发技）；filter 读的是触发技能（event.skill）的 bts_ultimate 标签
         trigger: { global: 'useSkillAfter' },
         forced: true,
@@ -312,9 +337,9 @@ export const translate = {
         + `获得1枚${get.poptip('bts_glossary_fate_faq')}标记，然后若标记数为：1，你回复4点${get.poptip('bts_glossary_nuqi_faq')}；3，`
         + `你弃全部${get.poptip('bts_glossary_fate_faq')}标记。`,
     bts_sk_fengwang: '风王',
-    bts_sk_fengwang_info: `出牌阶段，你可以弃置一张【杀】，对攻击范围内一名其他角色造成1点${get.poptip('bts_glossary_nature_wind_dmg_faq')}伤害，累积${get.poptip('bts_sk_luxin')}。`,
+    bts_sk_fengwang_info: `出牌阶段限一次，你可以弃置一张【杀】，对攻击范围内一名其他角色造成1点${get.poptip('bts_glossary_nature_wind_dmg_faq')}伤害。若你的${get.poptip('bts_sk_luxin')}不足3枚，获得1枚，否则移除3枚并回复1点${get.poptip('bts_glossary_nuqi_faq')}。`,
     bts_sk_luxin: '炉心',
-    bts_sk_luxin_info: `锁定技，当一名角色发动${get.poptip('bts_glossary_ultimate_faq')}后，你获得1枚${get.poptip('bts_sk_luxin')}标记。`,
+    bts_sk_luxin_info: `锁定技，当其他角色发动${get.poptip('bts_glossary_ultimate_faq')}后，你获得1枚${get.poptip('bts_sk_luxin')}标记。`,
 
     '$bts_sk_shengjian1': "以星辰之光点亮大地",
     '$bts_sk_shengjian2': "Excalibur！",
@@ -328,10 +353,10 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_shengjian_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色各造成${get.poptip('bts_glossary_nature_wind_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}，`
-        + `你的杀于下次使用决斗前视为决斗（无目标数限制）；${get.poptip('bts_glossary_xingqi_faq')}则+2层${get.poptip('bts_glossary_bless_through_faq')}并+1${get.poptip('bts_glossary_fate_faq')}（1回4${get.poptip('bts_glossary_nuqi_faq')}/3弃全部）`,
-    bts_sk_fengwang_info: `出牌阶段，-1杀对攻击范围内1名其他角色造成1点风属性伤害，积累1枚${get.poptip('bts_sk_luxin')}`,
-    bts_sk_luxin_info: `锁；任角色发动${get.poptip('bts_glossary_ultimate_faq')}后+1${get.poptip('bts_sk_luxin')}`,
+    bts_sk_shengjian_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}对至少1名其他角色各造成1点${get.poptip('bts_glossary_nature_wind_dmg_faq')}${get.poptip('bts_glossary_dmg_normal_faq')}；`
+        + `随后可将手牌杀当决斗使用（无目标数限制），直至你下次使用决斗后解除；若为${get.poptip('bts_glossary_xingqi_faq')}，先+2层${get.poptip('bts_glossary_bless_through_faq')}，再+1枚${get.poptip('bts_glossary_fate_faq')}（标记数为1则+4${get.poptip('bts_glossary_nuqi_faq')}，为3则弃全部标记）`,
+    bts_sk_fengwang_info: `出牌阶段限一次，-1杀对攻击范围内1名其他角色造成1点风属性伤害。${get.poptip('bts_sk_luxin')}不足3枚则+1枚，否则-3枚并+1怒气`,
+    bts_sk_luxin_info: `锁；其他角色发动${get.poptip('bts_glossary_ultimate_faq')}后+1${get.poptip('bts_sk_luxin')}`,
 };
 
 // 默认读音把拉丁名逐字符拆开（S a b e r）：按叁岛式以整词覆盖。

@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'heitakongjianzhan';
 export const title = '火·同谐·「黑塔」空间站站长'; // 属性·命途
 export const intro =
-    `${B('艾丝妲')}是过牌辅助：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_xingkong'))}与目标各摸牌，${B(get.poptip('bts_sk_xingzuo'))}随用牌积累${get.poptip('bts_glossary_bless_xuneng_faq')}，${B(get.poptip('bts_sk_xingqun'))}在手牌最多时弃【杀】开五谷丰登并给炎系角色附加${get.poptip('bts_glossary_nature_flame_faq')}。` +
-    `<li>${get.poptip('bts_glossary_bless_xuneng_faq')}满3层时，你造成伤害后会自动给目标附加${get.poptip('bts_glossary_nature_flame_faq')}`;
+    `${B('艾丝妲')}　补牌时要算全场的手牌数。三点${get.poptip('bts_glossary_nuqi_faq')}可用${get.poptip('bts_sk_xingkong')}和队友各摸一张。手牌并列最多就能弃【杀】发动${get.poptip('bts_sk_xingqun')}，开【五谷丰登】。自己用牌打伤害，${get.poptip('bts_glossary_bless_xuneng_faq')}满三层还能附火。` +
+    `<br><b>主公</b>　没看清身份前慎开【五谷丰登】。` +
+    `<br><b>忠臣</b>　先用${get.poptip('bts_sk_xingkong')}补主公的手牌。` +
+    `<br><b>反贼</b>　先看座次，若主公能比同伴先挑走【桃】，就别开【五谷丰登】。` +
+    `<br><b>内奸</b>　手牌多就留下【杀】，单挑时开【五谷丰登】先挑一张。` +
+    `<br><b>克制</b>　她出牌前拆一张手牌，让她够不到全场最多。`;
 
 export const character = {
     bts_ch_aisida: {
@@ -17,6 +21,13 @@ export const character = {
 export const skill = {
     // ── 终结技·星空（源 st_xingkong = ZeroCardViewAsSkill，L2730-2749）──
     bts_sk_xingkong: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒，至少一名其他目标', cost: '3怒',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '自己与所选目标各摸一张', tags: ['补给他人', '过牌', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -60,6 +71,13 @@ export const skill = {
     // ── 锁定技·星座（源 st_xingzuo = TriggerSkill TargetSpecified，L2750-2764）──
     // 锁定技（forced）：自动结算无询问，且无协议标签消费方 → 不配 ai。
     bts_sk_xingzuo: {
+        bts_profile: [
+            {
+                timing: '用牌指定目标后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '目标烧伤或有火元素时多得蓄能', tags: ['需要烧伤', '需要火'],
+            },
+        ],
         trigger: { player: 'useCard' },
         forced: true,
         filter(event, player) {
@@ -81,6 +99,13 @@ export const skill = {
 
     // ── 星群（源 st_xingqun = OneCardViewAsSkill + SkillCard，L2765-2813）──
     bts_sk_xingqun: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '手牌数并列最多也可，弃一张杀', cost: '弃杀',
+                target: '全场', choice: '可选', duration: '按效果结算',
+                effect: '视为使用五谷丰登，按目标状态附加火元素', tags: ['手牌最多', '弃杀', '出牌弃杀', '群体取牌'],
+            },
+        ],
         enable: 'phaseUse',
         filter(event, player) {
             // 若你为手牌数最多的角色
@@ -97,7 +122,6 @@ export const skill = {
         prompt: '弃置一张【杀】，视为使用【五谷丰登】',
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_xingqun');
-            await player.discard(event.cards);
             // 目标须可被指定（isProhibited/目标禁用过滤，如残梦封锁等；源 L2768 isProhibited）
             const targets = game.players.filter(
                 (p) =>
@@ -158,9 +182,9 @@ export const translate = {
     bts_sk_xingkong_info: `${get.poptip('bts_glossary_ultimate_faq')}，出牌阶段，你可以失去3点${get.poptip('bts_glossary_nuqi_faq')}并选择至少一名其他角色，`
         + `你与这些角色各摸一张牌，若你为${get.poptip('bts_glossary_xingqi_faq')}，防止你于此回合内因${get.poptip('bts_glossary_bless_xuneng_faq')}的效果移除${get.poptip('bts_glossary_bless_faq')}。`,
     bts_sk_xingzuo: '星座',
-    bts_sk_xingzuo_info: `锁定技，当你使用牌指定一个目标后，附加1层${get.poptip('bts_glossary_bless_xuneng_faq')}（若其处于${get.poptip('bts_glossary_abnormal_burn_faq')}或为${get.poptip('bts_glossary_nature_flame_faq')}角色则改为2层）。`,
+    bts_sk_xingzuo_info: `锁定技，当你使用牌指定目标后，每名目标各获得1层${get.poptip('bts_glossary_bless_xuneng_faq')}；若其处于${get.poptip('bts_glossary_abnormal_burn_faq')}或为${get.poptip('bts_glossary_nature_flame_faq')}角色，则额外获得2层（该目标共3层）。`,
     bts_sk_xingqun: '星群',
-    bts_sk_xingqun_info: `若你为手牌数最多的角色，你可以弃置一张【杀】并视为使用【五谷丰登】，然后处于${get.poptip('bts_glossary_abnormal_burn_faq')}或为${get.poptip('bts_glossary_nature_flame_faq')}的目标各附加${get.poptip('bts_glossary_nature_flame_faq')}。`,
+    bts_sk_xingqun_info: `出牌阶段，若你的手牌数为全场最多（可并列），你可以弃置一张【杀】并视为使用【五谷丰登】，然后处于${get.poptip('bts_glossary_abnormal_burn_faq')}或为${get.poptip('bts_glossary_nature_flame_faq')}的目标各附加${get.poptip('bts_glossary_nature_flame_faq')}。`,
 
     '$bts_sk_xingkong1': "一切，都是星辰的选择",
     '$bts_sk_xingkong2': "渴望着星星奥秘的钥匙啊，向开拓者们赐予你真正的祝福吧！",
@@ -175,8 +199,8 @@ export const translate = {
 
 export const simpleTranslate = {
     bts_sk_xingkong_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}与至少1名其他角色各+1牌；${get.poptip('bts_glossary_xingqi_faq')}则此回合${get.poptip('bts_glossary_bless_xuneng_faq')}不消耗`,
-    bts_sk_xingzuo_info: `锁；你使用牌指定目标后，+1层${get.poptip('bts_glossary_bless_xuneng_faq')}（目标${get.poptip('bts_glossary_abnormal_burn_faq')}/炎则+2）`,
-    bts_sk_xingqun_info: `手牌最多时，-1杀视为用五谷丰登，然后令处于${get.poptip('bts_glossary_abnormal_burn_faq')}或为炎属性的目标各附加炎属性`,
+    bts_sk_xingzuo_info: `锁；你使用牌指定目标后，每名目标+1层${get.poptip('bts_glossary_bless_xuneng_faq')}；处于${get.poptip('bts_glossary_abnormal_burn_faq')}或为炎属性的目标再+2层（该目标共3层）`,
+    bts_sk_xingqun_info: `出牌阶段，手牌最多（可并列）时，可-1杀视为使用五谷丰登，然后令所有处于${get.poptip('bts_glossary_abnormal_burn_faq')}或为${get.poptip('bts_glossary_nature_flame_faq')}的角色各附加${get.poptip('bts_glossary_nature_flame_faq')}`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

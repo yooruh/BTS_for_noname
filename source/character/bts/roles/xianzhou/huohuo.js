@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xianzhou';
 export const title = '风·丰饶·十王司见习判官'; // 属性·命途
 export const intro =
-    `${B('藿藿')}攒${get.poptip('bts_glossary_nuqi_faq')}，用${get.poptip('bts_glossary_bless_rangming_faq')}奶队友，还能把别人和自己拉开距离。`;
+    `${B('藿藿')}　靠${get.poptip('bts_sk_pingfu')}拉开距离。准备阶段弃【杀】可用${get.poptip('bts_sk_lingfu')}拿${get.poptip('bts_glossary_bless_rangming_faq')}，${get.poptip('bts_sk_yigui')}则花五点${get.poptip('bts_glossary_nuqi_faq')}给同伴回怒。自己要靠【杀】和锦囊打伤害，最好留把武器。` +
+    `<br><b>主公</b>　先防能无视距离的人。` +
+    `<br><b>忠臣</b>　主公差一点${get.poptip('bts_glossary_nuqi_faq')}就能反击时开${get.poptip('bts_sk_yigui')}。` +
+    `<br><b>反贼</b>　等同伙都花过${get.poptip('bts_glossary_nuqi_faq')}再补，自己用锦囊打远处的主公。` +
+    `<br><b>内奸</b>　单挑别给对手回怒，靠距离拖时间找进攻牌。` +
+    `<br><b>克制</b>　找长武器或用【决斗】，别指望近身的【杀】能打到她。`;
 
 export const character = {
     bts_ch_huohuo: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·役鬼（源 max_yigui = SkillCard + ZeroCardViewAsSkill，L7174-7196）──
     // 出牌阶段，失5怒气并选择至少一名其他角色，这些角色各回复1点怒气。
     bts_sk_yigui: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '令所选其他角色各回复一点怒气', tags: ['赠怒气', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -70,10 +82,17 @@ export const skill = {
     // ── 触发技·灵符（源 st_lingfu = TriggerSkill EventPhaseStart Start，L6835-6844）──
     // 准备阶段开始时，可弃置一张【杀】，附加2层禳命祝福。
     bts_sk_lingfu: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '弃杀', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '给自己附加两层禳命', tags: ['弃杀'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
             // 源 L6839：准备阶段且手牌有【杀】可弃（无名杀把弃牌放进 cost）
-            return player.getCards('h').some((card) => get.name(card) === 'sha');
+            return player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             // 源 L6839：askForCard(player, "Slash") —— 仅选择要弃置的【杀】（弃置移到 content）
@@ -89,8 +108,7 @@ export const skill = {
                 .chooseCard(
                     'h',
                     (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                        lib.bts.api.canDiscardSha(card, player),
                     '灵符：是否弃置一张【杀】获得2层禳命祝福？',
                 )
                 .set('ai', (card) => 6 - get.value(card) + (linked ? 1 : 0))
@@ -110,6 +128,13 @@ export const skill = {
     // ── 锁定技·凭附（源 st_pingfu = DistanceSkill，L6846-6854）──
     // 其他角色与你的距离+2。
     bts_sk_pingfu: {
+        bts_profile: [
+            {
+                timing: '计算距离时', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '其他角色至自己的距离增加二', tags: ['距离', '拉开距离'],
+            },
+        ],
         mod: {
             globalTo(from, to, distance) {
                 // 源 L6849-6850：目标是持有者 → 距离+2
@@ -139,8 +164,8 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_yigui_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}选至少1名其他角色，这些角色各+1${get.poptip('bts_glossary_nuqi_faq')}`,
-    bts_sk_lingfu_info: `准备阶段可-1杀+2${get.poptip('bts_glossary_bless_rangming_faq')}`,
+    bts_sk_yigui_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}并选至少1名其他角色，这些角色各+1${get.poptip('bts_glossary_nuqi_faq')}`,
+    bts_sk_lingfu_info: `准备阶段开始时，可-1杀并+2层${get.poptip('bts_glossary_bless_rangming_faq')}`,
     bts_sk_pingfu_info: '锁；其他角色至你的距离+2',
 };
 

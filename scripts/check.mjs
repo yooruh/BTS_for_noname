@@ -24,6 +24,8 @@ import {
 } from 'node:fs';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { scanRole } from './lib/ratchet.mjs';
+import { checkRatchetCases } from './lib/ratchet-cases.mjs';
 import { log } from './lib/shared.mjs';
 import { menu, confirm, closeInteractive, wantsInteractive } from './lib/interactive.mjs';
 import { PACKS, loadAllRoleMods, rolesRootOf } from './lib/roles.mjs';
@@ -153,7 +155,7 @@ function globalsCheck() {
 }
 
 // ── 共用解析辅助（logskill / choosetarget）─────────────────────────────────
-function matchingBrace(text, openIdx) {
+function matchingBrace(text, openIdx, opening = '{', closing = '}') {
     let depth = 0;
     let inStr = null;
     for (let i = openIdx; i < text.length; i++) {
@@ -171,8 +173,8 @@ function matchingBrace(text, openIdx) {
             i++;
             continue;
         }
-        if (c === '{') depth++;
-        else if (c === '}') { depth--; if (depth === 0) return i; }
+        if (c === opening) depth++;
+        else if (c === closing) { depth--; if (depth === 0) return i; }
     }
     return -1;
 }
@@ -714,7 +716,7 @@ const PITFALL_RULES = {
         },
     },
     alive: {
-        label: '跨玩家 filter 缺 isAlive 门',
+        label: '跨玩家 filter 缺存活判定',
         check(block) {
             const hits = [];
             for (const method of ['filter', 'filterTarget']) {
@@ -722,10 +724,16 @@ const PITFALL_RULES = {
                 if (!region) continue;
                 const body = stripCommentsAndStrings(block.slice(region.start, region.end));
                 if (!body.includes('isDamaged()')) continue;
-                if (body.includes('isAlive()')) continue;
+                // isIn 同时排除死亡和暂时离场。核对受伤者自身，不能靠检查另一名角色通过。
+                const calls = body.replaceAll('?.', '.');
+                const guarded = new Set(Array.from(
+                    calls.matchAll(/\b(\w+(?:\.\w+)*)\.(?:isAlive|isIn)\(\)/g), m => m[1],
+                ));
+                const wounded = Array.from(calls.matchAll(/\b(\w+(?:\.\w+)*)\.isDamaged\(\)/g), m => m[1]);
+                if (wounded.length && wounded.every(name => guarded.has(name))) continue;
                 hits.push({
                     message:
-                        `${method} 使用 isDamaged() 但无 isAlive()；isDamaged() 对尸体恒真（死者回血非法态家族）`,
+                        `${method} 使用 isDamaged() 但未对同一角色检查 isAlive() 或 isIn()，请复核阵亡后的触发条件`,
                     index: region.start,
                     snippet: method,
                 });
@@ -936,108 +944,27 @@ function privacyCheck() {
     return false;
 }
 
-// ── ratchet：只许减少不许新增的棘轮规则（重复助手 / 跨角色 util 直接调用）──────
-// 豁免锚：违规行或上一行含 `audit-ratchet: skip`。允许清单只减不增，新增请走 aiHelpers 或显式接口。
-const RATCHET_ALLOWED_WORTH = {
-    // 保留理由：角色专属判断（诅咒层数/生息+桃回血/致命祝福/离场保护与蓄力友伤）。
-    'huangjinyi/fengjin.js': new Set(['qingkongWorth']),
-    'xinghelieshou/liuying.js': new Set(['tianhuoLoseHpWorth']),
-    'yijie/yuanbanlin.js': new Set(['moshuWorth']),
-    'huangjinyi/baie_yingxing.js': new Set(['lichangWorth']),
-};
-const RATCHET_ALLOWED_CROSS_UTIL = {};
-
+// ── ratchet：先验正反样例，再用同一规则检查全部角色包 ──
 function ratchetCheck() {
+    const count = checkRatchetCases(matchingBrace);
     const files = allRoleFiles();
     let violations = 0;
     let skipped = 0;
-    const skipRe = /audit-ratchet\s*:\s*skip/;
-    const enemyLoopRe =
-        /game\.(?:hasPlayer|countPlayer|filterPlayer)\(\s*\(\s*(\w+)\s*\)\s*=>\s*\1\.isAlive\(\)\s*&&\s*\1\s*!==\s*player\s*&&\s*get\.attitude\(player,\s*\1\)\s*<\s*0\s*,?\s*\)/g;
-    const worthSeen = new Set();
-    const worthRe = [
-        /^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*Worth)\s*\(/,
-        /^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*Worth)\s*=/,
-        /^\s*(?:async\s+)?([A-Za-z_$][\w$]*Worth)\s*\([^)]*\)\s*\{/,
-    ];
     for (const file of files) {
-        const rel = relative(roleRootOfFile(file), file).replace(/\\/g, '/');
-        const code = readFileSync(file, 'utf8');
-        const lines = code.split(/\r?\n/);
-        for (let i = 0; i < lines.length; i++) {
-            let worthName = null;
-            for (const re of worthRe) {
-                const hit = lines[i].match(re);
-                if (hit) {
-                    worthName = hit[1];
-                    break;
-                }
-            }
-            if (!worthName) continue;
-            const allowedNames = RATCHET_ALLOWED_WORTH[rel] || new Set();
-            const pair = `${rel}:${worthName}`;
-            if (allowedNames.has(worthName) && !worthSeen.has(pair)) {
-                worthSeen.add(pair);
-                continue;
-            }
-            if (skipRe.test(lines[i]) || (i > 0 && skipRe.test(lines[i - 1]))) {
+        const rel = relative(join(ROOT, 'source', 'character'), file).replace(/\\/g, '/');
+        for (const issue of scanRole(readFileSync(file, 'utf8'), rel, matchingBrace)) {
+            if (issue.skipped) {
                 skipped++;
                 continue;
             }
             violations++;
-            console.log(
-                `[ERROR ratchet:worth] ${rel}:${i + 1} 新增/重复角色模块级估值函数 ${worthName}；` +
-                    '通用逻辑下沉到 tool/ai/aiHelpers.js，或显式豁免 audit-ratchet: skip。',
-            );
-        }
-        const localSkills = new Set(
-            [...code.matchAll(/^\s*(bts_[A-Za-z0-9_]+):\s*\{/gm)].map((m) => m[1]),
-        );
-        const allowed = RATCHET_ALLOWED_CROSS_UTIL[rel] || new Set();
-        const crossRe = /lib\.skill\[['"]([^'"]+)['"]\]\.util/g;
-        let m;
-        while ((m = crossRe.exec(code))) {
-            const id = m[1];
-            if (localSkills.has(id) || allowed.has(id)) continue;
-            const lineNo = code.slice(0, m.index).split(/\r?\n/).length;
-            const line = lines[lineNo - 1] || '';
-            const prev = lines[lineNo - 2] || '';
-            if (skipRe.test(line) || skipRe.test(prev)) {
-                skipped++;
-                continue;
-            }
-            violations++;
-            console.log(
-                `[ERROR ratchet:util] ${rel}:${lineNo} 新增跨文件 lib.skill['${id}'].util 直接调用；` +
-                    '改为公共 API/事件/显式接口，或显式豁免 audit-ratchet: skip。',
-            );
-        }
-        enemyLoopRe.lastIndex = 0;
-        let em;
-        while ((em = enemyLoopRe.exec(code))) {
-            const lineNo = code.slice(0, em.index).split(/\r?\n/).length;
-            const line = lines[lineNo - 1] || '';
-            const prev = lines[lineNo - 2] || '';
-            if (skipRe.test(line) || skipRe.test(prev)) {
-                skipped++;
-                continue;
-            }
-            violations++;
-            console.log(
-                `[ERROR ratchet:enemy] ${rel}:${lineNo} 手写敌方存活目标遍历；` +
-                    '改用 lib.bts.aiHelpers.hasEnemy/enemiesOf/...，或显式豁免 audit-ratchet: skip。',
-            );
+            console.log(`[ERROR ratchet:${issue.rule}] ${rel}:${issue.line} ${issue.message}`);
         }
     }
-    if (violations) {
-        console.log(
-            `\nratchet：${violations} 处新增违规（存量允许清单只减不增；豁免 ${skipped} 处；` +
-                '改写为通用助手/显式接口后再删允许项）。',
-        );
-        return true;
-    }
-    log.ok(`ratchet 通过：${files.length} 个角色文件无新增 Worth 函数/跨文件 util/手写敌方遍历（豁免 ${skipped} 处）`);
-    return false;
+    const summary = `${count} 个正反样例通过，${files.length} 个角色文件，违规 ${violations} 处，豁免 ${skipped} 处`;
+    if (violations) console.log('ratchet：' + summary);
+    else log.ok('ratchet 通过：' + summary);
+    return violations > 0;
 }
 
 // ── skill-events：Q-008/A19 技能增减接口分类审计 ─────────────────────────────
@@ -1114,7 +1041,7 @@ function printUsage() {
   node scripts/check.mjs --pitfalls [--strict]  历史 bug 家族审计（默认报告；--strict 失败）
       单项：--targets / --triggername / --getparent / --alive / --controls / --multitarget
   node scripts/check.mjs --privacy              公开仓库隐私检查（本机路径/私有目录/密钥/邮箱）
-  node scripts/check.mjs --ratchet              棘轮审计（禁止新增 Worth 函数/跨文件 util 直接调用）
+  node scripts/check.mjs --ratchet              棘轮审计（估值/跨文件 util/敌方遍历/重复支付）
   node scripts/check.mjs --skill-events         技能增减接口分类（A19：直接 addSkill/removeSkill 须标注内部子技能）
   node scripts/check.mjs --interactive          交互选择（人类调试用；AI 勿用）
 无参数时打印本用法，不进入菜单。`);

@@ -2,8 +2,12 @@
 import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../../shared.js';export const sort = 'yaliluo';
 export const title = '风·虚无·百搭鬼牌'; // 属性·命途
 export const intro =
-    `${B('桑博')}是${get.poptip('bts_glossary_zhongdu_faq')}干扰：${get.poptip('bts_glossary_ultimate_faq')}${B(get.poptip('bts_sk_jingxi'))}附加${get.poptip('bts_glossary_zhongdu_faq')}，${B(get.poptip('bts_sk_sifeng'))}给无属性伤害判定加风，${B(get.poptip('bts_sk_hengtiao'))}弃【杀】顺手牵羊并追加${get.poptip('bts_glossary_zhongdu_faq')}。` +
-    `<li>${get.poptip('bts_glossary_zhongdu_faq')}会在弃牌阶段令目标失去体力`;
+    `${B('桑博')}　三点${get.poptip('bts_glossary_nuqi_faq')}用${get.poptip('bts_sk_jingxi')}让对手${get.poptip('bts_glossary_zhongdu_faq')}。${get.poptip('bts_sk_hengtiao')}要弃一张【杀】，能顺牌，还让目标和所有${get.poptip('bts_glossary_zhongdu_faq')}的人判定，翻出黑桃再添一层毒。普通伤害也可能因${get.poptip('bts_sk_sifeng')}转成风伤。` +
+    `<br><b>主公</b>　挑能顺走关键装备的人下手。` +
+    `<br><b>忠臣</b>　主公${get.poptip('bts_glossary_zhongdu_faq')}时少开${get.poptip('bts_sk_hengtiao')}，免得他也要判定。` +
+    `<br><b>反贼</b>　先给主公下毒，再去顺别人的牌，主公照样要判。` +
+    `<br><b>内奸</b>　先顺走防具，再用余下的伤害牌。` +
+    `<br><b>克制</b>　尽早解毒，别让他靠反复判定把毒叠高。`;
 
 export const character = {
     bts_ch_sangbo: {
@@ -17,6 +21,13 @@ export const character = {
 export const skill = {
     // ── 终结技·惊喜（源 st_jingxi = ZeroCardViewAsSkill，L3568-3586）──
     bts_sk_jingxi: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '给另一人中毒，星启追加标记', tags: ['施加中毒', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -69,6 +80,13 @@ export const skill = {
 
     // ── 锁定技·撕风（源 st_sifeng = TriggerSkill Compulsory DamageCaused，L3587-3604）──
     bts_sk_sifeng: {
+        bts_profile: [
+            {
+                timing: '造成无属性伤害时', condition: '锁定', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '判定为黑色改为风伤', tags: ['判定', '转换伤害'],
+            },
+        ],
         trigger: { source: 'damageBegin1' },
         forced: true,
         filter(event, player) {
@@ -86,6 +104,13 @@ export const skill = {
 
     // ── 横跳（源 st_hengtiao = OneCardViewAsSkill + SkillCard，L3776-3835）：顺手牵羊后目标及所有中毒角色判定，黑桃各+1中毒 ──
     bts_sk_hengtiao: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃杀', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '视为顺手牵羊，目标及中毒者判定黑桃加中毒', tags: ['弃杀', '出牌弃杀', '取牌', '判定', '施加中毒', '需要中毒'],
+            },
+        ],
         enable: 'phaseUse',
         filterCard(card, player) {
             return get.name(card) === 'sha';
@@ -108,7 +133,6 @@ export const skill = {
         async content(event, trigger, player) {
             lib.bts.aiGuard.record(player, 'bts_sk_hengtiao');
             const target = event.targets[0];
-            await player.discard(event.cards);
             // 源 L3796-3800：ViewAsCard(player, targets, ..., "snatch") 视为对目标使用【顺手牵羊】
             await player.useCard({ name: 'shunshou', isCard: true }, target);
             // 源 L3801-3818：目标及所有中毒角色各判定，结果为黑桃者各附加1层中毒（翻译 L12971）
@@ -185,7 +209,7 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_jingxi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+1${get.poptip('bts_glossary_zhongdu_faq')}（${get.poptip('bts_glossary_xingqi_faq')}+1${get.poptip('bts_sk_jingxi')}标记）`,
+    bts_sk_jingxi_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-3${get.poptip('bts_glossary_nuqi_faq')}令1名其他角色+1层${get.poptip('bts_glossary_zhongdu_faq')}，若你为${get.poptip('bts_glossary_xingqi_faq')}，其+1${get.poptip('bts_sk_jingxi')}标记`,
     bts_sk_sifeng_info: `锁；造成无属性伤害时判定，黑色则视为${get.poptip('bts_glossary_nature_wind_dmg_faq')}伤害`,
     bts_sk_hengtiao_info: `出牌阶段，-1杀，视为对1名其他角色使用顺手牵羊，然后其与所有处于${get.poptip('bts_glossary_zhongdu_faq')}的角色判定，黑桃者各+1层${get.poptip('bts_glossary_zhongdu_faq')}`,
 };

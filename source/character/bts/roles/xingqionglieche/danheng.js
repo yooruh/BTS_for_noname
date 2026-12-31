@@ -19,9 +19,12 @@ import {
 export const sort = 'xingqionglieche';
 export const title = '风·巡猎·迷离过去的陌客'; // 属性·命途
 export const intro =
-    `${B('丹恒')}是反击型角色：${get.poptip('bts_glossary_nuqi_faq')}/${get.poptip('bts_glossary_bless_faq')}/${get.poptip('bts_glossary_hudun_faq')}供给时积累${B(get.poptip('bts_glossary_guantong_faq'))}，用【杀】转化的${B(get.poptip('bts_sk_jiyu'))}触发${B(get.poptip('bts_glossary_abnormal_fossilize_faq'))}。` +
-    `<li>尽量在受到供给后积攒${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}再输出，${get.poptip('bts_sk_dongtian')}对处于异常的目标伤害更高` +
-    `<li>${get.poptip('bts_glossary_xingqi_faq')}（主公）时${get.poptip('bts_sk_dongtian')}击杀可获得额外回合`;
+    `${B('丹恒')}　别人给牌、回血、回怒或给盾，都有机会让你拿到${get.poptip('bts_glossary_guantong_faq')}。弃【杀】用${get.poptip('bts_sk_jiyu')}打范围内的人，打出${get.poptip('bts_glossary_dmg_special_faq')}还能${get.poptip('bts_glossary_abnormal_fossilize_faq')}。对方已有异常时，三点${get.poptip('bts_glossary_nuqi_faq')}的${get.poptip('bts_sk_dongtian')}能打两点。` +
+    `<br><b>主公</b>　留武器，免得摸不到远处的反贼。` +
+    `<br><b>忠臣</b>　接上主公给的异常打${get.poptip('bts_sk_dongtian')}。` +
+    `<br><b>反贼</b>　把${get.poptip('bts_sk_jiyu')}和${get.poptip('bts_sk_dongtian')}留给同一个目标。` +
+    `<br><b>内奸</b>　没人再给牌时，先用手里的牌逼出防具效果再开${get.poptip('bts_sk_dongtian')}。` +
+    `<br><b>克制</b>　拆武器，身上有异常就尽量离他远些。`;
 
 export const character = {
     bts_ch_danheng: {
@@ -35,6 +38,13 @@ export const character = {
 export const skill = {
     // ── 终结技·洞天（源 st_dongtian = ZeroCardViewAsSkill + SkillCard，L1744-1762）──
     bts_sk_dongtian: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '3怒，攻击范围内目标', cost: '3怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '致命伤害，对异常目标加伤，星启击杀后获额外回合', tags: ['直接伤害', '需要异常', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -111,6 +121,13 @@ export const skill = {
     // 自注册重构：他人令你回复怒气/附加护盾经 lib.bts.api.addAngry/addShield 广播 bts_resource_add，
     // 本技能监听结算（取代 API 内按 hasSkill 内联代执行）。
     bts_sk_cunqiang: {
+        bts_profile: [
+            {
+                timing: '其他角色给牌、回血、回怒或给盾后', condition: '没有贯通', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '自己获得贯通', tags: ['受援贯通'],
+            },
+        ],
         trigger: {
             player: ['recoverEnd', 'gainAfter', 'bts_resource_add'],
         },
@@ -141,6 +158,13 @@ export const skill = {
 
     // ── 转化技·疾雨（源 st_jiyu = OneCardViewAsSkill + SkillCard + DamageCaused，L1792-1826）──
     bts_sk_jiyu: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃杀，攻击范围内目标', cost: '弃杀',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '直接造成伤害，特殊伤害时附加石化', tags: ['施加石化', '弃杀', '出牌弃杀', '直接伤害'],
+            },
+        ],
         enable: 'phaseUse',
         filterCard(card, player) {
             return get.name(card) === 'sha';
@@ -159,7 +183,6 @@ export const skill = {
             lib.bts.aiGuard.record(player, 'bts_sk_jiyu');
             const target = event.targets[0];
             if (!target) return;
-            await player.discard(event.cards); // 弃置所选【杀】
             const damage = target.damage(player, 1, 'nocard');
             damage.reason = 'bts_sk_jiyu';
             await damage; // 源 L1805
@@ -256,10 +279,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_dongtian_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内1名角色造成1点${get.poptip('bts_glossary_bless_fatal_faq')}伤害（目标异常则+1），`
-        + `若击杀且${get.poptip('bts_glossary_xingqi_faq')}，回合结束后执行额外回合`,
+    bts_sk_dongtian_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-3${get.poptip('bts_glossary_nuqi_faq')}对攻击范围内1名其他角色造成1点${get.poptip('bts_glossary_bless_fatal_faq')}伤害（目标异常则+1），若击杀且${get.poptip('bts_glossary_xingqi_faq')}，回合结束后执行额外回合`,
     bts_sk_cunqiang_info: `锁；其他角色令你+${get.poptip('bts_glossary_nuqi_faq')}/体力、+${get.poptip('bts_glossary_hudun_faq')}或+牌后，若无${get.poptip('bts_glossary_guantong_faq')}${get.poptip('bts_glossary_bless_faq')}则+1层${get.poptip('bts_glossary_guantong_faq')}`,
-    bts_sk_jiyu_info: `出牌阶段，-1杀对攻击范围内1名角色造成1点伤害；若造成${get.poptip('bts_glossary_dmg_special_faq')}则使其+1层${get.poptip('bts_glossary_abnormal_fossilize_faq')}`,
+    bts_sk_jiyu_info: `出牌阶段，-1杀对攻击范围内1名其他角色造成1点伤害；若以此法对其造成${get.poptip('bts_glossary_dmg_special_faq')}，其+1层${get.poptip('bts_glossary_abnormal_fossilize_faq')}`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

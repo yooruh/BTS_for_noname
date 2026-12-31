@@ -6,11 +6,13 @@ import { updateContent } from './content.js';
 import { dialogManager } from './tool/ui/dialogManager.js';
 import { extensionPath } from './tool/utils/paths.js';
 import { glossary as RULE_GLOSSARY } from './rules/globalrules.js';
+import { translate as buffNames } from './rules/globalBuffs.js';
+import { MARKS } from './rules/markRegistry.js';
 import { NATURES, NATURE_CONFIG } from './rules/natures.js';
 import { KINGDOMS } from './character/bts/factions.js';
 
 // 「查看完整历史更新日志」链接（对齐叁岛）：经 dialogManager.showDocModal 打开
-// style/html/update.html；{{version}} 替换为版本号。
+// style/html/update.html；{{version}} 替换为版本号
 const changelogOnclick = () => {
     const updateURL = `${extensionPath}/style/html/update.html`;
     const version = game.getExtensionConfig('崩铁杀', 'version') || '未知版本';
@@ -24,18 +26,18 @@ const changelogOnclick = () => {
             alert('打开更新日志失败，请检查扩展文件完整性');
         });
 };
-// 全局链接处理器仅在浏览器环境注册（Node 冒烟加载环境中不存在 window）。
+// 全局链接处理器仅在浏览器环境注册（Node 冒烟加载环境中不存在 window）
 if (typeof window !== 'undefined') {
     if (!window.bts) window.bts = {};
     window.bts.changelogOnclick = changelogOnclick;
 }
 
-// 通用机制词条查表（与游戏内 poptip 同源，帮助说明即游戏内词条原文）。
+// 通用机制词条查表（与游戏内 poptip 同源，帮助说明即游戏内词条原文）
 const glossaryById = Object.fromEntries(
     RULE_GLOSSARY.map((entry) => [entry.id, entry]),
 );
 
-/** 词条 id 列表 → 列表项 HTML（名称剥去词条排版用的竖线标记）。 */
+/** 词条 id 列表 → 列表项 HTML（名称剥去词条排版用的竖线标记） */
 function glossList(ids) {
     const items = ids
         .map((id) => {
@@ -48,6 +50,10 @@ function glossList(ids) {
 }
 
 const natureNames = NATURES.map((key) => NATURE_CONFIG[key].translation).join('、');
+const naturePairs = NATURES.map((key) => {
+    const { translation, stackAbnormal } = NATURE_CONFIG[key];
+    return `${translation}→${buffNames[MARKS.abnormal(stackAbnormal)]}`;
+}).join('、');
 
 const helpSections = {
     // ── 简介 ──────────────────────────────────────────────────────────────
@@ -88,8 +94,8 @@ const helpSections = {
         return `伤害与元素<br>
 <ul>
 <li><b>伤害性质</b>：<b>致命</b>——受伤者不会因此回复怒气；<b>贯通</b>——无视护盾；<b>暴击</b>——伤害来源回复1点怒气。带有“通常伤害”标注的伤害不受上述祝福改写。</li>
-<li><b>元素共 7 种</b>：${natureNames}（与崩铁官方命名一致；标记显示为“xx附加”）。</li>
-<li><b>元素叠加</b>：对已附加元素的角色再次附加<b>相同</b>元素时，移除元素并触发对应的异常（炎→烧伤、霜→冻结、风→中毒、量子→睡眠、物理→石化、虚数→麻痹）；附加<b>不同</b>元素时，回复1点体力并替换为新元素。</li>
+<li><b>元素共 ${NATURES.length} 种</b>：${natureNames}（标记显示为“xx附加”）。</li>
+<li><b>元素叠加</b>：再次附加<b>相同</b>元素时，移除该元素并附加1层对应异常（${naturePairs}）。附加<b>不同</b>元素时，回复1点体力并替换为新元素。</li>
 <li><b>元素相克</b>：带元素的伤害命中附加了另一元素的角色时，该伤害+1，并移除其元素附加。</li>
 </ul>`;
     },
@@ -159,7 +165,7 @@ const helpSections = {
 <li><b>全局规则技能</b>：以 4 个全局技能（伤害/回复/阶段/衰减）承载所有角色共享的底层结算：伤害与怒气、元素相克与附加、回复清异常、忆灵生命同步、回合内计数清理、祝福/异常自然衰减等，无需每个角色技能单独实现。</li>
 <li><b>标记生命周期</b>：覆写玩家的标记读写（addMark/removeMark）：标记层数大于 0 时自动挂载其展示技能、归零自动卸载，并派发自定义标记事件（addMark/removeMark）供效果监听；标记的变更日志也由该层统一接管（内部计数不写战斗日志）。</li>
 <li><b>元素与势力注册</b>：7 种元素注册进引擎元素表（不参与本体的铁索连环传导，改用自研伤害链）；12 个阵营注册进势力表（含专属颜色与势力图标）。</li>
-<li><b>AI 选将</b>：身份模式单机局可指定 AI 选将策略（纯随机/按评分/按技能流派）。</li>
+<li><b>AI 选将</b>：身份模式单机局可指定 AI 选将策略（纯随机/按评分/按技能分析）。</li>
 <li><b>AI 防重试守卫</b>：防止 AI 在同一阶段反复空转发动同一技能导致卡死。</li>
 <li><b>BGM 跟随与切换</b>：身份模式开局把背景音乐切换为主公的专属 BGM；并允许角色技能切换 BGM（如知更鸟的必杀曲、知更鸟·晴歌的和声曲）。</li>
 <li><b>界面增强</b>：角色称号的属性/命途图标与资料卡势力图标（点击查看中文名）、出牌注记（“xx对xx使用”）、技能详情弹窗宽度加倍、武将卡势力名自动换行、标记与词条悬浮说明。</li>
@@ -173,11 +179,16 @@ const helpSections = {
 <ul>
 <li><b>在线更新扩展</b>：从 GitHub/Gitee 获取更新（支持断点续传、备份回滚）。</li>
 <li><b>应用推荐的无名杀全局设置</b>：载入适配本扩展的全局配置（Windows/Android 两套，可先备份当前配置）。</li>
-<li><b>AI选将逻辑</b>：纯随机 / 按评分（太阳神选将权重表）/ 按流派（技能定位标签）；仅单机·标准身份生效。</li>
+<li><b>AI 选将</b>　单机标准身份可选纯随机、按评分或按技能分析。三种模式都不优先选同势力角色，也不按命途筛选。旧版的流派设置自动使用技能分析。</li>
+<li>按技能分析时，忠臣对全部候选按与公开主公的配合抽取。双向促成、单向促成、纯冲突分别按 3、2、0.5 倍抽取，其余按 1 倍。</li>
+<li>主公、反贼、内奸起始权重为 4，每项只算一次，最低为 1。缺少资料的候选保留基础权重。主公未公开时只看候选自身。</li>
+<li>主公能抗集火、自救、出伤各加 2，能反击、启动稳定各加 1，依赖队友减 2。</li>
+<li>反贼能出伤加 1，妨碍主公加 3。无法避免的助主效果、输出被主公克制各减 3。可以放弃的支援不计分。</li>
+<li>内奸能控场加 3，能独立出伤加 2，能与主公配合加 1。纯辅助、输出被主公克制各减 3。</li>
 <li><b>主公星启启用条件</b>：均启用 / 仅崩铁角色在场 / 仅崩铁角色为主公 / 不启用。</li>
 <li><b>BGM跟随与切换</b>：身份模式开局切换为主公专属 BGM；同时控制角色技能切换 BGM（关闭后技能不再切曲）。</li>
 <li><b>显示怒气标记</b>：是否在角色旁显示怒气层数。</li>
-<li><b>技能详情弹窗宽度加倍</b>：长技能描述更易阅读。</li>
+<li><b>技能详情弹窗宽度加倍</b>：长技能描述更易阅读，简写技能名补【】。</li>
 <li><b>卡牌上显示出牌信息</b>：在打出的牌下方显示“xx对xx使用”等注记。</li>
 <li><b>阅读辅助</b>：「技能详情弹窗宽度加倍」「卡牌上显示出牌信息」建议新手开启；「在线更新扩展」用于保持版本最新。</li>
 </ul>`;

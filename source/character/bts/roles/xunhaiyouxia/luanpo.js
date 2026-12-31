@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xunhaiyouxia';
 export const title = '虚数·智识·忍视眈眈'; // 属性·命途
 export const intro =
-    `${B('乱破')}用${get.poptip('bts_sk_tianliu')}换${get.poptip('bts_glossary_bless_jieyin_faq')}和额外回合，追击受伤的关联角色。`;
+    `${B('乱破')}　别人一空手，你就能摸牌。挨打后弃【杀】发动${get.poptip('bts_sk_guanche')}，能再拆伤害相关角色的手牌。攒到五点${get.poptip('bts_glossary_nuqi_faq')}用${get.poptip('bts_sk_tianliu')}结束出牌，再动一回合，靠两轮伤害牌打垮对手。` +
+    `<br><b>主公</b>　留【杀】防连打，逼反贼先交手牌。` +
+    `<br><b>忠臣</b>　主公也卷进伤害时，先看他还剩几张牌。` +
+    `<br><b>反贼</b>　把主公的【闪】逼光再开${get.poptip('bts_sk_tianliu')}。` +
+    `<br><b>内奸</b>　单挑时先用完本轮能打的牌，再拿额外回合。` +
+    `<br><b>克制</b>　手里留张闲牌，别让她一拆就摸。`;
 
 export const character = {
     bts_ch_luanpo: {
@@ -20,6 +25,13 @@ export const skill = {
     // 出牌阶段，失5怒气并结束出牌阶段；回合结束时附加3层结印祝福并执行额外回合。
     // 源版在自身回合结束（NotActive）结算结印/额外回合，此处以 pending 标记同点结算（行为等价）。
     bts_sk_tianliu: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒并结束阶段', cost: '五怒并结束阶段',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '获结印并执行额外回合', tags: ['自获回合', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -43,20 +55,23 @@ export const skill = {
             // 回合结束收尾（源 st_tianliu TriggerSkill NotActive，L5286-5294）
             jieyin: {
                 audio: 'bts_sk_tianliu',
-                trigger: { player: ['phaseAfter', 'death'] },
+                trigger: { player: ['phaseAfter', 'phaseCancelled', 'phaseSkipped', 'die'] },
+                forceDie: true,
+                forceOut: true,
                 forced: true,
                 filter(event, player) {
                     return player.countMark('bts_mk_tianliu_pending') > 0;
                 },
                 async content(event, trigger, player) {
-                    lib.bts.api.removeMark(player, 
+                    lib.bts.api.removeMark(player,
                         'bts_mk_tianliu_pending',
                         player.countMark('bts_mk_tianliu_pending'),
                     );
-                    if (event.triggername === 'death') return; // 死亡不再授结印/额外回合
+                    // 阵亡、取消或跳过只撤销待办，不把奖励带到复活后的回合。
+                    if (event.triggername !== 'phaseAfter' || !player.isIn()) return;
                     // 源 L5291-5292：AddBless(@bless_jieyin, 3) + gainAnExtraTurn
                     await lib.bts.api.addBless(player, 'jieyin', 3);
-                    lib.bts.api.extraTurn(player, 'bts_extra_turn');
+                    if (player.isIn()) lib.bts.api.extraTurn(player, 'bts_extra_turn');
                 },
             },
         },
@@ -80,11 +95,18 @@ export const skill = {
     // ── 锁定技·堪忍（源 st_kanren = TriggerSkill Compulsory CardsMoveOneTime，L5311-5323）──
     // 其他角色失去最后一张手牌后，你摸一张牌。
     bts_sk_kanren: {
+        bts_profile: [
+            {
+                timing: '他人失去最后一张手牌后', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '摸一张牌', tags: ['观察空手', '过牌'],
+            },
+        ],
         trigger: { global: 'loseAfter' },
         forced: true,
         filter(event, player) {
             // 源 L5317：其他角色从手牌失去最后一张手牌（is_last_handcard）
-            return event.player !== player && event.player?.countCards('h') === 0;
+            return event.player !== player && event.hs?.length > 0 && event.player?.countCards('h') === 0;
         },
         async content(event, trigger, player) {
             // 源 L5319：player:drawCards(1)
@@ -95,11 +117,18 @@ export const skill = {
     // ── 触发技·贯彻（源 st_guanche = TriggerSkill Damaged，L5325-5350）──
     // 你受到伤害后，可弃置一张【杀】，弃置所有伤害关联角色各一张手牌。
     bts_sk_guanche: {
+        bts_profile: [
+            {
+                timing: '受伤后', condition: '弃杀', cost: '弃杀',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '令伤害关联角色各弃一张手牌', tags: ['自身受伤', '弃杀', '破坏手牌', '回合外清手'],
+            },
+        ],
         trigger: { player: 'damageEnd' },
         filter(event, player) {
             // 源 L5330-5334：存在伤害关联角色，且手牌有【杀】可弃（无名杀把弃牌放进 cost）
             return (
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 game.hasPlayer((candidate) =>
                     candidate.countMark(`bts_damage_link_${player.playerid}`),
                 )
@@ -113,9 +142,7 @@ export const skill = {
             event.result = await player
                 .chooseCard(
                     'h',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '贯彻：选择弃置一张【杀】弃置伤害关联角色一张手牌？',
                 )
                 .set('ai', (card) => {
@@ -200,9 +227,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_tianliu_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}结束出牌阶段，+3${get.poptip('bts_glossary_bless_jieyin_faq')}并执行额外回合`,
+    bts_sk_tianliu_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，未拥有${get.poptip('bts_glossary_bless_jieyin_faq')}时可-5${get.poptip('bts_glossary_nuqi_faq')}结束出牌阶段；此回合结束时，若回合未被跳过或取消且你仍在场，你+3层${get.poptip('bts_glossary_bless_jieyin_faq')}并执行一个额外回合`,
     bts_sk_kanren_info: '锁；其他角色失去最后一张手牌后，你+1牌',
-    bts_sk_guanche_info: '受到伤害后，可-1杀，-伤害关联角色各1手牌',
+    bts_sk_guanche_info: '受到伤害后，可-1杀，你弃置所有曾对你造成过伤害且手牌数大于0的角色各1张手牌',
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

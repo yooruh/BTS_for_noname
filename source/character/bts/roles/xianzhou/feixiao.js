@@ -5,7 +5,12 @@ import { grantYueguanEnhance, revokeYueguanEnhance } from '../../../../rules/yue
 export const sort = 'xianzhou';
 export const title = '风·巡猎·天击将军'; // 属性·命途
 export const intro =
-    `${B('飞霄')}攒${get.poptip('bts_glossary_feihuang_faq')}砸${get.poptip('bts_sk_zaohuang')}连斩，${get.poptip('bts_sk_yueguan')}把锦囊当风【杀】劈。`;
+    `${B('飞霄')}　别人用完【杀】，你可以用${get.poptip('bts_sk_leishou')}朝同一目标追杀，顺手攒${get.poptip('bts_glossary_feihuang_faq')}。六枚就能发动${get.poptip('bts_sk_zaohuang')}连出两刀，有属性时选风伤，没有属性时适合拆手牌。` +
+    `<br><b>主公</b>　多跟忠臣的【杀】，${get.poptip('bts_glossary_xingqi_faq')}时用${get.poptip('bts_sk_zaohuang')}破防。` +
+    `<br><b>忠臣</b>　准备阶段弃【杀】开${get.poptip('bts_sk_yueguan')}，用锦囊远打威胁主公的人。` +
+    `<br><b>反贼</b>　跟着同伴追主公，让他没机会补【闪】。` +
+    `<br><b>内奸</b>　进单挑前攒满六枚，只剩两人时很难再靠${get.poptip('bts_sk_leishou')}追敌。` +
+    `<br><b>克制</b>　别让队友随手对你用【杀】，她可能跟上第二刀。`;
 
 export const character = {
     bts_ch_feixiao: {
@@ -26,6 +31,18 @@ export const skill = {
     // 每张【杀】使用时二选一：风杀（目标拥有属性则伤害值+1）/ 弃目标手牌（无属性+1，星启再+1）；
     // 星启时以此法造成的伤害视为贯通伤害且弃置的牌数+1。
     bts_sk_zaohuang: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '弃六枚飞黄，选择风杀分支', cost: '飞黄',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '视为两张杀，对有属性目标加伤', tags: ['视为杀', '需要元素', '终结技'],
+            },
+            {
+                timing: '出牌阶段', condition: '弃六枚飞黄，选择弃牌分支', cost: '飞黄',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '视为两张杀，目标无属性时多弃手牌', tags: ['视为杀', '破坏手牌', '需要无元素', '终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         bts_ultimate_angry: false, // 资源型必杀（飞黄发动、不消耗怒气）→ 拥有者不获得怒气（utils.hasAngryUltimate 门控）
@@ -36,7 +53,7 @@ export const skill = {
         },
         filterTarget(card, player, target) {
             // 源 st_zaohuang_slashCard filter（L7135）：距离限制按攻击范围+6（源范围标记在选目标前已生效）
-            return target !== player && get.distance(player, target) <= player.getAttackRange() + 6;
+            return target.isIn() && target !== player && get.distance(player, target) <= player.getAttackRange() + 6;
         },
         selectTarget: [1, Infinity],
         multitarget: true, // 一次性结算；非 multitarget 会按目标重跑 content（《技能开发规范》B14）
@@ -46,8 +63,8 @@ export const skill = {
             // 描述「攻击范围于此技能结算完毕前+6」：临时挂 +6 攻击范围，两段杀结算完移除
             player.addTempSkill('bts_sk_zaohuang_range');
             try {
-                // 源 L7137-7160：两段致命【杀】——目标相同（每段仅对存活目标），均有距离限制
-                let targets = event.targets.filter((target) => target.isAlive());
+                // 源 L7137-7160：两段致命【杀】——目标相同（每段仅对在场目标），均有距离限制
+                let targets = event.targets.filter((target) => target.isIn());
                 for (let i = 0; i < 2 && targets.length; i++) {
                     await player.useCard(
                         {
@@ -58,7 +75,7 @@ export const skill = {
                         },
                         targets,
                     );
-                    targets = targets.filter((target) => target.isAlive());
+                    targets = targets.filter((target) => target.isIn());
                 }
             } finally {
                 // 内部子技能，不触发 changeSkills 事件
@@ -86,7 +103,7 @@ export const skill = {
                     return event.card?.storage?.bts_zaohuang;
                 },
                 async content(event, trigger, player) {
-                    const targets = trigger.targets.filter((target) => target.isAlive()); // trigger=useCard 事件
+                    const targets = trigger.targets.filter((target) => target.isIn()); // trigger=useCard 事件
                     // 源 L7177：askForChoice("st_zaohuang1+st_zaohuang2")
                     const result = await player
                         .chooseControl(
@@ -97,7 +114,7 @@ export const skill = {
                         // AI 口径：目标有属性→风杀+1伤；全无属性→风杀不增伤，改弃牌（无属性2张/星启3张）
                         .set('ai', () => {
                             const targets = trigger.targets.filter((target) =>
-                                target.isAlive(),
+                                target.isIn(),
                             );
                             return targets.some((target) =>
                                 lib.bts.api.getNature(null, target),
@@ -117,12 +134,7 @@ export const skill = {
                                 (lib.bts.api.getNature(null, target) ? 0 : 1) +
                                 (lib.bts.api.god(player) ? 1 : 0);
                             if (target.countCards('h'))
-                                await target.chooseToDiscard(
-                                    `凿荒：弃置${get.cnNumber(num)}张手牌`,
-                                    'h',
-                                    [num, num],
-                                    true,
-                                );
+                                await lib.bts.api.chooseHandDiscard(target, '凿荒', num);
                         }
                     }
                 },
@@ -160,7 +172,7 @@ export const skill = {
                 if (
                     !game.hasPlayer(
                         (target) =>
-                            target.isAlive() &&
+                            target.isIn() &&
                             target !== player &&
                             get.attitude(player, target) < 0 &&
                             get.distance(player, target) <=
@@ -181,6 +193,13 @@ export const skill = {
     // ── 触发技·雷狩（源 st_leishou = TriggerSkill CardFinished，L7207-7232）──
     // 其他角色使用【杀】结算完毕后，你可以视为对这些目标使用【杀】，获得1枚飞黄。
     bts_sk_leishou: {
+        bts_profile: [
+            {
+                timing: '他人用杀结算后', condition: '有合法目标', cost: '无',
+                target: '事件关联角色', choice: '可选', duration: '按效果结算',
+                effect: '可视为追加杀并获得飞黄', tags: ['视为杀', '观察用杀'],
+            },
+        ],
         trigger: { global: 'useCardAfter' },
         // frequent:'check'：他人每次用【杀】都会评估，目标集为纯可用敌方时引擎自动确认，
         // 免去每次手点；不成立时照常弹询问。check 与 cost 内联 ai 共用 aiHelpers.enemyExclusiveTargets。
@@ -237,10 +256,17 @@ export const skill = {
     // ── 触发技·钺贯（源 st_yueguan = TriggerSkill EventPhaseStart Start，L7234-7263）──
     // 准备阶段开始时，可弃置一张【杀】，获得1枚飞黄，本回合你的锦囊牌视为风【杀】。
     bts_sk_yueguan: {
+        bts_profile: [
+            {
+                timing: '准备阶段', condition: '弃杀', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '本回合',
+                effect: '获得飞黄，本回合锦囊视为风杀', tags: ['弃杀', '视为杀'],
+            },
+        ],
         trigger: { player: 'phaseZhunbeiBegin' },
         filter(event, player) {
             // 源 L7238：准备阶段且手牌有【杀】可弃（无名杀把弃牌放进 cost）
-            return player.getCards('h').some((card) => get.name(card) === 'sha');
+            return player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player));
         },
         async cost(event, trigger, player) {
             // 源 L7238：askForCard(player, "Slash") —— 仅选择要弃置的【杀】（弃置移到 content）
@@ -250,9 +276,7 @@ export const skill = {
             event.result = await player
                 .chooseCard(
                     'h',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '钺贯：是否弃置一张【杀】获得飞黄，并令锦囊牌本回合视为风【杀】？',
                 )
                 .set('ai', (card) => {
@@ -388,10 +412,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zaohuang_info: `${get.poptip('bts_glossary_ultimate_faq')}；-6${get.poptip('bts_glossary_feihuang_faq')}，结算前范围+6，用两张${get.poptip('bts_glossary_bless_fatal_faq')}杀（目标相同、有距离限制），`
-        + `每张选风杀（目标有属性伤害+1）或-1牌（无属性+1/${get.poptip('bts_glossary_xingqi_faq')}+1）；${get.poptip('bts_glossary_xingqi_faq')}时伤害${get.poptip('bts_glossary_guantong_faq')}且弃牌+1`,
+    bts_sk_zaohuang_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-6${get.poptip('bts_glossary_feihuang_faq')}，选至少1名距离不超过你攻击范围+6的其他角色，本技能结算完毕前你的攻击范围+6，视为对这些目标使用两张${get.poptip('bts_glossary_bless_fatal_faq')}杀（目标相同）；每张杀由你选择一项：此杀视为风杀（目标拥有属性则伤害+1），或令目标各弃置手牌（基础1张，目标无属性+1张，你处于${get.poptip('bts_glossary_xingqi_faq')}再+1张）；你处于${get.poptip('bts_glossary_xingqi_faq')}时以此法造成的伤害视为${get.poptip('bts_glossary_guantong_faq')}伤害`,
     bts_sk_leishou_info: `他人杀结算后可追击其目标并+1${get.poptip('bts_glossary_feihuang_faq')}`,
-    bts_sk_yueguan_info: `准备阶段可-1杀+1${get.poptip('bts_glossary_feihuang_faq')}，本回合锦囊当风杀（不能被响应且无距离限制）`,
+    bts_sk_yueguan_info: `准备阶段开始时，可-1杀+1${get.poptip('bts_glossary_feihuang_faq')}，本回合你的手牌锦囊可当风杀使用（不能被响应且无距离限制）`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

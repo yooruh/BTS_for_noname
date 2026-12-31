@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'huangjinyi';
 export const title = '虚数·毁灭·黄金裔的角斗士'; // 属性·命途
 export const intro =
-    `${B('万敌')}用${get.poptip('bts_sk_wuhui')}换${get.poptip('bts_glossary_xuechou_faq')}，攒满就${get.poptip('bts_sk_dengshen')}，回头反打伤你的目标。`;
+    `${B('万敌')}　靠掉血攒${get.poptip('bts_sk_xuechou')}。${get.poptip('bts_sk_wuhui')}会让你在出牌阶段开始时失去两点体力并结束该阶段。${get.poptip('bts_sk_xuechou')}达到体力上限就能${get.poptip('bts_sk_dengshen')}，之后再攒满可反击上次打伤你的人。` +
+    `<br><b>主公</b>　算好下一次${get.poptip('bts_sk_wuhui')}前能不能活下来，手里留【桃】。` +
+    `<br><b>忠臣</b>　替主公分担火力，别指望主动出牌救场。` +
+    `<br><b>反贼</b>　让同伴先压主公血量，你的反击未必打得到他。` +
+    `<br><b>内奸</b>　${get.poptip('bts_sk_dengshen')}后手牌能换回复，进单挑前别耗空。` +
+    `<br><b>克制</b>　避开零碎伤害，算好他还差几枚${get.poptip('bts_sk_xuechou')}，别帮他提前${get.poptip('bts_sk_dengshen')}。`;
 
 export const character = {
     bts_ch_wandi: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·诛天（源 max_zhutian = SkillCard + ZeroCardViewAsSkill，L7904-7925）──
     // 出牌阶段，失5怒气获得2枚血仇；若受伤回复1点体力（源 RecoverStruct 默认 1，V2.2 描述同步）。
     bts_sk_zhutian: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒', cost: '5怒',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '获两枚血仇并回复体力', tags: ['自疗', '爱诗受益', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -62,6 +74,13 @@ export const skill = {
     // ── 锁定技·无悔（源 st_wuhui = TriggerSkill Compulsory EventPhaseStart Play，L7926-7940）──
     // 出牌阶段开始时失去2点体力、获得1枚血仇（V2.2 重做：原「+体力上限祝福+跳弃牌」删去）。
     bts_sk_wuhui: {
+        bts_profile: [
+            {
+                timing: '出牌阶段开始', condition: '锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '失去两点体力、获得一枚血仇并结束该阶段', tags: ['烧血', '积累血仇', '结束出牌'],
+            },
+        ],
         trigger: { player: 'phaseUseBegin' },
         forced: true,
         async content(event, trigger, player) {
@@ -83,6 +102,18 @@ export const skill = {
     // 扣减体力后获得等量血仇；达体力上限时：未登神 → 附加等量上限祝福、回复等量、获得
     // 登神并于回合结束时额外出回合；已登神 → 对最近伤害来源造成1点暴击伤害。
     bts_sk_xuechou: {
+        bts_profile: [
+            {
+                timing: '受到伤害或失去体力后', condition: '事件数值为正', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '获得等量血仇，达到体力上限时结算', tags: ['自身扣血'],
+            },
+            {
+                timing: '血仇达体力上限', condition: '未登神时消耗血仇，登神后须有伤害来源', cost: '无',
+                target: '自身及其他角色', choice: '自动', duration: '按效果结算',
+                effect: '前者回复并登神，后者反击，爱诗追加血仇', tags: ['爱诗受益', '登神反击'],
+            },
+        ],
         trigger: { player: ['damageEnd', 'loseHpEnd'] },
         forced: true,
         filter(event) {
@@ -101,9 +132,9 @@ export const skill = {
                 const n = player.maxHp;
                 await lib.bts.api.addBless(player, 'maxhp', n, player);
                 await player.recover(player, n);
-                // 内部子技能，不触发 changeSkills 事件
-                await player.addSkill('bts_sk_dengshen');
-                lib.bts.api.extraTurn(player, 'bts_extra_turn');
+                if (!player.isIn()) return;
+                await player.addSkills('bts_sk_dengshen');
+                if (player.isIn()) lib.bts.api.extraTurn(player, 'bts_extra_turn');
             } else {
                 // 源 L7959-7969：已登神 → 对最近一名伤害来源造成1点 "_critical" 伤害（V2.2 改为
                 // 固定 1 点）。源 LastDamagedLink 为单槽（每次伤害先清键再只记最近来源）→ 目标恒为
@@ -131,6 +162,14 @@ export const skill = {
     // 登神期间：怒气≥5 自动触发诛天；获得血仇后弃全部手牌并回复等量体力；濒死时回复1点、
     // 移除全部上限祝福、退出登神。
     bts_sk_dengshen: {
+        bts_acquire: '血仇触发登神后',
+        bts_profile: [
+            {
+                timing: '登神期间', condition: '回怒、获血仇或濒死时锁定', cost: '无',
+                target: '自身', choice: '自动', duration: '按效果结算',
+                effect: '自动发动终结技、弃光手牌回血或解除登神', tags: ['自清手牌', '需要回怒', '回合外清手', '濒死自救'],
+            },
+        ],
         charlotte: true,
         trigger: { player: ['dying', 'addMark', 'removeMark'] },
         forced: true,
@@ -146,8 +185,7 @@ export const skill = {
                 if (evt && (evt.name === 'damage' || evt.name === 'loseHp')) evt.nodying = true;
                 await player.recover(player, 1);
                 await lib.bts.api.removeBless(player, 'maxhp', -1, player);
-                // 内部子技能，不触发 changeSkills 事件
-                await player.removeSkill('bts_sk_dengshen');
+                await player.removeSkills('bts_sk_dengshen');
                 return;
             }
             if (trigger.markName === 'bts_mk_angry') {
@@ -193,14 +231,15 @@ export const translate = {
     bts_sk_wuhui: '无悔',
     bts_sk_wuhui_info: `锁定技，出牌阶段开始时，你失去2点体力，获得1枚${get.poptip('bts_glossary_xuechou_faq')}标记并结束此阶段。`,
     bts_sk_xuechou: '血仇',
-    bts_sk_xuechou_info: `锁定技，扣减体力后获得等量${get.poptip('bts_glossary_xuechou_faq')}；当${get.poptip('bts_glossary_xuechou_faq')}数达到你的${get.poptip('bts_glossary_bless_maxhp_faq')}时，`
-        + `若你未拥有${get.poptip('bts_sk_dengshen')}，弃全部${get.poptip('bts_glossary_xuechou_faq')}，获得X层${get.poptip('bts_glossary_bless_maxhp_faq')}并回复X点体力（X为你此时的${get.poptip('bts_glossary_bless_maxhp_faq')}），`
+    bts_sk_xuechou_info: `锁定技，扣减体力后获得等量${get.poptip('bts_glossary_xuechou_faq')}；当${get.poptip('bts_glossary_xuechou_faq')}数达到你的体力上限时，`
+        + `若你未拥有${get.poptip('bts_sk_dengshen')}，弃全部${get.poptip('bts_glossary_xuechou_faq')}，获得X层${get.poptip('bts_glossary_bless_maxhp_faq')}并回复X点体力（X为你获得祝福前的体力上限），`
         + `获得${get.poptip('bts_sk_dengshen')}并于此回合结束时执行额外回合；若你已拥有${get.poptip('bts_sk_dengshen')}，弃全部${get.poptip('bts_glossary_xuechou_faq')}，`
-        + `对上个对你造成伤害的角色造成1点${get.poptip('bts_glossary_bless_critical_faq')}伤害，若你拥有${get.poptip('bts_sk_aishi')}，`
-        + `获得等同${get.poptip('bts_glossary_bless_maxhp_faq')}数的${get.poptip('bts_glossary_xuechou_faq')}标记。`,
+        + `若上次对你造成伤害的角色仍在场，对其造成1点${get.poptip('bts_glossary_bless_critical_faq')}伤害，若你拥有${get.poptip('bts_sk_aishi')}，`
+        + `获得等同${get.poptip('bts_glossary_bless_maxhp_faq')}层数的${get.poptip('bts_glossary_xuechou_faq')}标记（至少1枚）。`,
     bts_sk_dengshen: '登神',
-    bts_sk_dengshen_info: `锁定技，${get.poptip('bts_sk_dengshen')}期间：你回复${get.poptip('bts_glossary_nuqi_faq')}且能发动${get.poptip('bts_glossary_ultimate_faq')}时自动发动${get.poptip('bts_sk_zhutian')}；`
-        + `获得${get.poptip('bts_glossary_xuechou_faq')}标记后弃置所有手牌并回复等量体力；进入濒死状态时，失去此技能、回复1点体力并移除全部${get.poptip('bts_glossary_bless_maxhp_faq')}。`,
+    bts_sk_dengshen_info: `锁定技，${get.poptip('bts_sk_dengshen')}期间：当你的${get.poptip('bts_glossary_xuechou_faq')}标记增加或减少后，你弃置所有手牌并回复等量体力；`
+        + `当你的${get.poptip('bts_glossary_nuqi_faq')}标记增加或减少后，若你拥有至少5点${get.poptip('bts_glossary_nuqi_faq')}，你失去5点${get.poptip('bts_glossary_nuqi_faq')}，获得2枚${get.poptip('bts_glossary_xuechou_faq')}标记，若你已受伤则回复1点体力；`
+        + `进入濒死状态时，你回复1点体力、移除全部${get.poptip('bts_glossary_bless_maxhp_faq')}并失去此技能。`,
 
     '$bts_sk_zhutian1': "垂死之魂，直面我！",
     '$bts_sk_zhutian2': "我允许你们…伏首受诛！",
@@ -216,10 +255,10 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_zhutian_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_xuechou_faq')}并+1体力`,
+    bts_sk_zhutian_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_xuechou_faq')}并+1体力`,
     bts_sk_wuhui_info: `锁；出牌阶段开始时-2体力+1${get.poptip('bts_glossary_xuechou_faq')}并结束出牌阶段`,
-    bts_sk_xuechou_info: `锁；-体力后+等量${get.poptip('bts_glossary_xuechou_faq')}；达到你的${get.poptip('bts_glossary_bless_maxhp_faq')}时-全部：未${get.poptip('bts_sk_dengshen')}则获得${get.poptip('bts_glossary_bless_maxhp_faq')}、+体力并${get.poptip('bts_sk_dengshen')}，`
-        + `已${get.poptip('bts_sk_dengshen')}则对上个伤害你的角色造成1点${get.poptip('bts_glossary_bless_critical_faq')}伤害`,
+    bts_sk_xuechou_info: `锁；扣减体力后+等量${get.poptip('bts_glossary_xuechou_faq')}；血仇数达到你的体力上限时清空血仇：未拥有${get.poptip('bts_sk_dengshen')}则+X层${get.poptip('bts_glossary_bless_maxhp_faq')}并+X体力（X为你加祝福前的体力上限），获得${get.poptip('bts_sk_dengshen')}并于此回合结束时执行额外回合` + `；已拥有${get.poptip('bts_sk_dengshen')}且上个伤害你的角色在场时，对其造成1点${get.poptip('bts_glossary_bless_critical_faq')}伤害，若你拥有${get.poptip('bts_sk_aishi')}再+等同体力上限祝福层数的血仇（至少1枚）`,
+    bts_sk_dengshen_info: `锁；${get.poptip('bts_sk_dengshen')}期间：${get.poptip('bts_glossary_xuechou_faq')}标记增加或减少后，弃置所有手牌并+等量体力；${get.poptip('bts_glossary_nuqi_faq')}标记增加或减少后若${get.poptip('bts_glossary_nuqi_faq')}不少于5点，-5${get.poptip('bts_glossary_nuqi_faq')}+2${get.poptip('bts_glossary_xuechou_faq')}（若已受伤+1体力）；进入濒死时+1体力、移除全部${get.poptip('bts_glossary_bless_maxhp_faq')}并失去此技能`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

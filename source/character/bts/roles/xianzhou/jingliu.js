@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'xianzhou';
 export const title = '冰·毁灭·无罅飞光'; // 属性·命途
 export const intro =
-    `${B('镜流')}攒${get.poptip('bts_glossary_shuowang_faq')}进${get.poptip('bts_glossary_bless_yingyue_faq')}，霜伤靠队友卖血越叠越狠，代价是收尾时挂${get.poptip('bts_glossary_abnormal_sleep_faq')}。`;
+    `${B('镜流')}　扣血后弃【杀】用${get.poptip('bts_sk_wuxia')}攒${get.poptip('bts_glossary_shuowang_faq')}，${get.poptip('bts_sk_tianhe')}也能攒一枚并打出霜伤。攒到两枚，回合结束时就能进入${get.poptip('bts_sk_yingyue')}再动。${get.poptip('bts_sk_yingyue')}的霜伤能请别人失血加码，打完自己会${get.poptip('bts_glossary_abnormal_sleep_faq')}。` +
+    `<br><b>主公</b>　先看忠臣有没有余血帮忙，再挑目标。` +
+    `<br><b>忠臣</b>　别让主公为了替你加伤掉到危险血线。` +
+    `<br><b>反贼</b>　让没伤过你的同伴留血帮你打主公。` +
+    `<br><b>内奸</b>　单挑没人帮忙加伤，留够防牌再出手。` +
+    `<br><b>克制</b>　她差一枚${get.poptip('bts_glossary_shuowang_faq')}时先拆【杀】，别用零碎伤害送她再动。`;
 
 export const character = {
     bts_ch_jingliu: {
@@ -20,6 +25,13 @@ export const skill = {
     // 出牌阶段，失5怒气并选择攻击范围内一名其他角色，获得1枚朔望并对其造成1点霜属性伤害；
     // 若你为星启，额外获得1枚映月并附加1层致命祝福。
     bts_sk_tianhe: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒且目标在范围内', cost: '5怒',
+                target: '其他角色', choice: '可选', duration: '按效果结算',
+                effect: '获朔望并造成霜伤', tags: ['直接伤害', '终结技', '怒气终结技'],
+            },
+        ],
         bts_nature_player: { angry: 5 },
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
@@ -85,12 +97,19 @@ export const skill = {
     // ── 触发技·无罅（源 st_wuxia = TriggerSkill HpChanged，L6748-6759）──
     // 你扣减体力后，可弃置一张【杀】，获得1枚朔望。
     bts_sk_wuxia: {
+        bts_profile: [
+            {
+                timing: '扣血后', condition: '非映月状态，弃杀', cost: '弃杀',
+                target: '自身', choice: '可选', duration: '按效果结算',
+                effect: '获一枚朔望', tags: ['弃杀', '自身扣血'],
+            },
+        ],
         trigger: { player: ['damageEnd', 'loseHpEnd'] },
         filter(event, player) {
             // 源 L6754：扣减量>0，且非映月状态（源为动态摘除技能，无名杀用标记排除）
             return (
                 event.num > 0 &&
-                player.getCards('h').some((card) => get.name(card) === 'sha') &&
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player)) &&
                 !player.countMark('bts_mk_yingyue_active')
             );
         },
@@ -99,9 +118,7 @@ export const skill = {
             event.result = await player
                 .chooseCard(
                     'h',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '无罅：是否弃置一张【杀】获得1枚朔望？',
                 )
                 // AI 口径：弃1【杀】换1枚朔望（转魄进度≈2）；唯一【杀】且血线告急时保留防身
@@ -127,6 +144,13 @@ export const skill = {
     // 任意角色回合结束时（源 EventPhaseStart 下监听转入 NotActive 的全局回合结束），
     // 若你拥有至少2枚朔望，进入映月状态并执行一个额外回合。
     bts_sk_zhuanpo: {
+        bts_profile: [
+            {
+                timing: '回合结束时', condition: '朔望至少两枚', cost: '无',
+                target: '自身', choice: '自动', duration: '至朔望耗尽',
+                effect: '进入映月并执行额外回合', tags: ['自获回合', '变身'],
+            },
+        ],
         trigger: { global: 'phaseEnd' }, // 源为任意角色回合结束即判，非仅自身回合
         forced: true,
         filter(event, player) {
@@ -151,11 +175,19 @@ export const skill = {
     // 映月状态的出牌阶段开始时，移除1枚朔望并选择一名其他角色造成霜属性伤害；
     // 其他角色可失去体力令伤害增加；结算后附加睡眠；朔望耗尽时退出映月状态。
     bts_sk_yingyue: {
+        bts_acquire: '进入映月后',
+        bts_profile: [
+            {
+                timing: '映月出牌阶段开始', condition: '移除朔望，其他符合条件者可自愿失血增伤', cost: '朔望',
+                target: '自身及其他角色', choice: '自动含可选分支', duration: '至朔望耗尽',
+                effect: '造成霜伤后自己睡眠，朔望耗尽退出', tags: ['直接伤害', '可选失血', '自加异常'],
+            },
+        ],
         bts_nature_player: true,
         charlotte: true,
         // damageBegin1（源 ConfirmDamage L1121，自 resolver 迁入）：映月状态造成的伤害视为暴击。
         trigger: {
-            player: ['phaseUseBegin', 'phaseUseEnd'],
+            player: ['phaseUseBegin', 'phaseUseEnd', 'phaseUseCancelled'],
             source: 'damageBegin1',
         },
         forced: true,
@@ -170,10 +202,11 @@ export const skill = {
                 lib.bts.api.markDamage(trigger, '_critical');
                 return;
             }
-            if (event.triggername === 'phaseUseEnd') {
+            if (event.triggername === 'phaseUseEnd' || event.triggername === 'phaseUseCancelled') {
                 // 源 L6802-6805：出牌阶段结束且朔望为0 → 退出映月（重获无罅/转魄，移除映月）
                 if (!player.countMark('bts_mk_shuowang')) {
-                    lib.bts.api.removeMark(player, 
+                    lib.bts.api.removeMark(
+                        player,
                         'bts_mk_yingyue_active',
                         player.countMark('bts_mk_yingyue_active'),
                     );
@@ -192,6 +225,7 @@ export const skill = {
             const result = await player
                 .chooseTarget(
                     '映月：选择一名其他角色造成霜属性伤害',
+                    true,
                     [1, 1],
                     (card, source, target) => target !== source,
                 )
@@ -219,6 +253,8 @@ export const skill = {
                         candidate.countMark(`bts_damage_link_${player.playerid}`) === 0,
                 ),
             )) {
+                if (!target.isIn()) break;
+                if (!other.isIn() || other.hp <= 1) continue;
                 const choice = await other
                     .chooseBool('映月：是否失去1点体力以令伤害+1？')
                     // AI 口径：失去自身1点体力；目标为己方不参与，血量>2或有击杀前景才拼
@@ -235,10 +271,14 @@ export const skill = {
                 }
             }
             // 源 L6799：伤害 = 1 + 参与角色数 + 映月层数
-            const damage = target.damage(player, 1 + bonus, 'nocard');
-            damage.reason = 'bts_sk_yingyue_frost';
-            lib.bts.api.setDamageNature(damage, 'frost');
-            await damage;
+            // 付血过程中目标可能离场。只跳过伤害，本次映月仍要收尾。
+            if (target.isIn()) {
+                const damage = target.damage(player, 1 + bonus, 'nocard');
+                damage.reason = 'bts_sk_yingyue_frost';
+                lib.bts.api.setDamageNature(damage, 'frost');
+                await damage;
+            }
+            if (!player.isAlive()) return;
             // 源 L6800：setPlayerMark("@yingyue", 0)；L6801：AddAbnormal(player, "@abnormal_sleep")
             lib.bts.api.removeMark(player, 'bts_mk_yingyue', player.countMark('bts_mk_yingyue'));
             lib.bts.api.addAbnormal(player, 'sleep', 1, player);
@@ -293,12 +333,11 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_tianhe_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}+1${get.poptip('bts_glossary_shuowang_faq')}，`
-        + `对范围内目标霜伤；${get.poptip('bts_glossary_xingqi_faq')}额外+1${get.poptip('bts_glossary_bless_yingyue_faq')}、+2${get.poptip('bts_glossary_bless_fatal_faq')}`,
+    bts_sk_tianhe_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，-5${get.poptip('bts_glossary_nuqi_faq')}选择攻击范围内1名其他角色，你+1枚${get.poptip('bts_glossary_shuowang_faq')}并对其造成1点${get.poptip('bts_glossary_nature_frost_dmg_faq')}伤害；若你为${get.poptip('bts_glossary_xingqi_faq')}，你再+1枚${get.poptip('bts_glossary_bless_yingyue_faq')}、+2层${get.poptip('bts_glossary_bless_fatal_faq')}`,
     bts_sk_wuxia_info: `-体力后可-1杀+1${get.poptip('bts_glossary_shuowang_faq')}`,
     bts_sk_zhuanpo_info: `锁；任意角色回合结束时，若${get.poptip('bts_glossary_shuowang_faq')}≥2，进入${get.poptip('bts_glossary_bless_yingyue_faq')}并执行额外回合`,
-    bts_sk_yingyue_info: `锁；${get.poptip('bts_glossary_bless_yingyue_faq')}出牌阶段开始时消耗${get.poptip('bts_glossary_shuowang_faq')}造成${get.poptip('bts_glossary_nature_frost_dmg_faq')}（目标外未伤过你且体力>1者可-1体力+1${get.poptip('bts_glossary_shuowang_faq')}）并使自身${get.poptip('bts_glossary_abnormal_sleep_faq')}；`
-        + `你的伤害视为${get.poptip('bts_glossary_bless_critical_faq')}`,
+    bts_sk_yingyue_info: `锁；${get.poptip('bts_glossary_bless_yingyue_faq')}状态的出牌阶段开始时，你移除1枚${get.poptip('bts_glossary_shuowang_faq')}并选择1名其他角色，对其造成（1+你的映月标记层数）点${get.poptip('bts_glossary_nature_frost_dmg_faq')}伤害；`
+        + `其以外未对你造成过伤害且体力值大于1的其他角色可依次选择-1体力令伤害+1；结算后你移除映月标记并附加1层${get.poptip('bts_glossary_abnormal_sleep_faq')}，${get.poptip('bts_glossary_shuowang_faq')}耗尽后于出牌阶段结束时退出${get.poptip('bts_glossary_bless_yingyue_faq')}；你造成的伤害视为${get.poptip('bts_glossary_dmg_critical_faq')}`,
 };
 
 export const pinyins = {}; // 如果默认的拼音正确，不需要再使用字符串数组定义拼音

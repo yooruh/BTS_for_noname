@@ -40,9 +40,8 @@ export const petApi = {
         return player.countMark(MARKS.pet(pet)) > 0;
     },
 
-    // 召唤忆灵（源 AddPet/RemovePet 全量对齐，定夺）：小伊卡每次 +1 怒气、乐手首召 +1 怒气/重召 +6
-    // 气氛、长夜重召 +1 体力——由各形态技能（漆黑/心跳/展落）监听 bts_pet_add（repeated）结算；
-    // await 保证监听者先于后续代码完成。重复召唤不变形、返回 false。
+    // 展落、心跳通过 bts_pet_add 区分首召与重召。等待监听结算后再继续。
+    // 重复召唤不变形，返回 false。
     async addPet(player, pet, { base, combined, petHp } = {}) {
         if (!player) throw new Error(`无法召唤忆灵 ${pet}`);
         // 死人不获得忆灵：changePetForm 按 hp+petHp 重算体力，先失体致死（咒礼 loseHp）后继续执行

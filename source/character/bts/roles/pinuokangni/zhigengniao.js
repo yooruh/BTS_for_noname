@@ -4,7 +4,12 @@ import { lib, game, ui, get, ai, _status, styleText, X, Y, Z, B, O } from '../..
 export const sort = 'pinuokangni';
 export const title = '物理·同谐·谐乐之音'; // 属性·命途
 export const intro =
-    `${B('知更鸟')}翻面结束行动，以额外回合支援队友。`;
+    `${B('知更鸟')}　靠分牌和送回合让队友进攻。成为别人用实体牌的目标后，可弃【杀】用${get.poptip('bts_sk_yongtan')}分两张牌。花五点${get.poptip('bts_glossary_nuqi_faq')}开${get.poptip('bts_sk_diezou')}，翻面并结束出牌。背面朝上时，额外回合的伤害会变成${get.poptip('bts_glossary_dmg_fatal_faq')}。` +
+    `<br><b>主公</b>　先留好【闪】和【桃】，再把回合给忠臣。` +
+    `<br><b>忠臣</b>　把进攻牌和额外回合一起给主公。` +
+    `<br><b>反贼</b>　优先送能打到主公的人。主公能自己多动时，留神翻面也会帮他。` +
+    `<br><b>内奸</b>　趁还有第三人时用${get.poptip('bts_sk_diezou')}，单挑只能送给对手。` +
+    `<br><b>克制</b>　等她翻面后压血，别用没把握的牌反复触发${get.poptip('bts_sk_yongtan')}。`;
 
 export const character = {
     bts_ch_zhigengniao: {
@@ -19,6 +24,13 @@ export const skill = {
     // ── 终结技·迭奏（源 st_diezou = SkillCard + ZeroCardViewAsSkill，L4984-5008）──
     // 出牌阶段，失5怒气并翻面、结束出牌阶段，令任意名其他角色各执行一个额外回合。
     bts_sk_diezou: {
+        bts_profile: [
+            {
+                timing: '出牌阶段', condition: '5怒，翻面并结束阶段', cost: '五怒并翻面结束阶段',
+                target: '其他角色', choice: '可选', duration: '至下个回合开始前',
+                effect: '给其他人额外回合及手牌上限，星启加摸牌', tags: ['赠回合', '自己翻面', '提高手限', '终结技', '怒气终结技'],
+            },
+        ],
         // 终结技（源终结技 max_*，描述以「终结技」开头；bts_ultimate 标签供技能按 id 识别终结技）
         bts_ultimate: true,
         enable: 'phaseUse',
@@ -164,6 +176,13 @@ export const skill = {
     // ── 触发技·咏叹（源 st_yongtan = TriggerSkill TargetConfirmed，L5010-5030）──
     // 当你成为其他角色使用牌的目标后，可以弃置一张【杀】并摸两张牌。
     bts_sk_yongtan: {
+        bts_profile: [
+            {
+                timing: '成为他人用牌目标后', condition: '非转化、非虚拟牌，弃一张杀', cost: '弃杀',
+                target: '自身及其他角色', choice: '可选', duration: '按效果结算',
+                effect: '从牌堆取两张并分配，可留给自己', tags: ['弃杀', '补给他人'],
+            },
+        ],
         trigger: { target: 'useCardToTargeted' },
         filter(event, player) {
             // 源 L5015：其他角色使用非技能牌指定你为目标。非技能牌判据：无名杀实体/直用对象卡
@@ -174,7 +193,7 @@ export const skill = {
                 !!event.card &&
                 !get.is.convertedCard(event.card) &&
                 !get.is.virtualCard(event.card) &&
-                player.getCards('h').some((card) => get.name(card) === 'sha')
+                player.getCards('h').some((card) => lib.bts.api.canDiscardSha(card, player))
             );
         },
         async cost(event, trigger, player) {
@@ -183,9 +202,7 @@ export const skill = {
             event.result = await player
                 .chooseCard(
                     'h',
-                    (card) =>
-                        get.name(card) === 'sha' &&
-                        lib.filter.cardDiscardable(card, player),
+                    (card) => lib.bts.api.canDiscardSha(card, player),
                     '咏叹：选择弃置一张【杀】并摸两张牌',
                 )
                 .set('ai', (card) => 6 - get.value(card)) // 弃价值最低的【杀】换摸2（可分配）
@@ -253,6 +270,13 @@ export const skill = {
     // ── 锁定技·合颂（源 st_hesong = TriggerSkill Compulsory DamageCaused，L5032-5051）──
     // 翻面时，拥有额外回合来源的角色造成的伤害改为致命伤害，你回复1点怒气。
     bts_sk_hesong: {
+        bts_profile: [
+            {
+                timing: '额外回合角色造成伤害时', condition: '自己背面朝上', cost: '无',
+                target: '事件关联角色', choice: '自动', duration: '按效果结算',
+                effect: '伤害改为致命，知更鸟本人回怒', tags: ['额外回合增伤'],
+            },
+        ],
         trigger: { global: 'damageBegin1' },
         forced: true,
         filter(event, player) {
@@ -298,10 +322,9 @@ export const translate = {
 };
 
 export const simpleTranslate = {
-    bts_sk_diezou_info: `${get.poptip('bts_glossary_ultimate_faq')}；-5${get.poptip('bts_glossary_nuqi_faq')}翻面并结束出牌阶段，令至少1名其他角色各执行一个额外回合；`
-        + `其于你下回合开始前手牌上限+1（若你为${get.poptip('bts_glossary_xingqi_faq')}，其额定摸牌数+1）`,
-    bts_sk_yongtan_info: '当你成为其他角色使用牌的目标后，可-1杀+2牌，并将这些牌交给任意角色',
-    bts_sk_hesong_info: `锁；翻面时，额外回合角色造成的伤害改为${get.poptip('bts_glossary_bless_fatal_faq')}伤害，你+1${get.poptip('bts_glossary_nuqi_faq')}`,
+    bts_sk_diezou_info: `${get.poptip('bts_glossary_ultimate_faq')}；出牌阶段，可-5${get.poptip('bts_glossary_nuqi_faq')}翻面并结束出牌阶段，令至少1名其他角色各执行一个额外回合；其于你下回合开始前手牌上限+1（若你为${get.poptip('bts_glossary_xingqi_faq')}，其额定摸牌数+1）`,
+    bts_sk_yongtan_info: '当你成为其他角色使用实体牌的目标后，可-1杀+2牌，并将这些牌交给任意角色（可给自己）',
+    bts_sk_hesong_info: `锁；你背面朝上时，额外回合角色（非对自身）造成的伤害改为${get.poptip('bts_glossary_dmg_fatal_faq')}，你+1${get.poptip('bts_glossary_nuqi_faq')}`,
 };
 
 // 默认读音有误（更→gēng）：按叁岛式写「中文名 → 带声调拼音数组」覆盖。

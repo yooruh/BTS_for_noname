@@ -17,6 +17,7 @@ import {
 import { md5Hex } from './md5.js';
 import { updateLogger } from './logger.js';
 import { dialogManager } from '../ui/dialogManager.js';
+import { UpdateDialogs } from './updateDialogs.js';
 import {
     hasUnsafePath,
     isOptionalContentPath,
@@ -26,6 +27,119 @@ import {
 import { getFileList } from '../utils/fileSystem.js';
 
 const TEMP_DIR = `${extensionPath}/_temp_optional`;
+// 两种原生接口都可能在取消后继续写盘，直到旧请求返回才释放它的路径。
+const nativePaths = new Set();
+const traceKey = 'bts_optional_install_trace';
+let panelOpen = false;
+let installing = false;
+const journalKey = 'bts_optional_pending';
+
+// 每次只重写末尾一小组路径。先登记再改文件，中断后可重复执行恢复。
+function beginJournal(id, root) {
+    const meta = { id, root, pages: 0, phase: 'files' };
+    const save = () => localStorage.setItem(journalKey, JSON.stringify(meta));
+    save();
+    let page = [];
+    return {
+        record(path, existed, digest) {
+            if (page.length === 64) page = [];
+            const next = page.length ? meta.pages : meta.pages + 1;
+            page.push({ path, existed, digest });
+            localStorage.setItem(journalKey + ':' + next, JSON.stringify({ root, entries: page }));
+            if (next !== meta.pages) {
+                meta.pages = next;
+                save();
+            }
+        },
+        phase(phase, stateExisted) {
+            meta.phase = phase;
+            meta.stateExisted = stateExisted;
+            save();
+        },
+        clear() { clearJournal(meta); },
+    };
+}
+
+function clearJournal(meta) {
+    localStorage.removeItem(journalKey);
+    for (let i = 1; i <= meta.pages; i++) localStorage.removeItem(journalKey + ':' + i);
+}
+
+function readTrace() {
+    try {
+        return JSON.parse(localStorage.getItem(traceKey));
+    } catch {
+        return null;
+    }
+}
+
+// 只保留最近一次安装。原生进程退出时 finally 不会运行，重启后仍可定位最后一步。
+function installTrace(component, source, version) {
+    const started = Date.now();
+    const trace = {
+        id: component.id, version, source, size: component.size,
+        componentVersion: component.version, archiveSize: component.archiveSize, fileCount: component.files?.length,
+        device: globalThis.navigator?.userAgent, started, steps: [],
+    };
+    let last = 0;
+    return (stage, path, index, size) => {
+        const now = Date.now();
+        // 文件循环最多每 250ms 持久化一次，首个文件和阶段边界始终记录。
+        if (index > 1 && now - last < 250) return;
+        last = now;
+        trace.steps.push({ stage, path, index, size, ms: now - started });
+        if (trace.steps.length > 32) trace.steps.shift();
+        try {
+            localStorage.setItem(traceKey, JSON.stringify(trace));
+        } catch {
+            // 禁用本地存储不应中止安装。
+        }
+    };
+}
+
+async function yieldForPaint() {
+    if (typeof requestAnimationFrame !== 'function') return;
+    await new Promise(resolve => {
+        const timer = setTimeout(resolve, 80);
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            clearTimeout(timer);
+            resolve();
+        }));
+    });
+}
+const nativeUrls = new Map();
+
+function reserveNativeSlot(id, urls) {
+    let suffix = '';
+    for (let i = 1; nativePaths.has(id + suffix); i++) suffix = ':' + i;
+    const key = id + suffix;
+    nativePaths.add(key);
+    // 进度只有 URL，没有请求标识。同地址并发时，重试只在完成后更新界面。
+    const report = !urls.some(url => nativeUrls.has(url));
+    for (const url of urls) nativeUrls.set(url, (nativeUrls.get(url) || 0) + 1);
+    return {
+        suffix: suffix.replace(':', '.'),
+        report,
+        release() {
+            nativePaths.delete(key);
+            for (const url of urls) {
+                const count = nativeUrls.get(url) - 1;
+                if (count) nativeUrls.set(url, count);
+                else nativeUrls.delete(url);
+            }
+        },
+    };
+}
+
+function otherComponentPaths(state, componentId) {
+    const shared = new Set();
+    for (const [id, record] of Object.entries(state.installed)) {
+        if (id === componentId || !Array.isArray(record?.files)) continue;
+        for (const file of record.files) shared.add(normalizeContentPath(file?.path));
+    }
+    return shared;
+}
+
 const STATE_FILE = 'optional-content.json';
 const STATE_PATH = `${extensionFilesPath}/${STATE_FILE}`;
 const INSTALLER_STATE_DIR = `${extensionFilesPath}/installer-content`;
@@ -132,6 +246,7 @@ export class OptionalContentManager {
             ...options,
         });
         return {
+            disableCancel: () => controller.disableCancel?.(),
             updateText: (text) => {
                 try {
                     controller.updateText(text);
@@ -195,7 +310,9 @@ export class OptionalContentManager {
 
     async saveState(state) {
         await game.promises.ensureDirectory(extensionFilesPath);
-        await game.promises.writeFile(JSON.stringify(state, null, 2), extensionFilesPath, STATE_FILE);
+        const text = JSON.stringify(state, null, 2);
+        await game.promises.writeFile(text, extensionFilesPath, STATE_FILE);
+        if (await game.promises.readFileAsText(STATE_PATH) !== text) throw new Error('安装记录写入校验失败');
     }
 
     /** 合并 Windows 安装器附带可选内容的状态片段（来源记为安装时附带），处理后删除片段避免重复合并。 */
@@ -278,11 +395,15 @@ export class OptionalContentManager {
                 if (p) registered.add(p);
             }
         }
+        // 按占用时间让出线程，已登记的路径只需查表，无需每批固定等待两帧。
+        let sliceStart = performance.now();
+        let incomplete = false;
         const listRecursive = async (dir, prefix, out) => {
             let listed;
             try {
                 listed = await getFileList(dir);
-            } catch {
+            } catch (error) {
+                if (error?.code !== 'ENOENT' && error?.code !== 1) incomplete = true;
                 return;
             }
             const folders = Array.isArray(listed?.[0]) ? listed[0] : [];
@@ -301,11 +422,16 @@ export class OptionalContentManager {
             const cleanRoot = normalizeContentPath(root).replace(/\/+$/, '');
             await listRecursive(cleanRoot, cleanRoot, out);
             for (const rel of out) {
+                if (performance.now() - sliceStart >= 12) {
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                    sliceStart = performance.now();
+                }
                 if (!isOptionalContentPath(rel) || registered.has(rel)) continue;
                 let data;
                 try {
                     data = await game.promises.readFile(rel);
                 } catch {
+                    incomplete = true;
                     continue;
                 }
                 const id = `legacy-${root.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '')}`;
@@ -335,19 +461,21 @@ export class OptionalContentManager {
                 if (!name || name === '崩铁杀' || name.startsWith('.') || name.startsWith('_')) continue;
                 await addRoot(`extension/${name}`);
             }
-        } catch {
-            /* 无 extension 目录或无权限时跳过 */
+        } catch (error) {
+            if (error?.code !== 'ENOENT' && error?.code !== 1) incomplete = true;
         }
         let added = 0;
         for (const [id, record] of groups.entries()) {
             if (record.files.length) {
+                const previous = state.installed[id]?.files || [];
+                record.files.push(...previous);
                 state.installed[id] = record;
-                added += record.files.length;
+                added += record.files.length - previous.length;
             }
         }
-        state.legacyScanned = true;
+        state.legacyScanned = !incomplete;
         await this.saveState(state);
-        this._legacyChecked = true;
+        this._legacyChecked = !incomplete;
         return { changed: added > 0, added };
     }
 
@@ -369,10 +497,27 @@ export class OptionalContentManager {
             if (!manifest || !Array.isArray(manifest.components)) {
                 throw new Error('清单格式无效（缺少 components 数组）');
             }
+            for (const component of manifest.components) this.componentFiles(component);
             return manifest;
         } finally {
             await this.cleanTempFile(temp);
         }
+    }
+
+    // 组件面板、冲突确认与安装使用相同的文件清单。缺清单时不能推断为允许任意可选文件。
+    componentFiles(component) {
+        if (!component?.id || !Array.isArray(component.files) || !component.files.length) {
+            throw new Error('组件缺少标识或文件列表');
+        }
+        const files = new Map();
+        for (const file of component.files) {
+            const path = normalizeContentPath(file?.path);
+            if (!path || !this.isAllowedByComponent(component, path)) throw new Error(`组件包含不允许的路径：${path}`);
+            if (files.has(path)) throw new Error(`组件清单中路径重复：${path}`);
+            if (!file.md5) throw new Error(`组件文件缺少 MD5：${path}`);
+            files.set(path, file);
+        }
+        return files;
     }
 
     isAllowedPath(path) {
@@ -400,23 +545,114 @@ export class OptionalContentManager {
         const backupDir = dir ? `${backupRoot}/${dir}` : backupRoot;
         await game.promises.ensureDirectory(backupDir);
         await game.promises.writeFile(old, backupDir, fileName);
-        records.push({ path: sourcePath, backupDir, fileName });
+        const digest = md5Hex(old);
+        if (md5Hex(await game.promises.readFile(backupRoot + '/' + sourcePath)) !== digest) {
+            throw new Error('备份校验失败：' + sourcePath);
+        }
+        records.push({ path: sourcePath, digest });
+        return digest;
+    }
+
+    async restoreFile(root, path, digest) {
+        const data = await game.promises.readFile(root + '/' + path);
+        if (md5Hex(data) !== digest) throw new Error('备份校验失败：' + path);
+        const slash = path.lastIndexOf('/');
+        const dir = path.slice(0, slash);
+        await game.promises.ensureDirectory(dir);
+        await game.promises.writeFile(data, dir, path.slice(slash + 1));
+        if (md5Hex(await game.promises.readFile(path)) !== digest) throw new Error('恢复失败：' + path);
+    }
+
+    async recoverInstall() {
+        const meta = JSON.parse(localStorage.getItem(journalKey));
+        if (!meta) return '';
+        const { root, pages, phase } = meta;
+        if (!root?.startsWith(TEMP_DIR + '/backup-') ||
+            !/^[\w.-]+-\d+$/.test(root.slice(TEMP_DIR.length + 8)) ||
+            !Number.isSafeInteger(pages) || pages < 0 || pages > 10000 ||
+            !['files', 'state', 'done'].includes(phase)) {
+            throw new Error('安装恢复记录损坏，已保留备份');
+        }
+        if (phase !== 'done') {
+            for (let i = pages; i > 0; i--) {
+                const page = JSON.parse(localStorage.getItem(journalKey + ':' + i));
+                if (page?.root !== root || !Array.isArray(page.entries) || !page.entries.length) {
+                    throw new Error('安装恢复记录缺页或不匹配，已保留备份');
+                }
+                for (const { path, existed, digest } of page.entries) {
+                    if (typeof existed !== 'boolean' || !this.isAllowedPath(path) || normalizeContentPath(path) !== path) {
+                        throw new Error('恢复路径无效');
+                    }
+                    if (existed) {
+                        await this.restoreFile(root, path, digest);
+                    } else if ((await game.promises.checkFile(path)) === 1) {
+                        await game.promises.removeFile(path);
+                    }
+                }
+            }
+            if (phase === 'state') await this.restoreState(root, meta.stateExisted);
+        }
+        clearJournal(meta);
+        await this.removeTempDir(root);
+        return phase === 'done' ? '已清理上次安装的备份。' : '已恢复安装前的文件和记录，请重新安装。';
+    }
+
+    async restoreState(root, existed) {
+        if (existed) {
+            const text = await game.promises.readFileAsText(root + '/' + STATE_FILE);
+            if (!JSON.parse(text)?.installed) throw new Error('安装记录备份损坏');
+            await game.promises.writeFile(text, extensionFilesPath, STATE_FILE);
+            if (await game.promises.readFileAsText(STATE_PATH) !== text) throw new Error('安装记录恢复失败');
+        } else if ((await game.promises.checkFile(STATE_PATH)) === 1) {
+            await game.promises.removeFile(STATE_PATH);
+        }
     }
 
     async installComponent(component, manifest, options = {}) {
+        if (installing || localStorage.getItem(journalKey)) {
+            return { ok: false, error: '有安装任务尚未完成，请重新打开可选内容以恢复。' };
+        }
+        installing = true;
+        try {
+            const result = await this.runInstall(component, manifest, options);
+            if (result.ok && !options.silentSuccess) {
+                const message = options.mode === 'keep-new' && result.records === 0
+                    ? `${component.name} 已保留新版，没有需要补充的缺失文件。`
+                    : `${component.name} 已安装（${result.records} 个文件，来源：${SOURCE_LABELS[result.source] || result.source}）。`;
+                try {
+                    await dialogManager.alert('可选内容', message);
+                } catch (error) {
+                    updateLogger.warn('可选内容', '安装完成后提示失败：' + String(error));
+                }
+            }
+            return result;
+        } finally {
+            installing = false;
+        }
+    }
+
+    async runInstall(component, manifest, options) {
         const compId = component.id;
         const safeId = String(compId || 'component').replace(/[^\w.-]/g, '_');
         const source = options.source || 'online';
         const mode = options.mode === 'keep-new' ? 'keep-new' : 'overwrite';
-        const archiveBuffer = options.archiveBuffer ? new Uint8Array(options.archiveBuffer) : null;
+        const archiveBuffer = options.archiveBuffer instanceof Uint8Array
+            ? options.archiveBuffer : options.archiveBuffer ? new Uint8Array(options.archiveBuffer) : null;
+        const trace = installTrace(component, source, this.getVersion());
+        trace('准备安装');
         // 下载临时文件与续传元数据固定按组件 id 命名（位于 _temp_optional）；归属由 resumeIdentity 校验，
         // 版本或归档 MD5 变化时 downloader 会丢弃旧部分文件，避免复用过期缓存。
-        const temp = `${TEMP_DIR}/${safeId}.part`;
-        const resumeMetaPath = `${TEMP_DIR}/${safeId}.resume.json`;
-        const backupRoot = `${TEMP_DIR}/backup-${compId}-${Date.now()}`;
+        let temp = `${TEMP_DIR}/${safeId}.part`;
+        let resumeMetaPath = `${TEMP_DIR}/${safeId}.resume.json`;
+        let slot, downloadStarted = false, detached = false;
+        const backupRoot = `${TEMP_DIR}/backup-${safeId}-${Date.now()}`;
         const backups = [];
         const newlyWritten = [];
+        let journal;
+        let stateExisted;
+        let savingState = false;
         let succeeded = false;
+        let rollbackFailed = false;
         let keepPartial = false;
         let loading = null;
         let removeAbortListener = () => { };
@@ -440,6 +676,13 @@ export class OptionalContentManager {
                 error.resumable = false;
                 throw error;
             }
+            const expectedFiles = this.componentFiles(component);
+            if (!archiveBuffer && component.minBaseVersion) {
+                const base = await this.getBaseVersion();
+                if (compareVersions(component.minBaseVersion, base) > 0) {
+                    throw new Error(`该组件要求基础包版本 ≥ ${component.minBaseVersion}，当前为 ${base}。请先更新基础包。`);
+                }
+            }
             let buf;
             if (archiveBuffer) {
                 loading.updateText(`正在校验并安装 ${component.name}…`);
@@ -448,6 +691,12 @@ export class OptionalContentManager {
                 await game.promises.ensureDirectory(TEMP_DIR);
                 const urls = this.getComponentURLs(component);
                 if (!urls.length) throw new Error('清单未提供有效的组件下载地址');
+                const channel = this.downloader.getChannelCapabilities?.().name;
+                if (channel === 'game' || channel === 'capacitor') {
+                    slot = reserveNativeSlot(safeId, urls);
+                    temp += slot.suffix;
+                    resumeMetaPath += slot.suffix;
+                }
                 const task = new DownloadTask({
                     remote: component.archive || compId,
                     temp,
@@ -464,9 +713,10 @@ export class OptionalContentManager {
                         archive: component.archive || '',
                     },
                 });
-                const result = await this.downloader.download(
+                downloadStarted = true;
+                const pending = this.downloader.download(
                     task,
-                    (received, total) => {
+                    slot && !slot.report ? null : (received, total) => {
                         if (cancelToken.aborted) return;
                         const stateLabel = task.rangeIgnored
                             ? '（已回退整包重下）'
@@ -478,8 +728,41 @@ export class OptionalContentManager {
                         );
                     },
                     null,
-                    { cancelToken, resume: true },
+                    {
+                        cancelToken, resume: true, returnData: true,
+                        onStage: stage => {
+                            if (cancelToken.aborted) return;
+                            trace(stage);
+                            loading.updateText(`正在${stage}…`);
+                        },
+                    },
                 );
+                let result;
+                if (slot) {
+                    let unbind;
+                    const abort = new Promise(resolve => {
+                        unbind = cancelToken.onAbort(() => resolve({ cancelled: true }));
+                    });
+                    try {
+                        result = await Promise.race([pending, abort]);
+                    } finally {
+                        unbind();
+                    }
+                    if (result.cancelled) {
+                        detached = true;
+                        const cleanup = async () => {
+                            try {
+                                await this.cleanTempFile(temp);
+                                await this.cleanTempFile(resumeMetaPath);
+                            } finally {
+                                slot.release();
+                            }
+                        };
+                        void pending.then(cleanup, cleanup);
+                    }
+                } else {
+                    result = await pending;
+                }
                 if (result.cancelled) {
                     const error = createCancelError();
                     error.resumable = !!result.resumable;
@@ -496,10 +779,21 @@ export class OptionalContentManager {
                     loading.updateText(`续传未完成，已重新下载 ${component.name}`);
                 }
                 loading.updateText(`正在校验并安装 ${component.name}…`);
-                buf = await game.promises.readFile(temp);
+                trace('下载校验完成');
+                buf = result.data ?? await game.promises.readFile(temp);
             }
             const state = await this.loadState();
             const prevRecord = state.installed[compId] || null;
+            const space = await this.estimateStorageSpace();
+            const payload = [...expectedFiles.values()].reduce((sum, f) => sum + (Number(f.size) || 0), 0);
+            const backup = (prevRecord?.files || []).reduce((sum, f) => sum + (Number(f.size) || 0), 0);
+            trace('检查空间', undefined, undefined, space?.free);
+            if (space && space.free < payload + backup) {
+                throw new Error('可用空间不足，解压和备份预计需要 ' + formatBytes(payload + backup));
+            }
+            trace('打开压缩包');
+            loading.updateText(`正在解压 ${component.name}…`);
+            await yieldForPaint();
             const zip = await get.promises.zip();
             try {
                 // CRC 由逐文件 md5（清单声明）与包 md5 共同兜底；避免 checkCRC32 再次全量解压大包。
@@ -508,12 +802,10 @@ export class OptionalContentManager {
                 throw new Error(`组件包损坏：${e.message}`);
             }
 
-            const expectedFiles = new Map();
-            for (const f of component.files || []) {
-                if (f && f.path) expectedFiles.set(normalizeContentPath(f.path), f);
-            }
-
+            journal = beginJournal(compId, backupRoot);
             const records = [];
+            const missing = new Set(expectedFiles.keys());
+            let lastPaint = Date.now();
             for (const name of Object.keys(zip.files)) {
                 if (!name || name.endsWith('/')) continue;
                 const clean = normalizeContentPath(String(name).replace(/^\/+/, ''));
@@ -526,14 +818,22 @@ export class OptionalContentManager {
                 if (!this.isAllowedByComponent(component, clean)) {
                     throw new Error(`组件包含不允许的路径：${clean}`);
                 }
-                if (expectedFiles.size && !expectedFiles.has(clean)) {
-                    throw new Error(`组件包含清单未声明的文件：${clean}`);
+                if (!missing.delete(clean)) {
+                    throw new Error(`组件包含未声明或重复的文件：${clean}`);
                 }
+                const index = expectedFiles.size - missing.size;
+                if (index === 1 || Date.now() - lastPaint >= 120) {
+                    loading.updateText(`正在安装 ${component.name}（${index}/${expectedFiles.size}）…`);
+                    await yieldForPaint();
+                    lastPaint = Date.now();
+                }
+                trace('解压并校验', clean, index, expectedFiles.get(clean).size);
                 const entry = zip.files[name];
                 const data = entry.asUint8Array();
+                delete zip.files[name];
                 const md5 = md5Hex(data);
                 const expected = expectedFiles.get(clean);
-                if (expected && expected.md5 && expected.md5 !== md5) {
+                if (expected.md5 !== md5 || (expected.size != null && Number(expected.size) !== data.byteLength)) {
                     throw new Error(`文件校验失败：${clean}`);
                 }
                 const slash = clean.lastIndexOf('/');
@@ -542,29 +842,51 @@ export class OptionalContentManager {
                 const existed = (await game.promises.checkFile(clean)) === 1;
                 // 导入旧版时默认保留新版：只安装缺失文件，不覆盖已有文件（也不备份/清理旧文件）。
                 if (mode === 'keep-new' && existed) continue;
-                await this.backupFile(clean, backupRoot, backups);
+                let digest;
+                if (existed) {
+                    trace('备份', clean, index);
+                    digest = await this.backupFile(clean, backupRoot, backups);
+                    if (!digest) throw new Error('备份时文件已变化：' + clean);
+                }
+                journal.record(clean, existed, digest);
                 await game.promises.ensureDirectory(dir);
-                const ab = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
-                await game.promises.writeFile(ab, dir, fileName);
+                const ab = data.byteLength === data.buffer.byteLength
+                    ? data.buffer : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
                 if (!existed) newlyWritten.push(clean);
+                trace('写入', clean, index, data.byteLength);
+                await game.promises.writeFile(ab, dir, fileName);
+                trace('写入完成', clean, index, data.byteLength);
                 records.push({ path: clean, size: data.byteLength, md5 });
             }
 
+            if (missing.size) throw new Error(`组件缺少清单文件：${missing.values().next().value}`);
+            trace('复验');
             loading.updateText(`正在复验 ${component.name}…`);
-            for (const rec of records) {
+            for (const [index, rec] of records.entries()) {
+                if (cancelToken.aborted) throw createCancelError();
+                if (Date.now() - lastPaint >= 120) {
+                    loading.updateText(`正在复验 ${component.name}（${index + 1}/${records.length}）…`);
+                    await yieldForPaint();
+                    lastPaint = Date.now();
+                }
+                trace('复验文件', rec.path, index + 1, rec.size);
                 const local = await game.promises.readFile(rec.path);
                 if (md5Hex(local) !== rec.md5) throw new Error(`写入后复验失败：${rec.path}`);
             }
 
             // 更新/重装：清理旧版本中存在、新版本已不再包含的文件（仅限本组件记录且路径合法）。
             if (mode !== 'keep-new') {
-                const newPaths = new Set(records.map((r) => r.path));
+                const retained = otherComponentPaths(state, compId);
+                for (const record of records) retained.add(record.path);
                 const oldFiles = Array.isArray(prevRecord?.files) ? prevRecord.files : [];
                 for (const old of oldFiles) {
                     const oldPath = old && typeof old.path === 'string' ? normalizeContentPath(old.path) : '';
-                    if (!oldPath || newPaths.has(oldPath) || !this.isAllowedPath(oldPath)) continue;
+                    if (!oldPath || retained.has(oldPath) || !this.isAllowedPath(oldPath)) continue;
                     if ((await game.promises.checkFile(oldPath)) !== 1) continue;
-                    await this.backupFile(oldPath, backupRoot, backups);
+                    const digest = await this.backupFile(oldPath, backupRoot, backups);
+                    if (!digest) continue;
+                    journal.record(oldPath, true, digest);
+                    trace('删除旧文件', oldPath, records.length + 1);
                     await game.promises.removeFile(oldPath);
                 }
             }
@@ -574,17 +896,15 @@ export class OptionalContentManager {
                 error.resumable = false;
                 throw error;
             }
+            // 状态提交后不能再承诺撤销，先锁定按钮再进入异步写盘。
+            loading.disableCancel?.();
+            loading.updateText(`正在保存 ${component.name} 的安装记录…`);
             const prevVersion = prevRecord?.version || '';
             const componentVersion = component.version || manifest.extensionVersion || '';
             if (mode === 'keep-new' && prevRecord) {
-                const mergedFiles = [...(prevRecord.files || [])];
-                const seen = new Set(mergedFiles.map((f) => normalizeContentPath(f?.path)));
-                for (const rec of records) {
-                    if (!seen.has(rec.path)) {
-                        mergedFiles.push(rec);
-                        seen.add(rec.path);
-                    }
-                }
+                // 补回磁盘缺失但状态仍登记的文件时，用实际写入的摘要和大小替换旧记录。
+                const mergedFiles = new Map((prevRecord.files || []).map(f => [normalizeContentPath(f.path), f]));
+                for (const rec of records) mergedFiles.set(rec.path, rec);
                 const keepPrevVersion =
                     (compareVersions(prevVersion, componentVersion) ?? 0) >= 0;
                 state.installed[compId] = {
@@ -592,7 +912,7 @@ export class OptionalContentManager {
                     version: keepPrevVersion ? prevVersion : componentVersion,
                     installedAt: new Date().toISOString(),
                     source: prevRecord.source || source,
-                    files: mergedFiles,
+                    files: [...mergedFiles.values()],
                 };
             } else if (!(mode === 'keep-new' && !prevRecord && records.length === 0)) {
                 state.installed[compId] = {
@@ -605,9 +925,34 @@ export class OptionalContentManager {
                     files: records,
                 };
             }
+            // 确认覆盖后，实际写入的路径随状态一并转移。保留新版时跳过的文件归属不变。
+            const claimed = new Set(records.map(rec => rec.path));
+            for (const [id, record] of Object.entries(state.installed)) {
+                if (id === compId || !Array.isArray(record?.files)) continue;
+                const remaining = record.files.filter(f => !claimed.has(normalizeContentPath(f.path)));
+                if (remaining.length === record.files.length) continue;
+                if (remaining.length) record.files = remaining;
+                else delete state.installed[id];
+            }
+            trace('保存状态');
+            stateExisted = (await game.promises.checkFile(STATE_PATH)) === 1;
+            if (stateExisted) {
+                const text = await game.promises.readFileAsText(STATE_PATH);
+                if (!JSON.parse(text)?.installed) throw new Error('原安装记录不可读');
+                await game.promises.ensureDirectory(backupRoot);
+                await game.promises.writeFile(text, backupRoot, STATE_FILE);
+                if (await game.promises.readFileAsText(backupRoot + '/' + STATE_FILE) !== text) {
+                    throw new Error('安装记录备份校验失败');
+                }
+            }
+            journal.phase('state', stateExisted);
+            savingState = true;
             await this.saveState(state);
+            journal.phase('done');
+            savingState = false;
             succeeded = true;
-            loading.close();
+            trace('状态已保存');
+            loading.updateText(`正在清理 ${component.name} 的临时文件…`);
             // 已通过在线/导入更新，删除可能残留的安装器状态片段，避免下次启动重复合并。
             try {
                 const snippetPath = `${INSTALLER_STATE_DIR}/${safeId}.json`;
@@ -615,34 +960,39 @@ export class OptionalContentManager {
             } catch {
                 /* 无片段或不可删时忽略 */
             }
-            if (!options.silentSuccess) {
-                const message =
-                    mode === 'keep-new' && records.length === 0
-                        ? `${component.name} 已保留新版，没有需要补充的缺失文件。`
-                        : `${component.name} 已安装（${records.length} 个文件，来源：${SOURCE_LABELS[source] || source}）。`;
-                await dialogManager.alert('可选内容', message);
-            }
             return { ok: true, records: records.length, source };
         } catch (error) {
-            loading.close();
+            if (succeeded) throw error;
+            loading.disableCancel?.();
+            loading.updateText('正在恢复安装前的文件…');
+            trace('回滚');
             // 回滚：恢复被覆盖/被清理的旧文件，删除本次新建的文件；状态文件只在成功后写入。
             for (const b of backups) {
                 try {
-                    const data = await game.promises.readFile(`${b.backupDir}/${b.fileName}`);
-                    const slash = b.path.lastIndexOf('/');
-                    const targetDir = slash >= 0 ? b.path.slice(0, slash) : '';
-                    await game.promises.ensureDirectory(targetDir);
-                    await game.promises.writeFile(data, targetDir, b.fileName);
+                    await this.restoreFile(backupRoot, b.path, b.digest);
                 } catch {
-                    /* 单个回滚失败继续处理其余文件 */
+                    rollbackFailed = true;
                 }
             }
             for (const rel of newlyWritten) {
                 try {
                     if ((await game.promises.checkFile(rel)) === 1) await game.promises.removeFile(rel);
                 } catch {
-                    /* ignore */
+                    rollbackFailed = true;
                 }
+            }
+            if (savingState) {
+                try {
+                    await this.restoreState(backupRoot, stateExisted);
+                } catch {
+                    rollbackFailed = true;
+                }
+            }
+            loading.close();
+            if (rollbackFailed) {
+                const message = '回滚未完成，已保留备份：' + backupRoot;
+                if (!options.silentError) await dialogManager.alert('安装中断', message);
+                return { ok: false, error: message };
             }
             if (isCancelError(error)) {
                 // 未进入写入/备份阶段的下载取消才允许保留部分文件续传
@@ -661,11 +1011,22 @@ export class OptionalContentManager {
             return { ok: false, error: message };
         } finally {
             removeAbortListener();
-            if (!keepPartial) {
+            trace('清理');
+            if (downloadStarted && !keepPartial && !detached) {
                 await this.cleanTempFile(temp);
                 await this.cleanTempFile(resumeMetaPath);
+                slot?.release();
             }
-            if (!succeeded || backups.length) await this.removeTempDir(backupRoot);
+            try {
+                if (!rollbackFailed && journal) {
+                    if (!succeeded) journal.phase('done');
+                    await this.removeTempDir(backupRoot);
+                    journal.clear();
+                }
+            } finally {
+                if (succeeded) loading.close();
+            }
+            trace(rollbackFailed ? '回滚未完成' : succeeded ? '安装完成' : '已中止');
         }
     }
 
@@ -760,7 +1121,8 @@ export class OptionalContentManager {
             allowedPaths,
             minBaseVersion,
         };
-        return { manifest, component };
+        // 旧包可能只写 contentVersion。版本比较和导入提示共用已校验的值。
+        return { manifest: { ...manifest, extensionVersion }, component };
     }
 
     async inspectOfflinePackage(buffer) {
@@ -945,13 +1307,20 @@ export class OptionalContentManager {
     }
 
     async uninstallComponent(component) {
+        if (installing || localStorage.getItem(journalKey)) {
+            await dialogManager.alert('可选内容', '请先完成安装或重新打开面板恢复未完成的任务。');
+            return;
+        }
         const state = await this.loadState();
         const record = state.installed[component.id];
         if (!record) {
             await dialogManager.alert('可选内容', `${component.name} 尚未安装。`);
             return;
         }
-        const files = Array.isArray(record.files) ? record.files : [];
+        // 旧状态可能有重复登记。卸载时不能删除仍由其他组件使用的文件。
+        const shared = otherComponentPaths(state, component.id);
+        const files = (Array.isArray(record.files) ? record.files : [])
+            .filter(file => !shared.has(normalizeContentPath(file?.path)));
         for (const f of files) {
             const p = f && typeof f.path === 'string' ? f.path : '';
             if (!this.isAllowedPath(p)) {
@@ -1016,28 +1385,34 @@ export class OptionalContentManager {
     }
 
     findInstallConflicts(targets, state) {
-        const targetPaths = new Map();
-        for (const component of targets) {
-            for (const f of component.files || []) {
-                const path = f && typeof f.path === 'string' ? f.path : '';
-                if (path) targetPaths.set(path, component.id);
-            }
-        }
-        if (!targetPaths.size) return [];
-        const targetIds = new Set(targets.map((c) => c.id));
+        const owners = new Map();
         const conflicts = [];
         for (const [id, record] of Object.entries(state.installed || {})) {
-            if (targetIds.has(id)) continue; // 同组件重装/更新由自身备份覆盖逻辑处理
-            for (const f of record?.files || []) {
-                const path = f && typeof f.path === 'string' ? f.path : '';
-                if (!path || !targetPaths.has(path)) continue;
-                conflicts.push({ path, owner: record.name || id });
+            for (const file of record?.files || []) {
+                const path = normalizeContentPath(file?.path);
+                if (!path) continue;
+                // 旧清单可能将同一文件登记给多个组件，重装其中一个仍需提示其他归属。
+                if (!owners.has(path)) owners.set(path, new Map());
+                owners.get(path).set(id, record.name || id);
+            }
+        }
+        for (const component of targets) {
+            for (const file of component.files || []) {
+                const path = normalizeContentPath(file?.path);
+                if (!path) continue;
+                const previous = owners.get(path);
+                if (previous) {
+                    previous.delete(component.id);
+                    if (previous.size) conflicts.push({ path, owner: [...previous.values()].join('、') });
+                }
+                owners.set(path, new Map([[component.id, component.name || component.id]]));
             }
         }
         return conflicts;
     }
 
-    async refreshManifest() {
+    async refreshManifest(inPanel = false) {
+        if (inPanel) return this.fetchManifest();
         const loading = await this.showLoading('可选内容', '正在获取可选内容清单…');
         try {
             const manifest = await this.fetchManifest();
@@ -1054,32 +1429,105 @@ export class OptionalContentManager {
         }
     }
 
-    async showUI() {
-        try {
-            await this.migrateLegacyResources();
-        } catch {
-            /* 旧版扫描失败不阻塞面板 */
-        }
-        let manifest = await this.refreshManifest();
-        if (!manifest) return;
+    async showInstallTrace(trace) {
+        const last = trace.steps.at(-1);
+        const lines = [
+            '组件：' + trace.id + '  版本：' + (trace.componentVersion || '未知'),
+            '扩展：' + (trace.version || '未知') + '  来源：' + (SOURCE_LABELS[trace.source] || trace.source),
+            '开始时间：' + new Date(trace.started).toLocaleString(),
+            '最后记录：' + last.stage,
+            '环境：' + (trace.device || '未知'),
+            '归档字节：' + (trace.archiveSize ?? '未知') + '  文件数：' + (trace.fileCount ?? '未知'),
+            ...trace.steps.map(step => [
+                '+' + step.ms + 'ms', step.stage, step.index && '#' + step.index,
+                step.path, step.size != null && step.size + 'B',
+            ].filter(Boolean).join(' ')),
+        ];
+        await new UpdateDialogs().showLogReport(lines.join('\n'), null, {
+            title: '上次组件安装记录',
+            note: '最后一步仅供定位。记录含设备环境和资源路径，分享前请检查内容。',
+        });
+    }
 
+    async showUI() {
+        if (panelOpen) return;
+        panelOpen = true;
+        try {
+            const previous = readTrace();
+            const last = Array.isArray(previous?.steps) && previous.steps.at(-1);
+            const interrupted = last && !['安装完成', '已中止'].includes(last.stage);
+            let hint = interrupted ? `上次安装 ${previous.id} 停在「${last.stage}」。\n` : '';
+            let firstState;
+            let manifest;
+            do {
+                const loading = await this.showLoading('可选内容', hint + '正在检查本地资源并获取组件信息…');
+                let failure;
+                try {
+                    await yieldForPaint();
+                    if (installing) throw new Error('请等待当前安装完成');
+                    const recovered = await this.recoverInstall();
+                    if (recovered) hint += recovered + '\n';
+                    const [migration, remote] = await Promise.allSettled([
+                        this.migrateLegacyResources(), this.refreshManifest(true),
+                    ]);
+                    if (migration.status === 'rejected') updateLogger.warn('可选内容', String(migration.reason));
+                    if (remote.status === 'rejected') throw remote.reason;
+                    loading.updateText(hint + '正在读取安装状态…');
+                    firstState = await this.loadState();
+                    if (interrupted && !remote.value?.components?.length) throw new Error('当前清单没有可用组件。');
+                    manifest = remote.value;
+                } catch (error) {
+                    failure = error?.message || String(error);
+                } finally {
+                    loading.close();
+                }
+                if (failure && interrupted) {
+                    // 清单不可达或恢复失败时，仍能在本机查看上次中断记录。
+                    let action;
+                    do {
+                        action = await dialogManager.createBaseDialog({
+                            title: '可选内容加载失败', message: hint + failure,
+                            buttons: [
+                                { text: '查看安装记录', result: 'trace' },
+                                { text: '重试', result: 'retry', isPrimary: true },
+                                { text: '关闭', result: null, isCancel: true },
+                            ],
+                        });
+                        if (action === 'trace') await this.showInstallTrace(previous);
+                    } while (action === 'trace');
+                    if (action !== 'retry') return;
+                } else if (failure && !await dialogManager.confirm('可选内容加载失败', failure, '重试', '关闭')) return;
+            } while (!manifest);
+            return await this.showComponentList(manifest, firstState, hint, interrupted ? previous : null);
+        } finally {
+            panelOpen = false;
+        }
+    }
+
+    async showComponentList(manifest, firstState, hint, interruptedTrace) {
         while (true) {
             const components = manifest.components || [];
             if (!components.length) {
                 await dialogManager.alert('可选内容', '当前清单没有可用组件。');
                 return;
             }
-            const state = await this.loadState();
+            if (localStorage.getItem(journalKey)) {
+                await dialogManager.alert('安装中断', '请重新打开可选内容恢复未完成的安装。');
+                return;
+            }
+            const state = firstState || await this.loadState();
+            firstState = null;
             const selected = new Set();
             const installedCount = components.filter((c) => state.installed[c.id]).length;
-            const result = await dialogManager.createBaseDialog({
+            const listConfig = {
                 title: '可选内容',
                 message:
-                    `当前扩展版本：${this.getVersion() || '未知'}\n` +
+                    hint + `当前扩展版本：${this.getVersion() || '未知'}\n` +
                     '勾选需要安装或更新的组件，再点「安装所选」；已安装组件可在「卸载组件」中移除；' +
                     '离线获取的可选内容包可用「导入离线包」导入。',
                 dialogOptions: { width: 'min(640px, 92vw)', maxHeight: '85vh' },
                 buildContent: (dialog) => {
+                    dialog.classList.add('lit-component-list');
                     const list = document.createElement('div');
                     list.className = 'lit-ui-content lit-ui-scrollable lit-ui-list';
                     list.style.maxHeight = '52vh';
@@ -1105,6 +1553,8 @@ export class OptionalContentManager {
                             `${record ? ` 已安装 v${record.version || '?'}${sourceLabel}` : ' 未安装'}`;
                         if (component.description) text.title = component.description;
 
+                        checkbox.checked = selected.has(component.id);
+                        row.classList.toggle('selected', checkbox.checked);
                         row.appendChild(checkbox);
                         row.appendChild(text);
                         row.addEventListener('click', () => {
@@ -1154,9 +1604,18 @@ export class OptionalContentManager {
                         disabled: installedCount === 0,
                         result: () => ({ action: 'uninstall' }),
                     },
+                    ...(interruptedTrace ? [{ text: '查看安装记录', result: () => ({ action: 'trace' }) }] : []),
                     { text: '取消', isCancel: true, result: null },
                 ],
-            });
+            };
+            let result;
+            do {
+                result = await dialogManager.createBaseDialog(listConfig);
+                if (result?.action === 'trace') {
+                    await this.showInstallTrace(interruptedTrace);
+                    listConfig.buttons[0].disabled = !selected.size;
+                }
+            } while (result?.action === 'trace');
             if (!result || !result.action) return;
 
             if (result.action === 'refresh') {
@@ -1198,7 +1657,15 @@ export class OptionalContentManager {
             if (result.action === 'apply' && Array.isArray(result.ids) && result.ids.length) {
                 const targets = components.filter((c) => result.ids.includes(c.id));
                 if (!targets.length) continue;
-                const totalBytes = targets.reduce((n, c) => n + (Number(c.size) || 0), 0);
+                const totalBytes = targets.reduce((n, c) => n + (Number(c.archiveSize || c.size) || 0), 0);
+                // 队列逐包安装。已安装文件累计占用空间，同一时刻只保留一组下载与备份。
+                let retained = 0, peak = 0;
+                for (const c of targets) {
+                    const oldSize = (state.installed[c.id]?.files || []).reduce((n, f) => n + (Number(f.size) || 0), 0);
+                    const unpacked = Number(c.size) || 0;
+                    peak = Math.max(peak, retained + unpacked + oldSize + (Number(c.archiveSize) || 0));
+                    retained += Math.max(0, unpacked - oldSize);
+                }
                 const conflicts = this.findInstallConflicts(targets, state);
                 const space = await this.estimateStorageSpace();
                 const lines = [
@@ -1218,7 +1685,8 @@ export class OptionalContentManager {
                 }
                 if (space) {
                     lines.push('', `当前可用存储估计：约 ${formatBytes(space.free)}`);
-                    if (space.free < totalBytes) lines.push('可用空间可能不足，安装可能失败。');
+                    lines.push('下载、解压与备份预计需预留：' + formatBytes(peak));
+                    if (space.free < peak) lines.push('可用空间可能不足，安装可能失败。');
                 }
                 const confirmed = await dialogManager.confirm(
                     '确认安装可选内容',
@@ -1244,6 +1712,7 @@ export class OptionalContentManager {
                     }
                     if (outcome && outcome.ok) done++;
                     else failures.push(`${component.name}：${outcome?.error || '未知错误'}`);
+                    if (localStorage.getItem(journalKey)) break;
                 }
                 if (cancelled) {
                     if (multiple) {

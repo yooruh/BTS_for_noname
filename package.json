@@ -1,6 +1,6 @@
 {
   "name": "bts-extension",
-  "version": "26.12.20.0",
+  "version": "27.1.1.3",
   "description": "崩铁杀（崩坏：星穹铁道·三国杀）- 无名杀游戏扩展构建脚本",
   "private": true,
   "type": "module",
@@ -23,6 +23,7 @@
     "publish": "node scripts/publish.mjs"
   },
   "AIscript": {
+    "pack:report": "node scripts/pack-report.mjs",
     "dev": "node scripts/dev.mjs",
     "verify": "node scripts/verify.mjs",
     "verify:fast": "node scripts/verify.mjs --fast",
