@@ -1,13 +1,20 @@
-import { existsSync } from 'node:fs';
-import { basename } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import {
     PATHS,
     htmlEscape,
     isValidVersion,
     readText,
+    releaseTag,
     stripV,
     writeText,
 } from './shared.mjs';
+import {
+    artifactFileName,
+    artifactReleaseName,
+    resolveBuildLayout,
+} from './artifacts.mjs';
 
 const CIRCLED_NUMBERS = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
 
@@ -61,6 +68,8 @@ export function validateManifest(manifest) {
             throw new Error(`${label}.players 必须是数组`);
         if (release.footerNotes && !Array.isArray(release.footerNotes))
             throw new Error(`${label}.footerNotes 必须是数组`);
+        if (release.retain !== undefined && typeof release.retain !== 'boolean')
+            throw new Error(`${label}.retain 必须是布尔值`);
     });
 }
 
@@ -106,12 +115,19 @@ export function scaffoldRelease(version, { dryRun = false } = {}) {
 }
 
 export function manifestToVersionJson(manifest) {
+    const selected = manifest.releases.filter(
+        (release, index) => index === 0 || release.retain === true,
+    );
     return {
         defaultBranch: manifest.defaultBranch || 'main',
-        versions: manifest.releases.slice(0, 1).map((release) => ({
+        versions: selected.map((release) => ({
             extensionVersion: stripV(release.version),
             gameVersion: release.gameVersion || '>=1.10.0',
-            branch: release.branch || manifest.defaultBranch || 'main',
+            branch:
+                release.branch ||
+                (selected[0] === release
+                    ? manifest.defaultBranch || 'main'
+                    : `v${stripV(release.version)}`),
             description: release.description || '崩铁杀开发版本',
             highlights: release.highlights,
         })),
@@ -135,11 +151,61 @@ export function writeVersionJson(manifest, dryRun = false) {
         if (previous.zip) entry.zip = previous.zip;
         if (previous.package) entry.package = previous.package;
     }
+    // 保留版本（releases.json 中 retain: true 的非最新条目）：元数据未从旧 version.json 继承时，
+    // 从本地构建产物计算大小与 MD5 补齐，保证玩家可选中该版本下载。
+    for (const entry of next.versions.slice(1)) {
+        if (entry.zip && entry.package) continue;
+        const version = entry.extensionVersion;
+        const derived = deriveArtifactMeta(version);
+        if (!entry.zip) {
+            if (!derived.zip) {
+                throw new Error(
+                    `保留版本 ${version} 缺少代码包元数据：旧 version.json 无该版本，` +
+                        `且未找到构建产物 _others/build/update/${version}/${artifactFileName('update-data-zip', { version })}；` +
+                        '请先生成该版本代码包或恢复其 version.json 条目后再运行 build',
+                );
+            }
+            entry.zip = derived.zip;
+        }
+        if (!entry.package && derived.package) entry.package = derived.package;
+    }
     return writeWholeFile(
         PATHS.versionJson,
         `${JSON.stringify(next, null, 2)}\n`,
         dryRun,
     );
+}
+
+function md5File(filePath) {
+    return createHash('md5').update(readFileSync(filePath)).digest('hex');
+}
+
+function deriveArtifactMeta(version) {
+    const layout = resolveBuildLayout({ version });
+    const meta = {};
+    const codeName = artifactFileName('update-data-zip', { version });
+    const codePath = join(layout.updateDir, codeName);
+    if (existsSync(codePath)) {
+        meta.zip = {
+            filename: codeName,
+            size: statSync(codePath).size,
+            md5: md5File(codePath),
+            tag: releaseTag(version),
+            branch: 'zips',
+        };
+    }
+    const packageName = artifactFileName('extension-import-zip', { version });
+    const packagePath = join(layout.playerDir, packageName);
+    if (existsSync(packagePath)) {
+        meta.package = {
+            filename: packageName,
+            size: statSync(packagePath).size,
+            md5: md5File(packagePath),
+            tag: releaseTag(version),
+            assetName: artifactReleaseName('extension-import-zip', { version }),
+        };
+    }
+    return meta;
 }
 
 /**

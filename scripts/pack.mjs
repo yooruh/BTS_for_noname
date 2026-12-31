@@ -5,6 +5,7 @@
  *
  * ── 无参数默认打印用法；交互菜单需显式 `--interactive` ──────────────────────
  * ── 菜单顺序（--interactive 交互模式）──────────────────────────────────────
+ *   [0] 一键默认打包 基础包 → 拓展包（均含崩铁杀、不含基座）→ APK 基础包/兼容版 → 电脑安装器（拓展包）→ 组件包
  *   [1] 本体打包    ①拓展包/②基础包/③更新包 → 是否包含崩铁杀扩展 → 是否包含电脑基座
  *   [2] APK 打包    从「本体打包」目录挑选不含基座的本体包 → 封装为安卓 APK（可选兼容版：内置 WebView 内核）
  *   [3] 安装器打包  从「本体打包」目录挑选任意本体包 → 生成 NSIS 安装向导 exe
@@ -78,6 +79,7 @@
  *     · 编译完成后清理全部临时文件（安装器目录不残留 zip）。
  *
  * ── 用法（AI / 自动化）──────────────────────────────────────────────────
+ *   node scripts/pack.mjs default [--rebuild] [--dry-run]        一键默认打包（基础包→拓展包→APK基础/兼容→电脑安装器→组件包）
  *   node scripts/pack.mjs body --variant full|slim|update [--with-bts] [--with-engine] [--base <基座zip>|--with-base] [--dry-run]
  *   node scripts/pack.mjs apk --from <本体包zip> [--compat --webview-apk <内核apk>] [--rebuild] [--dry-run]
  *   node scripts/pack.mjs installer --from <zip> [--update] [--best] [--dry-run]
@@ -2661,16 +2663,65 @@ async function interactiveInstaller() {
 
 async function interactiveFlow() {
     const kind = await menu('崩铁杀 · 一键打包\n请选择打包类型', [
+        { label: '0. 一键默认打包（基础包 → 拓展包 → APK 基础包/兼容版 → 电脑安装器 → 组件包）', value: 'default' },
         { label: '1. 本体打包（电脑 / 网页 / 后续 APK 与安装器的原料）', value: 'body' },
         { label: '2. APK 打包（安卓；从本体打包目录选包封装）', value: 'apk' },
         { label: '3. 安装器打包（Windows 安装向导 exe）', value: 'installer' },
         { label: '4. 组件打包（可选内容组件包 + components.json）', value: 'components' },
     ]);
     if (!kind) return;
-    if (kind.value === 'body') await interactiveBody();
+    if (kind.value === 'default') await runDefaultPack();
+    else if (kind.value === 'body') await interactiveBody();
     else if (kind.value === 'apk') await interactiveApk();
     else if (kind.value === 'installer') await interactiveInstaller();
     else if (kind.value === 'components') await runComponentsBuild({ dryRun: false });
+}
+
+/**
+ * 一键默认打包：基础包（含崩铁杀、不含基座）→ 拓展包（含崩铁杀、不含基座）
+ * → APK 基础包 → APK 兼容版 → 电脑安装器（基于拓展包，自动补电脑基座）→ 组件包。
+ */
+async function runDefaultPack() {
+    say('一键默认打包：基础包 → 拓展包 → APK 基础包 → APK 兼容版 → 电脑安装器（拓展包）→ 组件包');
+    if (!existsSync(CFG.distDir)) throw new Error(`构建产物不存在：${CFG.distDir}（先在构建树执行 pnpm build）`);
+    if (!CFG.webviewApk) {
+        throw new Error(
+            '一键默认打包包含 APK 兼容版，需要 WebView 内核 APK：加 --webview-apk <文件>，或在 scripts/lib/dev-config.local.json 配置 pack.webviewApk',
+        );
+    }
+    inspectWebViewKernel(resolve(CFG.webviewApk));
+    if (!existsSync(CFG.apkSrc) && !flags.has('--rebuild')) {
+        throw new Error(
+            `外壳 APK 不存在：${CFG.apkSrc}\n请先重建：cd noname-build/apps/mobile && pnpm run build:android -- --skip-web-build（或加 --rebuild）`,
+        );
+    }
+    const baseZip = pickDefaultBase();
+    if (!baseZip) {
+        throw new Error(`电脑安装器需要电脑基座，但未找到可用基座（目录：${CFG.baseDir || '(未配置)'}）`);
+    }
+    if (!findMakensis()) {
+        throw new Error('未找到 NSIS 编译工具 makensis.exe（探测 dev-config.pack.nsisDir、_others/tools/nsis、PATH 与常见目录）');
+    }
+
+    const slimZip = await runBodyBuild({ variant: 'slim', withBts: true, withEngine: false, dryRun: DRY });
+    const fullZip = await runBodyBuild({ variant: 'full', withBts: true, withEngine: false, dryRun: DRY });
+
+    if (DRY) {
+        const ver = btsVersion;
+        if (flags.has('--rebuild')) say('[dry-run] 将执行 pnpm run build:android -- --skip-web-build');
+        say(`[dry-run] 将输出 APK 基础包：${join(CFG.playerDir, artifactFileName('android-base-apk', { version: ver, compat: false }))}`);
+        say(`[dry-run] 将输出 APK 兼容版：${join(CFG.playerDir, artifactFileName('android-base-apk', { version: ver, compat: true }))}`);
+        say(`[dry-run] 将输出电脑安装器：${join(CFG.setupDir, artifactFileName('windows-installer', { version: ver }))}（基于拓展包 + 基座 ${basename(baseZip)}）`);
+        await runComponentsBuild({ dryRun: true });
+        return;
+    }
+
+    if (flags.has('--rebuild')) runGradleRebuild();
+    await runApkFromBody({ bodyZip: slimZip, dryRun: false, interactive: false, compat: false, webviewApk: null });
+    await runApkFromBody({ bodyZip: slimZip, dryRun: false, interactive: false, compat: true, webviewApk: CFG.webviewApk });
+    await runInstallerBuild({ zipPath: fullZip, baseZip: null, dryRun: false, compressor: 'zlib', updateOnly: false });
+    await runComponentsBuild({ dryRun: false });
+    ok('一键默认打包完成');
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -2892,6 +2943,8 @@ function printUsage() {
 用法：
   node scripts/pack.mjs                                       打印用法（非交互）
   node scripts/pack.mjs --interactive                         交互菜单（人类调试用）
+  node scripts/pack.mjs default [--rebuild] [--dry-run]       一键默认打包：基础包 → 拓展包（均含崩铁杀、不含基座）
+        → APK 基础包 → APK 兼容版 → 电脑安装器（基于拓展包）→ 组件包
   node scripts/pack.mjs body --variant full|slim|update [--with-bts] [--with-engine] [--base <基座zip>|--with-base] [--dry-run]
         ① full=拓展包中间产物 / slim=基础包中间产物 / update=更新包中间产物（默认只收 extension/崩铁杀）；
         --with-bts 含崩铁杀（扩展+预设）；--with-engine 更新包额外带引擎程序文件（默认不带）；
@@ -2931,6 +2984,10 @@ async function main() {
         say('可用电脑基座包（默认 = 首个）：');
         const dflt = pickDefaultBase();
         for (const p of cands) console.log(`  ${p}（${mb(statSync(p).size)}）${p === dflt ? '  ← 默认' : ''}`);
+        return;
+    }
+    if (SUB === 'default') {
+        await runDefaultPack();
         return;
     }
     if (SUB === 'body') {
@@ -3007,7 +3064,7 @@ async function main() {
         runPackCheck({ allowMissing: flags.has('--allow-missing') });
         return;
     }
-    throw new Error(`未知子命令：${SUB}（可用：body | apk | installer | components | plan | check | bases）`);
+    throw new Error(`未知子命令：${SUB}（可用：default | body | apk | installer | components | plan | check | bases）`);
 }
 
 main()

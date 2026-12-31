@@ -4,13 +4,14 @@
  * 崩铁杀 发布脚本 —— 将代码包提交到 zips 分支并创建 GitHub Release。
  *
  * 前置：npm run build 已生成 {版本}-code.zip（../_others/）并把 zip 元数据写入 version.json；
+ * 已运行 npm run zip:release 生成扩展导入包 {版本}崩铁杀.zip 并把 package 元数据写入 version.json；
  * 已安装并登录 GitHub CLI（gh auth login）。
  *
- * 只处理「zips 分支 + v{版本} 分支 + Release」，不运行构建、不触碰 main：
+ * 只处理「zips 分支 + v{版本} 分支 + Release」，不运行构建、不重新打包、不触碰 main：
  *   1. 校验 version.json 与 _others/build/update/{版本}/ 中在线更新数据包的 size/md5 一致
  *   2. 把代码包提交到 zips 分支 release/code/ 并推送（GitHub 必需，Gitee 尽力）
  *   3. 推送 v{版本} 分支（基于当前 HEAD、移除 version.json）
- *   4. 打 v{版本} 标签并推送；调 zip 脚本生成扩展导入包 {版本}崩铁杀.zip（仅上传 Release）
+ *   4. 打 v{版本} 标签并推送；校验并复用已打包的扩展导入包 {版本}崩铁杀.zip（仅上传 Release）
  *   5. 用 gh 创建 GitHub Release，只附加注册表标记可发布的产物：在线更新数据包、扩展导入包、components.json 与组件 zip
  *
  * 用法:
@@ -32,6 +33,8 @@ import {
     rmSync,
     mkdtempSync,
     readSync,
+    openSync,
+    closeSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { resolve, dirname, join, basename } from 'node:path';
@@ -190,6 +193,24 @@ function md5Hex(buf) {
     return createHash('md5').update(buf).digest('hex');
 }
 
+function md5FileHex(path) {
+    const hash = createHash('md5');
+    const fd = openSync(path, 'r');
+    const buf = Buffer.alloc(1024 * 1024);
+    try {
+        let pos = 0;
+        for (;;) {
+            const n = readSync(fd, buf, 0, buf.length, pos);
+            if (n <= 0) break;
+            hash.update(buf.subarray(0, n));
+            pos += n;
+        }
+    } finally {
+        closeSync(fd);
+    }
+    return hash.digest('hex');
+}
+
 /** 读取 version.json 与构建产物目录中的在线更新数据包并交叉校验 size/md5 */
 function resolveTarget() {
     let vj;
@@ -254,7 +275,16 @@ function resolveTarget() {
         /* manifest 校验失败忽略，不影响发布 */
     }
 
-    return { version, filename, absPath, size: realSize, md5: realMd5, tag, layout };
+    return {
+        version,
+        filename,
+        absPath,
+        size: realSize,
+        md5: realMd5,
+        tag,
+        layout,
+        packageMeta: entry.package || null,
+    };
 }
 
 /** 把 {{poptip:a|b}} 与轻量 HTML 转为纯文本（用于 Release notes） */
@@ -637,37 +667,63 @@ function ensureTag(dryRun, target, sha) {
 }
 
 /**
- * 调用 zip 打包脚本生成扩展导入包 `{版本}崩铁杀.zip` 到 `_others/build/player/{版本}/`。
- * 扩展导入包只上传 GitHub Release，不进入 zips 分支；只用于不自带本扩展的无名杀版本。
- * Release 附件名使用 ASCII `{版本}.zip`（GitHub 会过滤非 ASCII 附件名）。
- * @returns {{ path: string, name: string }} 本地路径与 Release 附件名（dry-run 不写入文件）
+ * 校验并复用已打包好的扩展导入包 `{版本}崩铁杀.zip`（发布时不再重新打包，也不改写 version.json）。
+ * 需先运行 `npm run zip:release` 生成该包并回填 `version.json` 的 `package` 元数据。
+ * @returns {{ path: string, name: string }} 本地路径与 Release 附件名
  */
 function ensureReleaseZip(dryRun, target) {
     const filename = artifactFileName('extension-import-zip', { version: target.version });
     const assetName = artifactReleaseName('extension-import-zip', { version: target.version });
     const outputPath = join(target.layout.playerDir, filename);
-    if (dryRun) {
-        log.info(
-            `[DRY-RUN] 调用 zip 脚本生成扩展导入包 ${filename}（输出 ${outputPath}，Release 附件名 ${assetName}，预览模式不写入）`,
-        );
-        return { path: outputPath, name: assetName };
+    const hint = '请先运行 npm run zip:release 生成扩展导入包后再发布';
+    if (isIntermediateArtifactName(filename)) {
+        throw new Error(`Release 资产不得使用中间产物：${filename}`);
     }
-    const result = zipProject({
+    const pkg = target.packageMeta;
+    if (!pkg || !pkg.filename) {
+        throw new Error(`version.json 缺少 package 元数据，${hint}`);
+    }
+    if (
+        pkg.filename !== filename ||
+        pkg.assetName !== assetName ||
+        pkg.tag !== releaseTag(target.version)
+    ) {
+        throw new Error(
+            `version.json 的 package 元数据与当前版本不一致（filename=${pkg.filename}，assetName=${pkg.assetName || ''}，tag=${pkg.tag || ''}），${hint}`,
+        );
+    }
+    if (!existsSync(outputPath)) {
+        throw new Error(`缺少扩展导入包: ${outputPath}\n${hint}`);
+    }
+    const realSize = statSync(outputPath).size;
+    if (pkg.size != null && realSize !== pkg.size) {
+        throw new Error(
+            `扩展导入包大小与 version.json 不一致: 期望 ${pkg.size}，实际 ${realSize}\n${hint}`,
+        );
+    }
+    const realMd5 = md5FileHex(outputPath);
+    if (pkg.md5 && realMd5 !== pkg.md5) {
+        throw new Error(
+            `扩展导入包 md5 与 version.json 不一致: 期望 ${pkg.md5}，实际 ${realMd5}\n${hint}`,
+        );
+    }
+    // 归档条目与当前源码预期文件集比对（只读，不写盘）
+    const check = zipProject({
         codeOnly: false,
+        checkOnly: true,
         explicitVersion: target.version,
         outputDirectory: target.layout.base,
         silent: true,
     });
-    if (result.outputPath !== outputPath) {
-        throw new Error(`扩展导入包输出路径异常：${result.outputPath}（期望 ${outputPath}）`);
+    if (check.changed) {
+        throw new Error(
+            `扩展导入包与当前源码预期文件集不一致：${check.reason || '文件清单或尺寸不符'}（${outputPath}）\n${hint}`,
+        );
     }
-    if (isIntermediateArtifactName(result.file)) {
-        throw new Error(`Release 资产不得使用中间产物：${result.file}`);
-    }
-    log.ok(
-        `已生成扩展导入包 ${result.file}（${(result.zipSize / 1024 / 1024).toFixed(2)} MB，Release 附件名 ${assetName}）`,
+    log.info(
+        `${dryRun ? '[DRY-RUN] ' : ''}使用已打包的扩展导入包 ${filename}（${(realSize / 1024 / 1024).toFixed(2)} MB，md5 ${realMd5.slice(0, 8)}…，Release 附件名 ${assetName}）`,
     );
-    return { path: result.outputPath, name: assetName };
+    return { path: outputPath, name: assetName };
 }
 
 /**
@@ -881,13 +937,14 @@ function main() {
             `代码包:   ${target.filename}（${(target.size / 1024).toFixed(1)} KB，md5 ${target.md5.slice(0, 8)}…）`,
         );
 
+        // 先校验已打包好的扩展导入包，避免推送 zips/版本分支后才失败；发布不再重新打包
+        const releaseZip = ensureReleaseZip(dryRun, target);
+
         const { changed, sha } = syncZipBranch(dryRun, target);
 
         // 推送 v{版本} 分支（基于当前 HEAD，移除 version.json）
         pushVersionBranch(target.version, { dryRun, force });
 
-        // 调用 zip 脚本生成扩展导入包（仅上传 Release，不进 zips 分支）
-        const releaseZip = ensureReleaseZip(dryRun, target);
         const componentInfo = collectOptionalComponentAssets(target.version, target.layout);
         const componentAssets = componentInfo.assets;
         const componentIds = (componentInfo.meta.components || []).map((c) => c.id).filter(Boolean);

@@ -2,10 +2,10 @@
   "defaultBranch": "main",
   "releases": [
     {
-      "version": "27.1.1.3",
-      "displayVersion": "v27.1.1.3 对标太阳神v2.7",
+      "version": "27.1.1.4",
+      "displayVersion": "v27.1.1.4 对标太阳神v2.7",
       "gameVersion": ">=1.11.2",
-      "branch": "v27.1.1.3",
+      "branch": "v27.1.1.4",
       "players": [],
       "highlights": [
         "修复了部分机型安装组件失败的问题",
@@ -15,7 +15,8 @@
       ],
       "footerNotes": [
         "各位2027新年快乐！"
-      ]
+      ],
+      "retain": true
     },
     {
       "version": "26.12.20.0",
